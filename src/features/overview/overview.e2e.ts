@@ -252,7 +252,7 @@ test("overview: period and year comparisons survive links, navigation, and refre
   if (!presetHref) throw new Error("Missing date preset link");
   await preset.click();
   await expect(page).toHaveURL(presetHref);
-  const other = appConfig.nav.find((item) => item.href !== "/overview");
+  const other = appConfig.nav.find((item) => item.href !== "/overview" && "comparisons" in item && item.comparisons);
   if (other) {
     // An empty channel is not a material filter and needs no transition disclosure.
     await page.getByRole("link", { name: other.label, exact: true }).click();

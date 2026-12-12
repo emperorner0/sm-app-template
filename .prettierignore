@@ -18,3 +18,6 @@ contracts/
 
 # Generated SVG paths retain the checksums in provenance.json.
 src/features/geography/assets/
+
+# Producer-owned, byte-for-byte contract.
+contracts/live-data-v1/

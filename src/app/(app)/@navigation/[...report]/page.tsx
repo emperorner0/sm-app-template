@@ -6,15 +6,26 @@ import { single, type SearchParams } from "@/lib/filters";
 import { loadModuleAvailability } from "@/lib/data/module-readiness.server";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 
-export default async function Navigation({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function Navigation({
+  params: routeParams,
+  searchParams,
+}: {
+  params?: Promise<{ report?: string[] }>;
+  searchParams: Promise<SearchParams>;
+}) {
   const access = await requireViewer();
-  const store = single(await searchParams, "store");
+  const [resolvedRoute, params] = await Promise.all([routeParams, searchParams]);
+  const isLiveRoute = resolvedRoute?.report?.[0] === "live";
+  const store = single(params, "store");
+  const allStores = access.storeId === null && single(params, "scope") === "all";
   return (
     <AppSidebar
       // Never awaited here: the sidebar renders at once and moves reports to "Needs data" when this resolves.
       missing={resolveReportStore(store)
         .then(async (resolved) =>
-          resolved.status === "no_store" ? {} : (await loadModuleAvailability(resolved.storeId)).missing,
+          resolved.status === "no_store"
+            ? {}
+            : (await loadModuleAvailability(resolved.storeId, undefined, allStores, !isLiveRoute)).missing,
         )
         .catch(() => ({}))}
       fixedStore={access.storeId !== null}

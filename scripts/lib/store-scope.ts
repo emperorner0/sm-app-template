@@ -19,6 +19,8 @@ const PREDICATE = /\bsm_store_id\s*=\s*@store_id\b/g;
 // Only this loader may read a portfolio. Both exported boundaries deny fixed-store access,
 // and IDs come from loadStores(), never browser input. Keep its predicate checked too.
 const PORTFOLIO_FILE = "src/features/stores/bigquery.ts";
+const LIVE_FILE = "src/features/live/bigquery.ts";
+const LIVE_PREDICATE = /\b(?:smcid|sm_store_id)\s+IN\s+UNNEST\(JSON_VALUE_ARRAY\(@store_ids\)\)/g;
 const PORTFOLIO_PREDICATE = /\bsm_store_id\s+IN\s+UNNEST\(JSON_VALUE_ARRAY\(@store_ids\)\)/g;
 
 function isTableCall(node: ts.Node): boolean {
@@ -32,7 +34,8 @@ export function findStoreScopeGaps(files: SourceFile[]): string[] {
   const gaps: string[] = [];
   for (const file of files) {
     if (!/^src\/features\/.+\.tsx?$/.test(file.path) || STORE_SCOPE_EXEMPT[file.path]) continue;
-    const predicate = file.path === PORTFOLIO_FILE ? PORTFOLIO_PREDICATE : PREDICATE;
+    const predicate =
+      file.path === LIVE_FILE ? LIVE_PREDICATE : file.path === PORTFOLIO_FILE ? PORTFOLIO_PREDICATE : PREDICATE;
     const required =
       file.path === PORTFOLIO_FILE ? "sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))" : "sm_store_id = @store_id";
     const source = ts.createSourceFile(

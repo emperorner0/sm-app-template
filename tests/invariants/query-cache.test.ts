@@ -4,7 +4,7 @@
  * requireViewer(), REST client and fake BigQuery.
  */
 import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
-import { goLive, requestHeaders, ROSTER_FIELDS, rowsResponse, storeRow } from "../helpers/live";
+import { goLive, requestHeaders, ROSTER_FIELDS, rowsResponse, storeRow, withStores } from "../helpers/live";
 import { googleError } from "../fake-bigquery/fake-bigquery";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { CACHE_MAX_ENTRY_BYTES, CACHE_POLICY } from "@/lib/data/query-cache";
@@ -612,4 +612,68 @@ it("checks the store parameter of a fixed-store deployment before any cache read
   await w.query(aggregate("store-a"));
   await expect(w.query(aggregate("store-b"))).rejects.toThrow(/not available/);
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(1);
+});
+
+it("reuses warm Live panels only within the current publication and local dates, and skips panels when no stores are enabled", async () => {
+  let revision = "v1:r1:day1";
+  let state = "enabled";
+  let panelJobs = 0;
+  const fields = ["smcid", "state", "scope_revision"].map((name) => ({ name, type: "STRING" }));
+  await goLive({
+    submit: withStores(
+      (call) => {
+        const { query } = call.body as { query: string };
+        if (query.includes("AS scope_revision")) {
+          for (const token of [
+            "configuration_revision",
+            "publication_version",
+            "CURRENT_DATE(reporting_timezone)",
+            "CURRENT_DATE(source_timezone)",
+            "DATE_SUB(",
+            "INTERVAL 1 DAY",
+            "DENSE_RANK() OVER (PARTITION BY smcid, metric_family ORDER BY date DESC) = 1",
+          ])
+            expect(query).toContain(token);
+          return rowsResponse(fields, [{ smcid: "store-a", state, scope_revision: revision }]);
+        }
+        panelJobs++;
+        return rowsResponse([], []);
+      },
+      ["store-a"],
+    ),
+  });
+  const { queryLiveFamily, queryLivePacing, queryLiveMer } = await import("@/features/live/bigquery");
+  async function panels() {
+    const { excluded } = await queryLiveFamily("store-a", "ads", []);
+    await queryLivePacing("store-a", [], 7);
+    await queryLiveMer("store-a", []);
+    return excluded;
+  }
+  expect(await panels()).toHaveLength(0);
+  await panels();
+  expect(panelJobs).toBe(3);
+  for (const next of ["v2:r1:day1", "v2:r2:day1", "v2:r2:day2"]) {
+    revision = next;
+    await panels();
+  }
+  expect(panelJobs).toBe(12);
+  // Disabled store leaves enabledStores empty: panel loaders short-circuit with zero BigQuery jobs.
+  state = "disabled";
+  expect(await panels()).toHaveLength(1);
+  expect(panelJobs).toBe(12);
+});
+
+it("treats CACHE_POLICY.liveStatus as configuration with no stale window so sidebar checks never alter Core provenance", async () => {
+  expect(CACHE_POLICY.liveStatus).toEqual({ maxAgeSeconds: 60, staleSeconds: 0, configuration: true });
+  await goLive({ submit: () => rowsResponse(fields, [{ total: "1" }]) });
+  const liveStatusQuery = { ...aggregate(), name: "live_availability", cache: CACHE_POLICY.liveStatus };
+  const first = await (await warehouse()).query(liveStatusQuery);
+  nextViewerRequest();
+  const access = await requireViewer({ live: true });
+  expect((await access.warehouse.query(liveStatusQuery)).servedFrom).toBe("app-cache");
+  expect(access.request.provenance).toEqual({
+    oldestQueriedAt: null,
+    oldestConfigurationQueriedAt: first.queriedAt,
+    servedFromCache: 1,
+  });
 });
