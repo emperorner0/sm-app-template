@@ -26,6 +26,7 @@ it("reconciles active subscriptions and keeps overlapping dates stable", () => {
   for (let i = 0; i < days.length - 1; i++) {
     const current = days[i] ?? [],
       previous = days[i + 1] ?? [];
+    expect(current[5]).toBe(previous[1]);
     expect(Number(current[1]) - Number(previous[1])).toBe(Number(current[2]) - Number(current[3]) - Number(current[4]));
   }
   expect(sampleCommerceRows("subscriptions", { ...filters, range: { from: today, to: today } }, today)).toEqual(

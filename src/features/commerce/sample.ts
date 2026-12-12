@@ -58,7 +58,7 @@ function subscriptions(date: string) {
     Math.max(100, Math.round(1100 + (n - 20000) * 0.85 + 26 * Math.sin(n / 8) + 9 * Math.sin(n / 3)));
   const change = active(day) - active(day - 1);
   const cancellations = randomInt(seededRandom("subs|" + date), 6, 17) + Math.max(0, -change);
-  return { active: active(day), starts: cancellations + change, cancellations };
+  return { active: active(day), opening: active(day - 1), starts: cancellations + change, cancellations };
 }
 
 function monthBefore(anchor: string, months: number) {
@@ -455,7 +455,7 @@ export function sampleCommerceRows(
     case "subscriptions":
       return days.map((date) => {
         const day = subscriptions(date);
-        return [date, String(day.active), String(day.starts), String(day.cancellations - 2), "2"];
+        return [date, String(day.active), String(day.starts), String(day.cancellations - 2), "2", String(day.opening)];
       });
     case "subscription-list":
       return days

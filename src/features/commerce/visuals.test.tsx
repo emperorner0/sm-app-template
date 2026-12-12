@@ -74,6 +74,25 @@ it("charts the top attribution bars, every status, and the remaining channels in
   );
 });
 
+it("uses the measured opening balance even when no starts or cancellations explain the drop", () => {
+  const day = "2026-10-02";
+  const view = (opening: string) => (
+    <CommerceVisuals
+      section="subscriptions"
+      rows={[[day, "90", "0", "0", "0", opening]]}
+      range={{ from: day, to: day }}
+      today={TODAY}
+    >
+      {null}
+    </CommerceVisuals>
+  );
+  const { getByText, rerender } = render(view("100"));
+  expect(getByText("100")).toBeVisible();
+  expect(getByText("90")).toBeVisible();
+  rerender(view("Unknown"));
+  expect(getByText("—")).toBeVisible();
+});
+
 it("flags subscription totals over a missing day instead of reconciling them", () => {
   const days = ["2026-10-05", "2026-10-03", "2026-10-02"].map((day) => [day, "100", "1", "1", "0"]);
   const range = { from: "2026-10-02", to: "2026-10-05" };
@@ -106,7 +125,8 @@ it("counts the selected period's unpublished first and last days, and labels the
       {null}
     </CommerceVisuals>,
   );
-  // Opening and closing name their own days, so they reconcile with the changes between them.
+  // The first published day cannot supply the opening balance of a period that starts earlier.
+  expect(getByText("—")).toBeVisible();
   expect(getByText("3 days in this period have no published record, so these totals are incomplete.")).toBeVisible();
   expect(queryByText(/does not add up/)).toBeNull();
   expect(getAllByText("Incomplete period")).toHaveLength(3);

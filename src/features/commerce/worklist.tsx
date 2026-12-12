@@ -14,11 +14,13 @@ import {
 import { modules, waitingTime, type CommerceModule } from "./modules";
 
 const descriptions: Partial<Record<CommerceModule, string>> = {
+  subscriptions:
+    "Opening active subscriptions come from the previous day’s closing balance. A blank means that balance is unavailable. Skio pauses, failed payments and recoveries can change active counts without a start or cancellation.",
   "subscriber-movement": "Unique subscriber activity by day. One subscriber can hold several subscriptions.",
   "subscriber-cohorts":
     "Compare equally mature months. Each cell is the percentage of the original signup cohort retained. A blank is a month the cohort has not reached.",
   "cancel-reasons":
-    "Includes subscriptions started and cancelled on the same day. The movement balance excludes these same-day cancellations. Reasons are grouped by product variant and billing cadence. Unrecorded reasons stay visible. Save rates require cancellation-flow entries and outcomes.",
+    "Includes subscriptions started and cancelled on the same day. Only Skio includes these same-day cancellations in movement totals. Reasons are grouped by product variant and billing cadence. Unrecorded reasons stay visible. Save rates require cancellation-flow entries and outcomes.",
   "mrr-exposure":
     "Current monthly run rate by currency, excluding identified bundle components. Totals add the subscriptions with a known monthly run rate, and the unknown count shows active or dunning subscriptions without one. The excluded count shows where bundle pricing needs reconciliation. Dunning shows payment recovery exposure when all active providers in the currency report a dunning signal.",
   collections:
