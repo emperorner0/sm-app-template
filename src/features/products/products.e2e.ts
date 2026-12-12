@@ -119,6 +119,7 @@ test("products: catalog photos load and an image outage leaves totals and detail
 
 test("products: charts, tooltips and tables name products plainly", async ({ page }) => {
   await page.goto("/products?store=sample-store-a&from=2026-09-01&to=2026-09-28");
+  await page.getByText("Compare leaders on a chart").click();
   const chart = page.getByRole("img", { name: "Net revenue by product chart", exact: true });
   await expect(chart.getByText("Sample pack", { exact: true })).toBeVisible();
   await expect(chart).not.toContainText("shopify");

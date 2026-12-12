@@ -142,8 +142,13 @@ test("inventory explains the unit and the difference between unobserved stock an
   await expect(page.locator("#inventory-totals")).toContainText("one stock record at a source and location");
   await expect(page.locator("#inventory-totals")).toContainText("Latest observation");
   const risk = page.locator("#renewal-stock");
-  await risk.getByRole("button", { name: "Next", exact: true }).click();
+  // Unmatched demand comes before items with enough stock, on the first page.
   await expect(risk).toContainText("Unknown · variant unmatched");
+  await risk
+    .getByRole("link", { name: /SM-\d+/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/sku=SM-\d+.*#inventory/);
   await page.goto("/templates?store=sample-store-a");
   await expect(page.getByText("Required data available", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "About this data" })).toBeVisible();
@@ -157,6 +162,9 @@ test("each backlog age band labels the count available in its table", async ({ p
   const shown = await labels.allTextContents();
   await section.getByRole("button", { name: "View as table" }).click();
   expect(shown).toEqual(await section.locator("tbody tr td:last-child").allTextContents());
+  await section.getByRole("link", { name: /Under 1 day/ }).click();
+  await expect(page).toHaveURL(/age=under-1-day.*#customer-service/);
+  await expect(page.locator("#customer-service").getByRole("combobox", { name: "Waiting" })).toHaveValue("under-1-day");
 });
 
 test("a partial week and the stock quantity stay readable on a phone", async ({ page }) => {

@@ -27,7 +27,10 @@ import {
   type SearchParams,
 } from "@/lib/filters";
 import { MetricDefinition } from "@/components/patterns/metric-definition";
-import { compactHeadline, formatDateRange } from "@/lib/format";
+import { ChangeBridge } from "@/components/patterns/change-bridge";
+import { fromUnits, toUnits } from "@/lib/data/decimal";
+import { revenueExplanation, revenueBridge } from "./measures";
+import { compactHeadline, formatDateRange, formatMoney } from "@/lib/format";
 import { presentOverviewMeasures, type OverviewMeasureKey } from "./measures";
 import {
   getOverviewChannels,
@@ -160,7 +163,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                 >
                   Explore sales by geography
                 </Link>
-                . It counts valid orders by processed date, so its totals can differ from these.
+                . Geography uses valid orders by processed date with a fallback to creation date.
               </p>
             )}
           </>
@@ -264,7 +267,7 @@ function OverviewView({
     orders: {
       label: "Orders",
       description:
-        "Published order counts on the valid sales channels within the selected scope. Draft, exchanged and excluded rows are not sales.",
+        "Published order counts on the valid sales channels within the selected scope. Counts can include later Shopify cancellations. Order detail uses valid orders only by default.",
     },
     average: {
       label: "Revenue per order",
@@ -302,6 +305,7 @@ function OverviewView({
     const showDelta = changes?.[slot]?.show ?? false;
     // Daily lines align date by date, so they still show; period totals change only when coverage allows.
     const showLines = Boolean(range && compared);
+    const bridge = showDelta ? revenueBridge(data.totals, compared?.totals ?? null) : null;
     const charts = overviewTrends(
       data.days,
       filters.range,
@@ -348,6 +352,25 @@ function OverviewView({
           }))}
         />
       ),
+      bridge: bridge && range && (
+        <section aria-label="Revenue drivers" className="flex min-w-0 flex-col gap-2 p-5">
+          <div>
+            <h2 className="font-semibold tracking-tight">{revenueExplanation(bridge)}</h2>
+            <p className="text-xs text-muted-foreground">vs {formatDateRange(range)}</p>
+          </div>
+          <ChangeBridge
+            items={[
+              { label: "Order volume", value: toUnits(bridge.volume) },
+              { label: "Revenue per order", value: toUnits(bridge.value) },
+            ]}
+            totalLabel="Net change"
+            format={(n) => formatMoney(fromUnits(n), currency)}
+          />
+          <p className="mt-auto text-xs text-muted-foreground">
+            Volume uses the earlier revenue per order. The remaining change comes from revenue per order.
+          </p>
+        </section>
+      ),
       channels: baseline && (
         <ChannelChanges
           contributions={contributions}
@@ -367,6 +390,8 @@ function OverviewView({
       ),
       purchases: (
         <OverviewPurchases
+          totals={data.totals}
+          priorTotals={compared?.totals}
           current={data.purchases}
           previous={compared?.purchases ?? null}
           comparedTo={showDelta && range ? formatDateRange(range) : undefined}
@@ -396,6 +421,7 @@ function OverviewView({
     return (
       <KpiCard
         key={key}
+        headline={key === "revenue"}
         label={card.label}
         description={card.description}
         binding={binding}
@@ -405,13 +431,11 @@ function OverviewView({
             ? current.display
             : compactHeadline(current.amount, current.display, binding?.format ?? "number", currency)
         }
-        trend={secondary ? trend(key) : undefined}
+        trend={secondary || key === "revenue" ? trend(key) : undefined}
         compact={key === "orders" || key === "spend" || key === "mer"}
         fullValue={current.display}
         deltas={key === "revenue" ? comparisons.map((row) => ({ ...row, short: undefined })) : comparisons}
-      >
-        {key === "revenue" ? pick("channels") : undefined}
-      </KpiCard>
+      />
     );
   }
 
@@ -446,9 +470,15 @@ function OverviewView({
         </ComparisonCaption>
       )}
       {pick("note")}
-      <section aria-label="Period totals" className="flex flex-col gap-3">
-        {metricCard("revenue")}
-        <div className="grid gap-px overflow-clip rounded-xl border bg-border shadow-card sm:grid-cols-3">
+      <section aria-label="Period totals" className="rounded-xl border bg-card shadow-card">
+        <div className="grid grid-cols-1 divide-y xl:grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] xl:divide-x xl:divide-y-0">
+          <div className="min-w-0 [&>[data-slot=card]]:border-0 [&>[data-slot=card]]:shadow-none">
+            {metricCard("revenue")}
+          </div>
+          {pick("channels")}
+          {pick("bridge")}
+        </div>
+        <div className="grid divide-y overflow-clip rounded-b-xl border-t sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {metricCard("orders")}
           {metricCard("spend")}
           {metricCard("mer")}
@@ -482,6 +512,54 @@ function OverviewView({
         </ReportAnchor>
       </section>
       {pick("highlights")}
+      <div className="flex flex-col-reverse gap-3 text-sm">
+        <p className="text-muted-foreground">
+          Summary orders can include later Shopify cancellations. Refunds post on the refund date. Products uses valid
+          lines by order processing date.
+        </p>
+        <nav
+          className="flex flex-wrap gap-2 font-medium text-accent-foreground [&_a]:rounded-md [&_a]:bg-accent [&_a]:px-3 [&_a]:py-2 [&_a]:hover:underline"
+          aria-label="Investigate performance"
+        >
+          <Link
+            prefetch={false}
+            href={withParams(
+              "/overview",
+              {},
+              {
+                store: filters.storeId,
+                sales_channel: filters.channel ?? "",
+                range: "last-week",
+                compare: "previous",
+                compare2: "off",
+              },
+            )}
+          >
+            What changed last week?
+          </Link>
+          {appConfig.nav.some((item) => item.href === "/products") && (
+            <Link
+              prefetch={false}
+              href={withParams(
+                "/products",
+                {},
+                {
+                  store: filters.storeId,
+                  ...dateParams.live,
+                  sales_channel: filters.channel ?? "",
+                  ...planParams(plan),
+                  ranking: "decliners",
+                  metric: "revenue",
+                  compare: plan?.slots[0].range ? plan.slots[0].mode : "previous",
+                },
+              )}
+            >
+              Which products lost ground?
+            </Link>
+          )}
+        </nav>
+      </div>
+
       {/* More of the report, folded: set apart from the sections above so it never reads as their notes. */}
       <div className="flex flex-col gap-1 border-t pt-3">
         <Disclosure summary="More metrics">

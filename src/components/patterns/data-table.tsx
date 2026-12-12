@@ -170,7 +170,11 @@ export function DataTable({
             {totals.cells[column.key]?.display}
           </TableHead>
         ) : (
-          <TableCell key={column.key} className={cn(column.align === "right" && "text-right tabular-nums")}>
+          <TableCell
+            key={column.key}
+            data-mobile-label={stackOnMobile ? column.header : undefined}
+            className={cn(column.align === "right" && "text-right tabular-nums")}
+          >
             {totals.cells[column.key]?.display}
           </TableCell>
         ),

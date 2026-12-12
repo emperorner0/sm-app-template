@@ -24,6 +24,8 @@ export const PRODUCT_RANKINGS = [
   { value: "value", label: "Largest value" },
   { value: "gainers", label: "Period gainers" },
   { value: "decliners", label: "Period decliners" },
+  { value: "current", label: "Selected period only" },
+  { value: "prior", label: "Comparison only" },
 ] as const;
 export type ProductDimension = (typeof PRODUCT_DIMENSIONS)[number]["value"];
 export type ProductMetric = (typeof PRODUCT_METRICS)[number]["value"];
@@ -36,7 +38,7 @@ export type ProductFilters = ReportFilters & {
   metric: ProductMetric;
   channel?: string | null;
   entity?: string | null;
-  ranking?: "value" | "gainers" | "decliners";
+  ranking?: (typeof PRODUCT_RANKINGS)[number]["value"];
   /** Title contains, or an exact product, variant or SKU ID; case-insensitive. */
   q?: string | null;
   /** 1-based page of PRODUCT_PAGE_SIZE rows. */

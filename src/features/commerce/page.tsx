@@ -1,3 +1,4 @@
+import { ChangeBridge } from "@/components/patterns/change-bridge";
 import Link from "next/link";
 import { cache, Suspense } from "react";
 import { AnchoredReportBody } from "@/components/patterns/anchored-report-body";
@@ -12,6 +13,8 @@ import { modules, sectionScope, type CommerceModule, type SectionScope } from ".
 import { getCommerceRows } from "./queries";
 import { WorklistControls } from "./worklist-controls";
 import {
+  AGE_BANDS,
+  AGE_UNKNOWN,
   clearWorklistFilters,
   hasWorklistFilters,
   isWorklist,
@@ -21,7 +24,8 @@ import {
   type WorklistFilters,
 } from "./worklist-filters";
 
-import { CommerceVisuals } from "./visuals";
+import { formatCount, formatDateRange } from "@/lib/format";
+import { balanceChanges, CommerceVisuals } from "./visuals";
 const sections = {
   subscriptions: [
     "subscriptions",
@@ -35,7 +39,7 @@ const sections = {
     "cohort-value",
     "subscription-list",
   ],
-  inventory: ["inventory-totals", "inventory-locations", "inventory", "stock-cover", "renewal-stock"],
+  inventory: ["inventory-totals", "renewal-stock", "inventory", "stock-cover", "inventory-locations"],
   "customer-service": [
     "service-age",
     "customer-service",
@@ -178,6 +182,11 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                   ))}
                 </nav>
               )}
+              {module === "subscriptions" && (
+                <Suspense fallback={null}>
+                  <BalancePreview filters={filters} timeZone={timeZone} today={today} />
+                </Suspense>
+              )}
               {groups.map(({ title, caption, keys }, index) => [
                 title && (
                   <div key={title} className={index ? "border-t pt-6 xl:col-span-12" : "xl:col-span-12"}>
@@ -198,11 +207,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                       className={
                         key === "ticket-arrivals" || key === "closed-tickets"
                           ? "min-w-0 xl:col-span-6"
-                          : key === "inventory-totals"
-                            ? "min-w-0 xl:col-span-8"
-                            : key === "inventory-locations"
-                              ? "min-w-0 xl:col-span-4"
-                              : "min-w-0 xl:col-span-12"
+                          : "min-w-0 xl:col-span-12"
                       }
                     >
                       {/* Keyed by the filters: Next resets a caught error only on a new pathname, not new search params.
@@ -283,7 +288,35 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                             showSampleTimestamp={key === last}
                           >
                             {({ rows, truncated }) => (
-                              <CommerceVisuals section={key} rows={rows} range={filters.range} today={today}>
+                              <CommerceVisuals
+                                ageLinks={
+                                  (key === "fulfillment-age" || key === "service-age") && worklist ? (
+                                    <nav aria-label="Filter queue by age" className="flex flex-wrap gap-2">
+                                      {rows.map(([label, count]) => {
+                                        const band = [...AGE_BANDS, AGE_UNKNOWN].find((item) => item.label === label);
+                                        return (
+                                          band && (
+                                            <a
+                                              key={band.key}
+                                              aria-current={applied.age === band.key ? "true" : undefined}
+                                              className="rounded-md border bg-card px-3 py-2 text-sm hover:bg-muted aria-current:bg-muted"
+                                              href={
+                                                withParams(pathname, linkParams, { age: band.key }) + "#" + worklist
+                                              }
+                                            >
+                                              {label} · {count}
+                                            </a>
+                                          )
+                                        );
+                                      })}
+                                    </nav>
+                                  ) : undefined
+                                }
+                                section={key}
+                                rows={rows}
+                                range={filters.range}
+                                today={today}
+                              >
                                 <CommerceWorklist
                                   section={key}
                                   rows={rows}
@@ -291,8 +324,12 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                                   header={!list}
                                   filtered={list !== null && filtered}
                                   skuHref={
-                                    list === "inventory"
-                                      ? (value) => withParams(pathname, linkParams, { sku: value }) + "#" + key
+                                    list === "inventory" || key === "renewal-stock"
+                                      ? (value) =>
+                                          withParams(pathname, linkParams, {
+                                            ...clearWorklistFilters("inventory"),
+                                            sku: value,
+                                          }) + "#inventory"
                                       : undefined
                                   }
                                 />
@@ -310,5 +347,58 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
         );
       }}
     </ReportPage>
+  );
+}
+
+// Read the same cached section as the full movement chart. Its boundary owns any error.
+async function BalancePreview({
+  filters,
+  timeZone,
+  today,
+}: {
+  filters: ReportFilters;
+  timeZone: string;
+  today: string;
+}) {
+  const result = await rowsFor("subscriptions", filters, timeZone, today).catch(() => null);
+  if (!result?.rows.length) return null;
+  const { opening, closing, missing, starts, active, passive, other } = balanceChanges(
+    result.rows,
+    filters.range,
+    today,
+  );
+  const through = result.rows[0]?.[0];
+  if (!through || opening === null || closing === null || missing) return null;
+  const change = closing - opening;
+  return (
+    <section
+      aria-label="Subscription balance"
+      className="grid gap-5 rounded-xl border bg-card p-5 shadow-card lg:grid-cols-[2fr_3fr] xl:col-span-12"
+    >
+      <a href="#subscriptions" className="flex min-w-0 flex-col justify-center gap-2">
+        <span className="text-sm text-muted-foreground">
+          Active subscriptions · {formatDateRange({ from: filters.range.from, to: through })}
+        </span>
+        <span className="block text-2xl font-semibold tracking-tight wrap-anywhere tabular-nums">
+          {formatCount(opening)} → {formatCount(closing)} ({change > 0n ? "+" : ""}
+          {formatCount(change)})
+        </span>
+        <span className="text-sm font-medium text-primary underline underline-offset-4">
+          Review starts, endings and other changes
+        </span>
+      </a>
+      {starts !== null && active !== null && passive !== null && other !== null && (
+        <ChangeBridge
+          totalLabel="Net active change"
+          format={formatCount}
+          items={[
+            { label: "Starts", value: starts },
+            { label: "Active cancellations", value: -active },
+            { label: "Passive endings", value: -passive },
+            { label: "Other balance changes", value: other },
+          ]}
+        />
+      )}
+    </section>
   );
 }

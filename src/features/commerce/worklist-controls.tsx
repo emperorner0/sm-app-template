@@ -83,6 +83,19 @@ export function WorklistControls({
   today: string;
   applied: WorklistFilters;
 }) {
+  const waiting = (
+    <SelectFilter
+      inline
+      name="age"
+      label="Waiting"
+      value={applied.age ?? ""}
+      options={[
+        { value: "", label: "Any time" },
+        ...AGE_BANDS.map((band) => ({ value: band.key, label: band.label })),
+        { value: AGE_UNKNOWN.key, label: AGE_UNKNOWN.label },
+      ]}
+    />
+  );
   const search = <ReportSearch {...searches[worklist]} value={applied.search ?? ""} maxLength={SEARCH_MAX_LENGTH} />;
   if (worklist === "fulfillment")
     return (
@@ -95,17 +108,7 @@ export function WorklistControls({
           value={applied.status ?? ""}
           options={[{ value: "", label: "All statuses" }, ...FULFILLMENT_STATUSES]}
         />
-        <SelectFilter
-          inline
-          name="age"
-          label="Waiting"
-          value={applied.age ?? ""}
-          options={[
-            { value: "", label: "Any time" },
-            ...AGE_BANDS.map((band) => ({ value: band.key, label: band.label })),
-            { value: AGE_UNKNOWN.key, label: AGE_UNKNOWN.label },
-          ]}
-        />
+        {waiting}
       </>
     );
   const names = worklistRosters[worklist];
@@ -119,6 +122,7 @@ export function WorklistControls({
   return (
     <>
       {search}
+      {worklist === "customer-service" && waiting}
       {applied.sku && <input type="hidden" name="sku" value={applied.sku} form={REPORT_FILTER_FORM_ID} />}
       <Suspense
         key={filters.storeId}

@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
-import { CommerceVisuals } from "./visuals";
+import { balanceChanges, CommerceVisuals } from "./visuals";
 
 /** The selected period for sections whose rows are not dated. */
 const OCTOBER = { from: "2026-10-01", to: "2026-10-28" };
@@ -179,4 +179,11 @@ it.each([
     result.getByText("1 closed ticket created in this period has no close time and is not counted."),
   ).toBeDefined();
   expect(ChartCard).not.toHaveBeenCalled();
+});
+
+it("uses the prior close and isolates movement outside starts and endings", () => {
+  const range = { from: "2026-10-03", to: "2026-10-03" };
+  const row = [range.from, "100", "5", "2", "1"];
+  expect(balanceChanges([row], range, TODAY).opening).toBeNull();
+  expect(balanceChanges([[...row, "107"]], range, TODAY)).toMatchObject({ opening: 107n, other: -9n });
 });

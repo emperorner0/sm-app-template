@@ -20,7 +20,7 @@
   --font-display: ui-serif, Georgia, Cambria, "Times New Roman", serif;
   --radius: 0.5rem;
 
-  --background: #f8fafc;
+  --background: #f4f6fa;
   --foreground: #1a1f36;
   --card: #ffffff;
   --card-foreground: #1a1f36;
@@ -34,9 +34,9 @@
   --muted-foreground: #475569;
   --accent: #eae9fb;
   --accent-foreground: #3f3794;
-  --destructive: #dc2626;
+  --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
-  --border: #e2e8f0;
+  --border: #dce2ed;
   --input: #cbd5e1;
   --ring: #5e55c6;
 
@@ -45,14 +45,14 @@
   --warning: #a95104;
   --warning-soft: #fef3c7;
 
-  --sidebar: #ffffff;
-  --sidebar-foreground: #1a1f36;
-  --sidebar-primary: #2e3d78;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e8ebf5;
-  --sidebar-accent-foreground: #1e2a5e;
-  --sidebar-border: #e2e8f0;
-  --sidebar-ring: #5e55c6;
+  --sidebar: #19233b;
+  --sidebar-foreground: #e6ecf8;
+  --sidebar-primary: #c2baff;
+  --sidebar-primary-foreground: #19233b;
+  --sidebar-accent: #303e5f;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #344361;
+  --sidebar-ring: #c2baff;
 
   --chart-1: #2a78d6;
   --chart-2: #eb6834;
@@ -65,7 +65,7 @@
   --chart-grid: #e2e8f0;
   --chart-axis: #64748b;
 
-  --shadow-card: 0 1px 2px rgba(26, 31, 54, 0.04);
+  --shadow-card: 0 2px 4px rgba(26, 31, 54, 0.035);
   /* The shade at the edge of a table that scrolls inside its frame, where more rows or columns are. */
   --scroll-cue: rgba(26, 31, 54, 0.16);
   /* The selected option of a segmented switch, raised above its muted track. */

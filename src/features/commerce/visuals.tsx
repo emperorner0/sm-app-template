@@ -4,8 +4,8 @@ import { ChartCard } from "@/components/charts/chart-card";
 import { buildChartData } from "@/components/charts/chart-data";
 import { KpiCard } from "@/components/patterns/kpi-card";
 import { addDays, datesInRange, weekStart, type DateRange } from "@/lib/filters";
-import { formatCount, formatDay, formatMonth, formatUtcObservation } from "@/lib/format";
-import { modules, type CommerceModule } from "./modules";
+import { formatLabel, formatCount, formatDay, formatMonth, formatUtcObservation } from "@/lib/format";
+import { modules, waitingTime, type CommerceModule } from "./modules";
 import { closedWithoutCloseTime, shopifyUpdatesThrough } from "./worklist";
 
 function count(cell: string | undefined) {
@@ -91,13 +91,22 @@ function topWithRemainder(rows: string[][], columns: number[], pinned: (row: str
   for (const column of columns) remainder[column] = total(rest, column)?.toString() ?? "Unknown";
   return [...shown, remainder];
 }
+const channelNames = (rows: string[][]) =>
+  rows.map(([label, ...values]) => [formatLabel(label ?? "Unknown"), ...values]);
 const attributionStatuses = ["No signals", "No primary channel", "Conflicting primary channels"];
-function openingBalance(row: string[] | undefined) {
-  if (!row) return null;
-  const [active, starts, cancelled, passive] = row.slice(1).map(count);
-  return active == null || starts == null || cancelled == null || passive == null
-    ? null
-    : active - starts + cancelled + passive;
+// Pauses and reactivations can change active balances independently of starts and ends.
+export function balanceChanges(rows: string[][], range: DateRange, today: string) {
+  const { missing, gaps } = missingDays(rows, range, today);
+  const opening = count(rows.find((row) => row[0] === range.from)?.[5]);
+  const closing = count(rows[0]?.[1]);
+  const starts = total(rows, 2),
+    active = total(rows, 3),
+    passive = total(rows, 4);
+  const other =
+    missing || opening === null || closing === null || starts === null || active === null || passive === null
+      ? null
+      : closing - opening - starts + active + passive;
+  return { opening, closing, starts, active, passive, other, missing, gaps };
 }
 function Headlines({ items }: { items: [string, bigint | string | null, string?][] }) {
   return (
@@ -186,6 +195,7 @@ function Plot({
   );
 }
 export function CommerceVisuals({
+  ageLinks,
   section,
   rows,
   range,
@@ -194,6 +204,7 @@ export function CommerceVisuals({
 }: {
   section: CommerceModule;
   rows: string[][];
+  ageLinks?: React.ReactNode;
   /** The selected period, which dated sections must cover day by day for complete totals. */
   range: DateRange;
   /** The store's calendar date, which says whether the period is still in progress. */
@@ -215,20 +226,25 @@ export function CommerceVisuals({
   }
   switch (section) {
     case "subscriptions": {
-      const { missing, gaps } = missingDays(rows, range, today);
+      const { missing, gaps, opening, closing, starts, active, passive, other } = balanceChanges(rows, range, today);
       return (
         <>
           <Headlines
             items={[
               [
                 "Opening active subscriptions",
-                openingBalance(rows.at(-1)),
-                rows.at(-1)?.[0] ? "Start of " + formatDay(rows.at(-1)?.[0] ?? "") : undefined,
+                opening,
+                opening === null ? "Prior close unavailable" : "Close of " + formatDay(addDays(range.from, -1)),
               ],
-              ["Closing active subscriptions", count(first[1]), first[0] ? "As of " + formatDay(first[0]) : undefined],
-              ["Starts", total(rows, 2), missing ? "Incomplete period" : "Selected period"],
-              ["Active cancellations", total(rows, 3), missing ? "Incomplete period" : "Selected period"],
-              ["Passive endings", total(rows, 4), missing ? "Incomplete period" : "Includes expirations"],
+              ["Closing active subscriptions", closing, first[0] ? "As of " + formatDay(first[0]) : undefined],
+              ["Starts", starts, missing ? "Incomplete period" : "Selected period"],
+              ["Active cancellations", active, missing ? "Incomplete period" : "Selected period"],
+              ["Passive endings", passive, missing ? "Incomplete period" : "Includes expirations"],
+              [
+                "Other balance changes",
+                other,
+                other === null ? "Needs complete balances" : "Includes pauses or returns",
+              ],
             ]}
           />
           {missing > 0 && (
@@ -312,12 +328,20 @@ export function CommerceVisuals({
               section === "fulfillment-age"
                 ? ["Currently open orders", count(first[2]), shopifyUpdatesThrough(first[3])]
                 : ["Currently open tickets", count(first[2])],
+              ["Oldest wait", waitingTime(count(first[section === "fulfillment-age" ? 4 : 3]))],
+              section === "fulfillment-age"
+                ? ["Known units remaining", count(first[5])]
+                : ["No assigned team", count(first[4])],
+              ...(section === "fulfillment-age"
+                ? [["Partially fulfilled orders", count(first[6])] as [string, bigint | null]]
+                : []),
             ]}
           />
+          {ageLinks}
           <Plot
             title={section === "fulfillment-age" ? "Orders awaiting fulfillment by age" : "Open tickets by age"}
             axis="Age"
-            description="Full current backlog across all age bands."
+            description="Full current backlog. Select an age above to inspect the queue."
             horizontal
             bar
             rows={rows}
@@ -440,10 +464,14 @@ export function CommerceVisuals({
           horizontal
           bar
           description={
-            "Channels ranked by combined first-touch and last-touch credit." +
+            "Published journey credit totals " +
+            formatCount(total(rows, 1)) +
+            " first-touch and " +
+            formatCount(total(rows, 2)) +
+            " last-touch. Compare models separately from order assignments and ad platform claims. These counts do not measure incremental sales." +
             (hasRemainder(rows) ? " All other channels includes the remaining credit." : "")
           }
-          rows={topWithRemainder(rows, [1, 2])}
+          rows={channelNames(topWithRemainder(rows, [1, 2]))}
           series={[
             { column: 1, label: "First touch", color: "1" },
             { column: 2, label: "Last touch", color: "2" },
@@ -468,7 +496,12 @@ export function CommerceVisuals({
           series={[{ column: 1, label: "Closed tickets", color: "1" }]}
         />
       );
-    case "attribution":
+    case "attribution": {
+      const eligible = total(rows, 1);
+      const assigned = total(
+        rows.filter((r) => !attributionStatuses.includes(r[0] ?? "")),
+        1,
+      );
       return (
         <>
           <Headlines
@@ -476,10 +509,10 @@ export function CommerceVisuals({
               ["Eligible orders", total(rows, 1), "Selected period"],
               [
                 "Assigned to one channel",
-                total(
-                  rows.filter((r) => !attributionStatuses.includes(r[0] ?? "")),
-                  1,
-                ),
+                assigned,
+                eligible && assigned !== null
+                  ? ((Number(assigned) * 100) / Number(eligible)).toFixed(1) + "% of eligible orders"
+                  : undefined,
               ],
               [
                 "No signals",
@@ -510,13 +543,14 @@ export function CommerceVisuals({
               "No primary channel": "var(--warning)",
               "Conflicting primary channels": "var(--warning)",
             }}
-            rows={topWithRemainder(rows, [1], (row) => attributionStatuses.includes(row[0] ?? ""))}
+            rows={channelNames(topWithRemainder(rows, [1], (row) => attributionStatuses.includes(row[0] ?? "")))}
             horizontal
             bar
             series={[{ column: 1, label: "Orders", color: "1" }]}
           />
         </>
       );
+    }
     default:
       return children;
   }

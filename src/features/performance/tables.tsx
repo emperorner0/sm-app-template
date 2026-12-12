@@ -4,7 +4,9 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { formatCount, formatDateRange, formatMeasure, formatMoney, formatMultiple, formatPercent } from "@/lib/format";
-import { periodRange } from "@/lib/time-grain";
+import { addDays } from "@/lib/filters";
+import { changeCell, kpiDelta } from "@/components/patterns/kpi-delta";
+import { periodRange, periodStart } from "@/lib/time-grain";
 import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber } from "@/lib/data/decimal";
 import type { PerformanceFilters } from "./queries";
@@ -120,35 +122,53 @@ export function BusinessTable({
   actions?: React.ReactNode;
 }) {
   const columns = BUSINESS_COLUMNS[group];
+  const byPeriod = new Map(records.filter((row) => !row.is_total).map((row) => [row.period_date, row]));
+  const movement = (row: BusinessRecord) => {
+    const day = row.period_date;
+    if (!day || day <= filters.range.from || row.is_total || partialPeriod(day, filters)) return { display: "—" };
+    const previous = periodStart(addDays(day, -1), filters.grain);
+    const prior = byPeriod.get(previous);
+    if (!prior || partialPeriod(previous, filters)) return { display: "—" };
+    return changeCell(kpiDelta(row.revenue, prior.revenue, (value) => formatMoney(value, currency), "higher"));
+  };
   const label = METRIC_GROUPS.find((item) => item.value === group)?.label ?? "Revenue and orders";
   return (
     <section className="flex flex-col gap-3 xl:[&_td]:px-2 xl:[&_th]:px-2" aria-labelledby="business-table-heading">
-      <SectionHeader id="business-table-heading" title={label} actions={actions} />
+      <SectionHeader
+        id="business-table-heading"
+        title={label}
+        actions={actions}
+        description="Revenue change compares adjacent calendar periods within the selection. Partial periods and missing rows have no comparison. Channel filters apply to summary measures."
+      />
       <DataTable
         totalsFirst
         caption={label}
         columns={[
           { key: "period", header: "Period", sortable: false, nowrap: true },
           ...columns.map(([key, header]) => ({ key, header, align: "right" as const })),
+          { key: "movement", header: "Net revenue change", align: "right", sortable: false },
         ]}
         {...tableRows(records, filters, (row) => {
           const values = { ...row, ...businessRatios(row) };
-          return Object.fromEntries(
-            columns.map(([key]) => [
-              key,
-              cell(
-                values[key as keyof typeof values] as string | number | bigint | null,
-                ["orders", "first_orders", "repeat_orders", "sessions"].includes(key)
-                  ? "count"
-                  : key === "mer"
-                    ? "multiple"
-                    : ["spend_share", "repeat_share"].includes(key)
-                      ? "percent"
-                      : "money",
-                currency,
-              ),
-            ]),
-          );
+          return {
+            movement: movement(row),
+            ...Object.fromEntries(
+              columns.map(([key]) => [
+                key,
+                cell(
+                  values[key as keyof typeof values] as string | number | bigint | null,
+                  ["orders", "first_orders", "repeat_orders", "sessions"].includes(key)
+                    ? "count"
+                    : key === "mer"
+                      ? "multiple"
+                      : ["spend_share", "repeat_share"].includes(key)
+                        ? "percent"
+                        : "money",
+                  currency,
+                ),
+              ]),
+            ),
+          };
         })}
       />
       <Disclosure summary="Metric definitions" variant="note">

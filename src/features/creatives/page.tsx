@@ -20,7 +20,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { DataTable } from "@/components/patterns/data-table";
-import { decimalToNumber } from "@/lib/data/decimal";
+import { adMovement } from "@/lib/ad-totals";
+import { decimalToNumber, fromUnits } from "@/lib/data/decimal";
 import { AnchoredReportBody } from "@/components/patterns/anchored-report-body";
 import { CreativeComparisonTable } from "./comparison-table";
 import { CardGrid } from "@/components/patterns/card-grid";
@@ -54,7 +55,7 @@ import { changeCell, kpiDelta } from "@/components/patterns/kpi-delta";
 import type { KpiDelta } from "@/components/patterns/kpi-card";
 import { planRanges, slotChanges, type ComparisonPlan, type Polarity } from "@/lib/comparison";
 import { CREATIVE_POLARITY } from "./metrics";
-import { CreativeSummaryView } from "./summary";
+import { CreativeBreakdowns, CreativeSummaryView } from "./summary";
 import {
   COMPARISON_HEADING,
   ResolvedSelectionBar,
@@ -172,7 +173,10 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
           ));
         // Only the final region waits for the other queries to finish before stamping the report.
         const loadFinalSummary = async () => {
-          const totals = await loadSummary();
+          const totals = await loadSummary().catch((error: unknown) => {
+            if (error instanceof WarehouseError) return null; // The performance summary owns the error.
+            throw error;
+          });
           await Promise.allSettled([loadList(), ...(selection.items.length > 0 ? [loadSelected()] : [])]);
           return totals;
         };
@@ -187,14 +191,14 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
               className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium underline-offset-4"
             >
               {!names.error && !thresholdError && (
-                <a className="underline" href={`#${GALLERY_HEADING}`}>
-                  Jump to ranked creatives
-                </a>
-              )}
-              {!names.error && !thresholdError && (
-                <a className="underline" href="#creative-performance-heading">
-                  Performance summary
-                </a>
+                <>
+                  <a className="underline" href="#creative-performance-heading">
+                    Performance summary
+                  </a>
+                  <a className="underline" href={`#${GALLERY_HEADING}`}>
+                    Jump to ranked creatives
+                  </a>
+                </>
               )}
               <Link prefetch={false} className="underline" href={assetHref(applied, channel)}>
                 Browse creative assets
@@ -335,21 +339,40 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                     form={REPORT_FILTER_FORM_ID}
                   />
                 )}
+                <section aria-labelledby="creative-performance-heading" className="flex flex-col gap-3">
+                  <SectionHeader
+                    id="creative-performance-heading"
+                    title="Performance summary"
+                    headingProps={{ tabIndex: -1 }}
+                  />
+                  <Suspense
+                    key={`summary|${scopeKey}`}
+                    fallback={<LoadingState variant="kpis" label="Loading creative totals" />}
+                  >
+                    <DataRegion
+                      timestamp={false}
+                      load={loadSummary}
+                      isEmpty={() => false}
+                      emptyMessage="No ad creatives match this store, ad platform, and date range."
+                    >
+                      {(summary) => (
+                        <CreativeSummaryView
+                          formatFiltered={!!format}
+                          summary={summary}
+                          plan={plan}
+                          range={filters.range}
+                          currency={currency}
+                        />
+                      )}
+                    </DataRegion>
+                  </Suspense>
+                </section>
                 <section aria-labelledby={GALLERY_HEADING} className="flex flex-col gap-3">
                   <SectionHeader
                     id={GALLERY_HEADING}
                     headingProps={{ tabIndex: -1 }}
                     title="All creatives"
-                    description={
-                      <>
-                        {SORT_LABELS[sort]} first.
-                        {!minimumSpend && !minimumConversions && (
-                          <Suspense fallback={null}>
-                            <CreativeHeadline load={loadSummary} currency={currency} />
-                          </Suspense>
-                        )}
-                      </>
-                    }
+                    description={`${SORT_LABELS[sort]} first.`}
                   />
                   <Suspense
                     key={`list|${scopeKey}|${sort}|${view}|${minimumSpend}|${minimumConversions}`}
@@ -453,24 +476,19 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                     )}
                   </section>
                 )}
-                <section aria-labelledby="creative-performance-heading" className="flex flex-col gap-3">
-                  <SectionHeader
-                    id="creative-performance-heading"
-                    title="Performance summary"
-                    headingProps={{ tabIndex: -1 }}
-                  />
-                  <Suspense
-                    key={`summary|${scopeKey}`}
-                    fallback={<LoadingState variant="kpis" label="Loading creative totals" />}
+                <Suspense
+                  key={`breakdowns|${scopeKey}`}
+                  fallback={<LoadingState variant="kpis" label="Loading formats and launches" />}
+                >
+                  <DataRegion
+                    timestamp={timeZone}
+                    load={loadFinalSummary}
+                    isEmpty={() => false}
+                    emptyMessage="No ad creatives match this store, ad platform, and date range."
                   >
-                    <DataRegion
-                      timestamp={timeZone}
-                      load={loadFinalSummary}
-                      isEmpty={() => false}
-                      emptyMessage="No ad creatives match this store, ad platform, and date range."
-                    >
-                      {(summary) => (
-                        <CreativeSummaryView
+                    {(summary) =>
+                      summary && (
+                        <CreativeBreakdowns
                           summary={summary}
                           plan={plan}
                           range={filters.range}
@@ -479,10 +497,10 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                           pathname={PATHNAME}
                           currency={currency}
                         />
-                      )}
-                    </DataRegion>
-                  </Suspense>
-                </section>
+                      )
+                    }
+                  </DataRegion>
+                </Suspense>
               </>
             )}
           </AnchoredReportBody>
@@ -490,26 +508,6 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
       }}
     </ReportPage>
   );
-}
-
-async function CreativeHeadline({
-  load,
-  currency,
-}: {
-  load: () => ReturnType<typeof getCreativeSummary>;
-  currency: string | null;
-}) {
-  const summary = await load().catch((error: unknown) => {
-    if (error instanceof WarehouseError) return null; // The full summary owns its error and remedy.
-    throw error;
-  });
-  const totals = summary?.totals?.current;
-  return totals ? (
-    <>
-      {" "}
-      · {formatCount(totals.creatives)} creatives with spend · {formatMoney(totals.spend, currency)} linked spend
-    </>
-  ) : null;
 }
 
 const browseGallery = (
@@ -831,10 +829,37 @@ function CreativesView({
     ) : (
       <CardGrid label="Ad creatives" cards={cards} />
     );
-    if (!versus) return grid;
+    if (!versus || shown === null) return grid;
+    // Reuse the displayed ranking. Do not extrapolate to creatives outside the result limit.
+    const watch = data.creatives
+      .flatMap((row, index) => {
+        const movement = adMovement(row, row.baselines[shown]);
+        if (!movement || movement.spendChange <= 0n || movement.roasChange >= 0) return [];
+        return [{ index, label: creativeTitle(row), ...movement }];
+      })
+      .sort((a, b) => (a.spendChange === b.spendChange ? 0 : a.spendChange > b.spendChange ? -1 : 1))
+      .slice(0, 3);
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">Changes compare each creative with itself, {versus}.</p>
+        {!comparison && watch.length > 0 && (
+          <div className="rounded-xl border bg-card p-3 text-sm">
+            <h3 className="font-semibold">Spend up, platform ROAS down · ranked creatives</h3>
+            {watch.map((item) => (
+              <a
+                key={item.index}
+                href={"#" + rankedActionId(item.index)}
+                className="mt-2 flex items-baseline justify-between gap-3"
+              >
+                <span className="min-w-0 truncate underline">{item.label}</span>
+                <span className="shrink-0 tabular-nums">
+                  +{money(fromUnits(item.spendChange))} ·{" "}
+                  <span className="text-destructive">{formatMultiple(item.roasChange)}</span>
+                </span>
+              </a>
+            ))}
+          </div>
+        )}
         {grid}
       </div>
     );

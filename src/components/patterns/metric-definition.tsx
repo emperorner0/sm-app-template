@@ -53,6 +53,14 @@ export function MetricDefinition({ binding, scope }: { binding: MetricBinding; s
           </div>
         )}
       </dl>
+      {scope?.filters.store && (
+        <a
+          className="font-medium underline underline-offset-4"
+          href={"/data?tab=health&store=" + encodeURIComponent(scope.filters.store)}
+        >
+          Check this store’s source availability
+        </a>
+      )}
       {binding.limitations?.map((text) => (
         <p key={text}>{text}</p>
       ))}

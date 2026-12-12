@@ -475,6 +475,7 @@ export const appConfig = {
         "first-reply": {
           relation: "obt_customer_support_tickets",
           fields: [
+            "source_system",
             "sm_ticket_key",
             "ticket_created_at",
             "is_ticket_from_agent",
@@ -482,7 +483,7 @@ export const appConfig = {
             "ticket_created_at_local_datetime",
             "ticket_communication_channel",
           ],
-          emptyReason: "This section needs support tickets and public agent message timestamps for this store.",
+          emptyReason: "This section needs support tickets and agent message timestamps for this store.",
           alsoRequires: [
             {
               relation: "obt_customer_support_ticket_messages",
@@ -492,7 +493,7 @@ export const appConfig = {
         },
         "service-age": {
           relation: "obt_customer_support_tickets",
-          fields: ["ticket_status", "ticket_created_at", "is_ticket_spam"],
+          fields: ["ticket_status", "ticket_created_at", "is_ticket_spam", "ticket_assignee_team_name"],
           emptyReason: "This section needs open support tickets for this store.",
         },
         "customer-service": {

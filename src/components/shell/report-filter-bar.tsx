@@ -63,7 +63,7 @@ async function RosterFilterBar({ roster, ...props }: ReportFilterBarProps) {
   }
   if (stores.some((store) => store.id === props.storeId)) return <StoreFilterBar stores={stores} {...props} />;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2 sm:gap-3">
       <ErrorState
         title="This store is not in the store list"
         remedy={

@@ -512,6 +512,7 @@ test("overview: the first KPI and full-width chart notes are readable on a phone
   const bounds = await answer.boundingBox();
   expect((bounds?.y ?? 0) + (bounds?.height ?? 0)).toBeLessThan(844);
   await page.goto("/products");
+  await openDisclosure(page, "Compare leaders on a chart");
   const card = page.locator('[data-slot="card"]', { hasText: "Net revenue by product" });
   const description = await card.locator('[data-slot="card-description"]:visible').boundingBox();
   const header = await card.locator('[data-slot="card-header"]:visible').boundingBox();

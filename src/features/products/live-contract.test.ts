@@ -89,6 +89,12 @@ it.each(["value", "gainers", "decliners"] as const)(
     expect(sql).toContain("SUM(second_units) OVER () AS total_second_units");
     expect(sql).not.toContain("WHERE units IS NOT NULL");
     expect(sql).toContain("QUALIFY units IS NOT NULL AND matches");
+    if (ranking !== "value") {
+      const direction = ranking === "gainers" ? ">" : "<";
+      const predicate = "units IS NOT NULL AND matches AND units " + direction + " previous_units";
+      expect(sql).toContain("COUNTIF(" + predicate + ") OVER () AS matched_count");
+      expect(sql).toContain("QUALIFY " + predicate);
+    }
     expect(sql.indexOf("QUALIFY units IS NOT NULL")).toBeLessThan(sql.lastIndexOf("ORDER BY"));
     expect(sql.lastIndexOf("ORDER BY")).toBeLessThan(sql.lastIndexOf("LIMIT 50 OFFSET 0"));
   },

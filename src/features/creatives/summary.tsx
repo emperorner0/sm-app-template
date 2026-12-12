@@ -6,7 +6,7 @@
  */
 import "server-only";
 import Link from "next/link";
-import { KpiCard } from "@/components/patterns/kpi-card";
+import { kpiStrip, KpiCard } from "@/components/patterns/kpi-card";
 import { AdKpis } from "@/components/patterns/ad-kpis";
 import { adRatios } from "@/lib/ad-totals";
 import { ComparisonCaption } from "@/components/patterns/comparison-caption";
@@ -61,28 +61,43 @@ export function CreativeSummaryView({
   summary,
   plan,
   range,
-  format,
-  params,
-  pathname,
   currency,
+  formatFiltered = false,
 }: {
+  formatFiltered?: boolean;
   summary: CreativeSummary;
   plan?: ComparisonPlan;
   range: DateRange;
-  format: CreativeFormat | null;
-  params: SearchParams;
-  pathname: string;
   currency: string | null;
 }) {
   const totals = summary.totals;
-  if (!totals) return null;
   const money = formatMoneyIn(currency);
+  // A format filter excludes all rows without an ID. Only the full scope can measure coverage.
+  const linked = totals ? totals.current.spend : "0";
+  const unlinked = summary.uncoveredSpend ?? "0";
+  const amounts = [linked, unlinked];
+  const share = nonnegativeShare(linked, sumDecimals(amounts), minDecimal(amounts));
+  const coverage = (
+    <p className="text-sm text-muted-foreground">
+      {formatFiltered ? (
+        "Clear the format filter to see how much spend has a creative ID."
+      ) : share !== null || summary.uncoveredSpend !== null ? (
+        <>
+          {share !== null && `${formatPercent(share)} of spend linked to creatives · `}
+          {money(unlinked)} without a creative ID
+        </>
+      ) : (
+        "No spend coverage available for these dates."
+      )}
+    </p>
+  );
+  if (!totals) return coverage;
   const changes = plan ? slotChanges(plan, summary.coverage) : null;
   const newShare = newCreativeShare(summary);
   return (
     <div className="flex flex-col gap-6">
       {/* Six cards go two across on a phone, so the totals fit about one screen. */}
-      <section aria-label="Creative totals" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+      <section aria-label="Creative totals" className={kpiStrip + " grid-cols-2 lg:grid-cols-3"}>
         <AdKpis spendLabel="Spend linked to creatives" totals={totals} plan={plan} changes={changes} money={money} />
         <KpiCard
           label="Creatives with spend"
@@ -104,12 +119,33 @@ export function CreativeSummaryView({
           description={`Creatives whose first spend falls in these dates, with none in the year before ${formatDate(range.from)}. Not compared: a comparison period would need its own year of history.`}
         />
       </section>
-      {summary.uncoveredSpend !== null && decimalToNumber(summary.uncoveredSpend) !== 0 && (
-        <p className="text-sm text-muted-foreground">
-          {money(summary.uncoveredSpend)} of ad spend in these dates has no creative and is not counted here.
-        </p>
-      )}
+      {coverage}
       {plan && <ComparisonCaption plan={plan} issues={changes?.map((change) => change.issue)} />}
+    </div>
+  );
+}
+
+export function CreativeBreakdowns({
+  summary,
+  plan,
+  range,
+  format,
+  params,
+  pathname,
+  currency,
+}: {
+  summary: CreativeSummary;
+  plan?: ComparisonPlan;
+  range: DateRange;
+  format: CreativeFormat | null;
+  params: SearchParams;
+  pathname: string;
+  currency: string | null;
+}) {
+  if (!summary.totals) return null;
+  const money = formatMoneyIn(currency);
+  return (
+    <div className="flex flex-col gap-6">
       <FormatMix summary={summary} plan={plan} format={format} params={params} pathname={pathname} money={money} />
       <Launches summary={summary} range={range} money={money} />
     </div>

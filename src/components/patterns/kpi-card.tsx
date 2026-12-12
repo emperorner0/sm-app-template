@@ -11,6 +11,9 @@ import { KpiTrend, type KpiTrendData } from "@/components/charts/kpi-trend";
 import type { ChangeTone } from "@/lib/comparison";
 import { CHANGE_TONE_CLASS } from "./change-tone";
 
+export const kpiStrip =
+  "grid gap-px overflow-clip rounded-xl border bg-border shadow-card [&>[data-slot=card]]:rounded-none [&>[data-slot=card]]:border-none [&>[data-slot=card]]:shadow-none";
+
 export type KpiDelta = {
   /** The full change: amount and percentage, or why there is none. */
   display: string;
@@ -38,9 +41,11 @@ export function KpiCard({
   scope,
   children,
   compact = false,
+  headline = false,
 }: {
   children?: React.ReactNode;
   compact?: boolean;
+  headline?: boolean;
   binding?: MetricBinding;
   scope?: MetricScope;
   label: string;
@@ -67,8 +72,8 @@ export function KpiCard({
       data-agent-target={label}
       data-agent-component="KpiCard"
       className={cn(
-        "@container/kpi gap-2 pt-3 pb-5",
-        children && "grid gap-y-1 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] sm:items-center",
+        "@container/kpi gap-2 pt-2 pb-4",
+        children && "grid gap-y-3 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] sm:items-center",
         compact && "gap-0 rounded-none border-0 py-2 shadow-none sm:py-3",
       )}
     >
@@ -84,7 +89,7 @@ export function KpiCard({
               {/* The dotted underline is the cue that the label opens its definition. */}
               <span
                 data-slot="kpi-label"
-                className="underline decoration-muted-foreground/50 decoration-dotted underline-offset-4"
+                className="font-medium underline decoration-muted-foreground/50 decoration-dotted underline-offset-4"
               >
                 {label}
               </span>
@@ -119,7 +124,8 @@ export function KpiCard({
           title={fullValue}
           data-slot="kpi-value"
           className={cn(
-            "text-2xl font-semibold tracking-tight tabular-nums @[13rem]/kpi:text-3xl",
+            "text-2xl font-semibold tracking-[-0.035em] wrap-anywhere tabular-nums @[13rem]/kpi:text-3xl",
+            headline && "text-3xl @[20rem]/kpi:text-4xl",
             compact && "max-w-full text-xl @[13rem]/kpi:text-2xl",
           )}
         >
@@ -150,6 +156,9 @@ export function KpiCard({
                   className={cn(
                     "font-medium",
                     row.unavailable || !row.tone ? "text-muted-foreground" : CHANGE_TONE_CLASS[row.tone],
+                    !row.unavailable && row.tone && "rounded px-1.5 py-0.5",
+                    !row.unavailable && row.tone === "good" && "bg-success/8",
+                    !row.unavailable && row.tone === "bad" && "bg-destructive/8",
                     row.unavailable && "font-normal",
                   )}
                 >

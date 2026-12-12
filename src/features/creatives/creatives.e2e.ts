@@ -454,7 +454,7 @@ test("comparison previews enlarge images and video without moving the metrics", 
   }
 });
 
-test("creatives puts the gallery first and distinguishes two same-name ads", async ({ page }) => {
+test("creatives leads with performance, jumps to the gallery and distinguishes two same-name ads", async ({ page }) => {
   const url = "/creatives?store=sample-store-a&from=2026-08-01&to=2026-10-15&channel=meta_ads";
   const grid = page.getByRole("list", { name: "Ad creatives" });
   const summary = page.getByRole("heading", { name: "Performance summary" });
@@ -462,8 +462,13 @@ test("creatives puts the gallery first and distinguishes two same-name ads", asy
     await page.setViewportSize({ width, height: 844 });
     await page.goto(url);
     await expect(page.getByRole("button", { name: /^(Switch store|Store):/ })).toBeVisible();
+    await expect(summary).toBeInViewport();
+    const totals = page.getByRole("region", { name: "Creative totals" });
+    await expect(totals).toBeVisible();
+    const top = (element: Element) => element.getBoundingClientRect().top;
+    expect(await totals.evaluate(top)).toBeLessThan(await grid.evaluate(top));
+    await page.getByRole("link", { name: "Jump to ranked creatives" }).click();
     await expect(grid.getByRole("listitem").first()).toBeInViewport();
-    expect(await summary.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(844);
     await page.getByRole("link", { name: "Performance summary" }).click();
     await expect(summary).toBeFocused();
   }

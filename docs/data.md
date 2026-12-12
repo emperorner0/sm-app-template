@@ -479,8 +479,23 @@ never the only cue: every change keeps its sign. Percentage-valued metrics shoul
 percentage points, distinct from relative percent changes. Product gainers and
 decliners are ranked in SQL against the first slot, so that list has one
 variant and offers no switch; choose last year as the first comparison to rank
-against it. Targets and custom baselines are
+against it. Only increases enter gainers and only decreases enter decliners. Both require a measured value in each period.
+The single-period views retain observed amounts and leave the absent period blank.
+An observed zero is still a value. Targets and custom baselines are
 intentionally left for apps that need them.
+
+## Reading service and subscription changes
+
+Single-message closures count one message total, including tickets with no agent
+response. First response uses the first agent message marked public. Richpanel
+marks all messages public and Gorgias can default missing visibility to public.
+Read response times by help desk and creation date. Closure throughput uses
+close date.
+
+Opening subscriptions use the preceding calendar close. Pauses and returns can
+change balances independently of starts and endings. Recovery inside active
+MRR already contributes to the known total. Other recovery is separate.
+Unknown recurring amounts and excluded bundle components have their own counts.
 
 ## Summary tables and ranked breakdowns
 
@@ -513,6 +528,10 @@ platform and name scope in each period as a single row, and every ratio is of
 those sums. Creatives renders the same cards (`patterns/ad-kpis.tsx`) from the
 same sums (`src/lib/ad-totals.ts`) for its own scope.
 
+The movement groups compare the first baseline with the current period by platform and campaign ID.
+Both periods need positive spend and a reported return. Each list is capped at 200 campaigns by spend.
+If either list is truncated, the groups show displayed match counts only. The overview cards use separate full queries.
+
 Paid marketing's trend also offers platform revenue, platform ROAS and cost per
 conversion, with `?grain=day|week|month`. The bounded SQL daily aggregates are
 summed before dividing, including ad platforms folded into Other. Weeks start Monday;
@@ -532,10 +551,9 @@ actions, with host and credential validation; URLs are never constructed from ID
 Reuse `RankedBreakdown` for another dimension: the feature owns SQL ranking,
 totals, shares and changes; the component owns the horizontal chart and table.
 A ranking that reads comparison windows groups rows from every period. Products
-uses `QUALIFY` to exclude rows without a selected-period value after computing
-the window totals but before the ranked limit. This also works for gainers and
-decliners, where a missing change alone cannot distinguish a current-only product
-from a comparison-only one. The spend breakdown ranks the selected value
+uses `QUALIFY` after computing window totals and before the ranked limit.
+Single-period rankings check for observed lines in the other period, so a missing
+measure alone never counts as a missing product. The spend breakdown ranks the selected value
 `NULLS LAST` and drops rows without one after the query. Comparison-only rows
 contribute to period totals but never pad either list.
 `ChartCard` supports dashed comparison series and horizontal bars, and
@@ -689,6 +707,11 @@ ranking limit. Its data region can fail without hiding the rankings. Splitting
 coverage from descriptive product fields reduces bytes per query, but adds a
 read when these diagnostics are used. Zero may be intentional or unconfigured and is never silently
 classified as missing or proof of complete costs.
+
+**Retention** compares cohorts at the same age with `?age=1|3|6|9`.
+The newest eligible cohort started that many months before the selected completed month.
+Missing months stay in place. Changes compare adjacent cohorts in percentage points.
+Revenue and gross profit per customer accumulate through the chosen month. Incomplete costs can overstate profit.
 
 **Retention** uses `?as_of=YYYY-MM&channel=online_dtc&measure=retention|second|revenue|profit`.
 The cutoff defaults to the store's last completed calendar month and is frozen in

@@ -30,10 +30,16 @@ function queueAgeBands(table: string, createdAt: string, isOpen: string, syncedA
   return `WITH store_records AS (
   SELECT * FROM ${table} WHERE sm_store_id = @store_id
 ), queue AS (
-  SELECT ${ageHours(createdAt)} AS age_hours FROM store_records WHERE ${isOpen}
+  SELECT ${ageHours(createdAt)} AS age_hours ${syncedAt ? ", fulfillable_quantity, order_fulfillment_status" : ", ticket_assignee_team_name"} FROM store_records WHERE ${isOpen}
 )
 SELECT ${ageBand} AS age_band,
-  COUNT(*) AS queue_records, SUM(COUNT(*)) OVER () AS backlog_total${syncedAt ? ", ANY_VALUE(synced_utc) AS synced_utc" : ""}
+  COUNT(*) AS queue_records, SUM(COUNT(*)) OVER () AS backlog_total${syncedAt ? ", ANY_VALUE(synced_utc) AS synced_utc" : ""},
+  MAX(MAX(age_hours)) OVER () AS oldest_hours,
+  ${
+    syncedAt
+      ? "SUM(SUM(fulfillable_quantity)) OVER () AS known_units, SUM(COUNTIF(order_fulfillment_status='partial')) OVER () AS partial_orders"
+      : "SUM(COUNTIF(NULLIF(TRIM(ticket_assignee_team_name), '') IS NULL)) OVER () AS unassigned_tickets"
+  }
 FROM queue${syncedAt ? ` CROSS JOIN (SELECT CAST(MAX(${syncedAt}) AS STRING) AS synced_utc FROM store_records)` : ""}
 GROUP BY age_band ORDER BY MIN(age_hours) NULLS LAST`;
 }
@@ -79,11 +85,11 @@ function worklistWhere(worklist: Worklist, filters: WorklistFilters) {
   const clauses: string[] = [];
   const search = filters.search;
   if (search !== null) params.push({ name: "search", type: "STRING", value: search });
-  if (worklist === "fulfillment") {
-    if (filters.status) {
-      params.push({ name: "status", type: "STRING", value: filters.status });
-      clauses.push("order_fulfillment_status = @status");
-    }
+  if (worklist === "fulfillment" && filters.status) {
+    params.push({ name: "status", type: "STRING", value: filters.status });
+    clauses.push("order_fulfillment_status = @status");
+  }
+  if (worklist !== "inventory") {
     const band = AGE_BANDS.find((candidate) => candidate.key === filters.age);
     if (filters.age === AGE_UNKNOWN.key) clauses.push("age_hours IS NULL");
     else if (band) {
@@ -94,6 +100,8 @@ function worklistWhere(worklist: Worklist, filters: WorklistFilters) {
         clauses.push("age_hours < @age_below");
       }
     }
+  }
+  if (worklist === "fulfillment") {
     // The Orders search, over the columns this relation has (it carries no separate order number).
     if (search !== null) clauses.push(orderSearchSql(["order_id"]));
   } else if (worklist === "customer-service") {
@@ -173,14 +181,15 @@ GROUP BY signup_month ORDER BY signup_month DESC`,
 FROM ${access.warehouse.table("obt_subscriptions")} WHERE sm_store_id = @store_id AND subscription_cancelled_date BETWEEN @from AND @to AND subscription_cancelled_date IS NOT NULL GROUP BY reason,product,variant,cadence
 ORDER BY ended DESC, reason, product, variant, cadence ${listLimit}`,
     // Totals add every subscription with a known run rate; the unknown count names the rest.
-    "mrr-exposure": `SELECT subscription_currency_code AS currency,
+    "mrr-exposure": `SELECT subscription_currency_code AS currency, platform,
  COALESCE(SUM(IF(is_active AND NOT is_bundle_component, subscription_mrr, NULL)), 0) AS monthly_run_rate,
- CASE WHEN COUNTIF(is_active AND NOT is_bundle_component AND COALESCE(LOWER(platform),'') NOT IN ('recharge','skio'))>0 THEN NULL
-     WHEN COUNTIF(is_dunning AND NOT is_bundle_component)=0 THEN 0
-     ELSE COALESCE(SUM(IF(is_dunning AND NOT is_bundle_component,subscription_mrr,NULL)), 0) END AS at_risk_mrr,
+ IF(LOWER(platform) IN ('recharge','skio'),
+    COALESCE(SUM(IF(is_dunning AND NOT is_active AND NOT is_bundle_component,subscription_mrr,NULL)), 0), NULL) AS at_risk_mrr,
+ IF(LOWER(platform) IN ('recharge','skio'),
+    COALESCE(SUM(IF(is_dunning AND is_active AND NOT is_bundle_component,subscription_mrr,NULL)), 0), NULL) AS active_recovery_mrr,
  COUNTIF((is_active OR is_dunning) AND NOT is_bundle_component AND subscription_mrr IS NULL) AS unknown_mrr_subscriptions,
  COUNTIF(is_bundle_component AND (is_active OR is_dunning)) AS excluded_bundles
-FROM ${access.warehouse.table("dim_subscriptions")} WHERE sm_store_id = @store_id AND subscription_currency_code IS NOT NULL GROUP BY currency ORDER BY currency`,
+FROM ${access.warehouse.table("dim_subscriptions")} WHERE sm_store_id = @store_id AND subscription_currency_code IS NOT NULL GROUP BY currency, platform ORDER BY monthly_run_rate DESC, currency, platform`,
     collections: `SELECT charge_currency_code AS currency, charge_sequence AS billing_type, COUNTIF(charge_net_amount > 0) AS settlements, SUM(charge_net_amount) AS collected
 FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @store_id AND charge_process_date BETWEEN @from AND @to AND is_settled_charge AND charge_currency_code IS NOT NULL
 GROUP BY currency,billing_type ORDER BY currency,billing_type`,
@@ -252,13 +261,13 @@ FROM stock LEFT JOIN sales USING(sm_store_id,sm_product_variant_key) ORDER BY co
  FROM upcoming u LEFT JOIN (SELECT sm_store_id, subscription_id, platform, sm_product_variant_key, product_title, sku FROM ${access.warehouse.table("obt_subscriptions")} WHERE sm_store_id = @store_id) s USING(sm_store_id,platform,subscription_id)
  GROUP BY 1,2,3
 ), stock AS (
- SELECT sm_store_id,sm_product_variant_key,${variantLabel} AS variant_label,SUM(inventory_quantity_available) AS available_units FROM (${eligibleInventory}) WHERE sm_product_variant_key IS NOT NULL GROUP BY 1,2
+ SELECT sm_store_id,sm_product_variant_key,${variantLabel} AS variant_label,IF(COUNT(DISTINCT NULLIF(TRIM(sku), ''))=1,MAX(NULLIF(TRIM(sku), '')),NULL) AS stock_sku,SUM(inventory_quantity_available) AS available_units FROM (${eligibleInventory}) WHERE sm_product_variant_key IS NOT NULL GROUP BY 1,2
 ), variants AS (
  SELECT sm_store_id,sm_product_variant_key,MAX(product) AS product,MAX(sku) AS sku,SUM(due_units) AS due_units, MIN(next_due) AS next_due FROM demand AS d GROUP BY sm_store_id, sm_product_variant_key, IF(sm_product_variant_key IS NULL, d.product, NULL)
 )
-SELECT product,IF(sm_product_variant_key IS NULL,NULL,COALESCE(variant_label,sku,sm_product_variant_key)) AS variant,due_units,available_units,GREATEST(due_units-available_units,0) AS short_units,next_due
+SELECT product,IF(sm_product_variant_key IS NULL,NULL,COALESCE(variant_label,sku,sm_product_variant_key)) AS variant,due_units,available_units,GREATEST(due_units-available_units,0) AS short_units,next_due,stock_sku
 FROM variants LEFT JOIN stock USING(sm_store_id,sm_product_variant_key)
-ORDER BY short_units DESC NULLS LAST,next_due,sm_product_variant_key ${listLimit}`,
+ORDER BY CASE WHEN due_units>available_units THEN 0 WHEN available_units IS NULL THEN 1 ELSE 2 END, short_units DESC,next_due,sm_product_variant_key ${listLimit}`,
     // The median and agent-handled count need a valid interval and a public agent message: auto-closes do not set the pace.
     "service-quality": `WITH ${supportTickets(table)}, agent_replied AS (
  SELECT DISTINCT sm_ticket_key FROM ${access.warehouse.table("obt_customer_support_ticket_messages")} WHERE sm_store_id = @store_id AND is_message_from_agent AND is_message_public
@@ -270,7 +279,7 @@ ORDER BY short_units DESC NULLS LAST,next_due,sm_product_variant_key ${listLimit
 SELECT source_system, COALESCE(ticket_assignee_team_name,'Unassigned') AS team, COALESCE(ticket_communication_channel,'Unknown') AS channel, COUNT(sm_ticket_key) AS closed_count,
  COUNTIF(is_agent_handled) AS agent_handled,
  ROUND(APPROX_QUANTILES(IF(is_agent_handled, TIMESTAMP_DIFF(ticket_closed_at,ticket_created_at,SECOND)/3600.0, NULL),100)[SAFE_OFFSET(50)],1) AS resolution_hours,
- ROUND(100 * SAFE_DIVIDE(COUNTIF(is_ticket_one_touch), COUNT(sm_ticket_key)), 1) AS one_touch_pct,
+ ROUND(100 * SAFE_DIVIDE(COUNTIF(is_ticket_one_touch), COUNT(sm_ticket_key)), 1) AS single_message_pct,
  ROUND(AVG(SAFE_CAST(ticket_csat_score AS FLOAT64)),2) AS csat, COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)) AS responses,
  ROUND(100 * SAFE_DIVIDE(COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)), COUNT(sm_ticket_key)), 1) AS csat_response_rate,
  ANY_VALUE(closed_without_close_time) AS closed_without_close_time
@@ -281,13 +290,13 @@ ORDER BY closed_count DESC,source_system,team,channel ${listLimit}`,
 SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS closed_count, ANY_VALUE(closed_without_close_time) AS closed_without_close_time
 FROM close_gaps LEFT JOIN tickets ON ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
 GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(closed_without_close_time)>0 ORDER BY day DESC`,
-    "first-reply": `WITH opened AS (SELECT sm_store_id,sm_ticket_key,ticket_created_at,ticket_communication_channel FROM ${table} WHERE sm_store_id = @store_id AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to AND is_ticket_from_agent IS FALSE AND ${notSpam}),
-replies AS (SELECT t.sm_store_id,t.sm_ticket_key,t.ticket_communication_channel, t.ticket_created_at,MIN(m.message_sent_at) AS first_reply
+    "first-reply": `WITH opened AS (SELECT sm_store_id,sm_ticket_key,source_system,ticket_created_at,ticket_communication_channel FROM ${table} WHERE sm_store_id = @store_id AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to AND is_ticket_from_agent IS FALSE AND ${notSpam}),
+replies AS (SELECT t.sm_store_id,t.sm_ticket_key,t.ticket_communication_channel, t.ticket_created_at,t.source_system,MIN(m.message_sent_at) AS first_reply
 FROM opened t LEFT JOIN ${access.warehouse.table("obt_customer_support_ticket_messages")} m ON t.sm_store_id=m.sm_store_id AND t.sm_ticket_key=m.sm_ticket_key
- AND m.sm_store_id = @store_id AND m.is_message_from_agent AND m.is_message_public AND m.message_sent_at>=t.ticket_created_at GROUP BY 1,2,3,4)
-SELECT COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
+ AND m.sm_store_id = @store_id AND m.is_message_from_agent AND m.is_message_public AND m.message_sent_at>=t.ticket_created_at GROUP BY 1,2,3,4,5)
+SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
  ROUND(APPROX_QUANTILES(TIMESTAMP_DIFF(first_reply,ticket_created_at,SECOND)/3600,100)[SAFE_OFFSET(50)],1) AS first_reply_hours
-FROM replies GROUP BY channel ORDER BY opened_count DESC,channel`,
+FROM replies GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel`,
     "model-comparison": `WITH channels AS (
 SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
  SUM(first_touch_conversion_impact.marketing_channel) AS first_credit, SUM(last_touch_conversion_impact.marketing_channel) AS last_credit
@@ -319,10 +328,13 @@ FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_i
     "service-age": queueAgeBands(table, "ticket_created_at", openTicket),
     "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
     "subscription-list": `SELECT subscription_id, subscription_status, CAST(subscription_created_at AS STRING) AS created_utc FROM ${table} WHERE sm_store_id = @store_id AND DATE(subscription_created_at, @zone) BETWEEN @from AND @to ORDER BY subscription_created_at DESC, subscription_id ${listLimit}`,
-    subscriptions: `SELECT date, SUM(subscriptions_active) AS active, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS cancellations, SUM(subscriptions_cancelled_passive) AS passive
+    subscriptions: `WITH daily AS (SELECT date, SUM(subscriptions_active) AS active, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS cancellations, SUM(subscriptions_cancelled_passive) AS passive
 FROM ${table}
-WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to
-GROUP BY date ORDER BY date DESC`,
+WHERE sm_store_id = @store_id AND date BETWEEN DATE_SUB(@from, INTERVAL 1 DAY) AND @to
+GROUP BY date)
+SELECT d.*, p.active AS prior_active FROM daily d
+LEFT JOIN daily p ON p.date = DATE_SUB(d.date, INTERVAL 1 DAY)
+WHERE d.date >= @from ORDER BY d.date DESC`,
     // The filters narrow the open orders before the limit; the match count covers all of them.
     fulfillment: `WITH store_records AS (
   SELECT * FROM ${table} WHERE sm_store_id = @store_id

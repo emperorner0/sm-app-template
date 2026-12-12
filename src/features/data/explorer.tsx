@@ -170,7 +170,7 @@ export function MetricExplorer({
                 className="flex w-full flex-col gap-1 px-4 py-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:flex-row sm:items-baseline sm:gap-4"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{metric.metric_label ?? metric.metric_name}</span>
+                  <span className="block font-medium text-primary">{metric.metric_label ?? metric.metric_name}</span>
                   <span className="block text-sm text-muted-foreground">
                     {firstSentence(metric.metric_description)}
                   </span>

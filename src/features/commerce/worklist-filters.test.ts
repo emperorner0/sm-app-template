@@ -19,6 +19,7 @@ it("reads each worklist's own filters and nothing another worklist reads", () =>
     location: null,
   });
   expect(parseWorklistFilters("customer-service", params)).toMatchObject({
+    age: "7-30-days",
     team: NO_VALUE,
     priority: "high",
     status: null,

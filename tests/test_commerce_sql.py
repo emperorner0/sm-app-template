@@ -175,6 +175,14 @@ class CommerceSql(unittest.TestCase):
         result = self.db.execute(duckdb_sql(key, values))
         return [dict(zip([column[0] for column in result.description], row)) for row in result.fetchall()]
 
+    def test_opening_uses_only_the_previous_calendar_day(self):
+        self.insert("rpt_subscriptions_performance_daily", [
+            dict(date=date(2026,10,31),subscriptions_active=107),
+            dict(date=date(2026,11,1),subscriptions_active=100,subscriptions_new=5,subscriptions_cancelled=2,subscriptions_cancelled_passive=1),
+            dict(date=date(2026,11,3),subscriptions_active=104)])
+        rows = self.query("subscriptions")
+        self.assertEqual([(r["active"],r["prior_active"]) for r in rows],[(104,None),(100,107)])
+
     def test_every_section_executes(self):
         for key in STATEMENTS:
             with self.subTest(key):
@@ -251,7 +259,7 @@ class CommerceSql(unittest.TestCase):
         [team] = self.query("service-quality")
         self.assertEqual(team, {
             "source_system": "gorgias", "team": "Care", "channel": "email", "closed_count": 6,
-            "agent_handled": 3, "resolution_hours": 6.0, "one_touch_pct": 33.3, "csat": 4.5, "responses": 2,
+            "agent_handled": 3, "resolution_hours": 6.0, "single_message_pct": 33.3, "csat": 4.5, "responses": 2,
             "csat_response_rate": 33.3, "closed_without_close_time": 1})
 
     def test_queue_age_bands_and_shopify_sync_time(self):
@@ -267,6 +275,7 @@ class CommerceSql(unittest.TestCase):
                  order_created_at=NOW, orders_synced_at=synced),
         ])
         bands = self.query("fulfillment-age")
+        self.assertEqual(bands[0]["known_units"], sum(r["fulfillable_quantity"] or 0 for r in self.query("fulfillment")))
         self.assertEqual([(b["age_band"], b["queue_records"]) for b in bands], [
             ("Under 1 day", 1), ("1–2 days", 1), ("2–3 days", 1), ("3–7 days", 1), ("7–30 days", 1),
             ("30–90 days", 1), ("90+ days", 1), ("Age unknown", 1)])
@@ -353,7 +362,8 @@ class CommerceSql(unittest.TestCase):
         ])
         # A variant reads as its stock title, then its SKU; an unmatched subscription has no variant.
         self.assertEqual([(r["product"], r["variant"], r["available_units"]) for r in self.query("renewal-stock")], [
-            ("A", "Natural", 56), ("Unmatched subscription product", None, None), ("D", "SUB-4", None)])
+            ("Unmatched subscription product", None, None), ("D", "SUB-4", None), ("A", "Natural", 56)])
+        self.assertEqual(self.query("renewal-stock")[-1]["stock_sku"], "SKU-1")
 
     def test_first_renewal_is_a_later_day(self):
         def paid(subscriber, sequence, at):
@@ -406,7 +416,7 @@ class CommerceSql(unittest.TestCase):
         self.insert("dim_subscriptions", [subscription(20), subscription(None), subscription(5, active=False, dunning=True),
                                           subscription(None, active=False, dunning=True), subscription(7, bundle=True)])
         self.assertEqual(self.query("mrr-exposure"), [{
-            "currency": "USD", "monthly_run_rate": 20, "at_risk_mrr": 5, "unknown_mrr_subscriptions": 2,
+            "currency": "USD", "platform": "recharge", "active_recovery_mrr": 0, "monthly_run_rate": 20, "at_risk_mrr": 5, "unknown_mrr_subscriptions": 2,
             "excluded_bundles": 1}])
         self.insert("obt_subscription_charges", [
             dict(charge_id=key, charge_sequence="recurring", is_settled_charge=True, charge_net_amount=Decimal(net),
