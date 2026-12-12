@@ -25,22 +25,24 @@ function ageHours(createdAt: string) {
 const ageBand = `CASE WHEN age_hours IS NULL THEN '${AGE_UNKNOWN.label}' ${AGE_BANDS.map((band) =>
   band.below === null ? `ELSE '${band.label}'` : `WHEN age_hours < ${band.below} THEN '${band.label}'`,
 ).join(" ")} END`;
-// `syncedAt` adds the store's latest source update, so a current-state count says how current it is.
-function queueAgeBands(table: string, createdAt: string, isOpen: string, syncedAt?: string) {
+function queueAgeBands(table: string, queue: "fulfillment" | "customer-service") {
+  const shipping = queue === "fulfillment";
+  const createdAt = shipping ? "order_created_at" : "ticket_created_at";
+  const fields = shipping ? "fulfillable_quantity, order_fulfillment_status" : "ticket_assignee_team_name";
   return `WITH store_records AS (
   SELECT * FROM ${table} WHERE sm_store_id = @store_id
 ), queue AS (
-  SELECT ${ageHours(createdAt)} AS age_hours ${syncedAt ? ", fulfillable_quantity, order_fulfillment_status" : ", ticket_assignee_team_name"} FROM store_records WHERE ${isOpen}
+  SELECT ${ageHours(createdAt)} AS age_hours, ${fields} FROM store_records WHERE ${shipping ? openOrder : openTicket}
 )
 SELECT ${ageBand} AS age_band,
-  COUNT(*) AS queue_records, SUM(COUNT(*)) OVER () AS backlog_total${syncedAt ? ", ANY_VALUE(synced_utc) AS synced_utc" : ""},
+  COUNT(*) AS queue_records, SUM(COUNT(*)) OVER () AS backlog_total${shipping ? ", ANY_VALUE(synced_utc) AS synced_utc" : ""},
   MAX(MAX(age_hours)) OVER () AS oldest_hours,
   ${
-    syncedAt
+    shipping
       ? "SUM(SUM(fulfillable_quantity)) OVER () AS known_units, SUM(COUNTIF(order_fulfillment_status='partial')) OVER () AS partial_orders"
       : "SUM(COUNTIF(NULLIF(TRIM(ticket_assignee_team_name), '') IS NULL)) OVER () AS unassigned_tickets"
   }
-FROM queue${syncedAt ? ` CROSS JOIN (SELECT CAST(MAX(${syncedAt}) AS STRING) AS synced_utc FROM store_records)` : ""}
+FROM queue${shipping ? " CROSS JOIN (SELECT CAST(MAX(orders_synced_at) AS STRING) AS synced_utc FROM store_records)" : ""}
 GROUP BY age_band ORDER BY MIN(age_hours) NULLS LAST`;
 }
 const openOrder =
@@ -282,14 +284,14 @@ SELECT source_system, COALESCE(ticket_assignee_team_name,'Unassigned') AS team, 
  ROUND(100 * SAFE_DIVIDE(COUNTIF(is_ticket_one_touch), COUNT(sm_ticket_key)), 1) AS single_message_pct,
  ROUND(AVG(SAFE_CAST(ticket_csat_score AS FLOAT64)),2) AS csat, COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)) AS responses,
  ROUND(100 * SAFE_DIVIDE(COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)), COUNT(sm_ticket_key)), 1) AS csat_response_rate,
- ANY_VALUE(closed_without_close_time) AS closed_without_close_time
+ ANY_VALUE(close_gaps.closed_without_close_time) AS closed_without_close_time
 FROM close_gaps LEFT JOIN closed ON TRUE GROUP BY source_system,team,channel
-HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(closed_without_close_time)>0
+HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(close_gaps.closed_without_close_time)>0
 ORDER BY closed_count DESC,source_system,team,channel ${listLimit}`,
     "closed-tickets": `WITH ${supportTickets(table)}
-SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS closed_count, ANY_VALUE(closed_without_close_time) AS closed_without_close_time
+SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS closed_count, ANY_VALUE(close_gaps.closed_without_close_time) AS closed_without_close_time
 FROM close_gaps LEFT JOIN tickets ON ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
-GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(closed_without_close_time)>0 ORDER BY day DESC`,
+GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(close_gaps.closed_without_close_time)>0 ORDER BY day DESC`,
     "first-reply": `WITH opened AS (SELECT sm_store_id,sm_ticket_key,source_system,ticket_created_at,ticket_communication_channel FROM ${table} WHERE sm_store_id = @store_id AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to AND is_ticket_from_agent IS FALSE AND ${notSpam}),
 replies AS (SELECT t.sm_store_id,t.sm_ticket_key,t.ticket_communication_channel, t.ticket_created_at,t.source_system,MIN(m.message_sent_at) AS first_reply
 FROM opened t LEFT JOIN ${access.warehouse.table("obt_customer_support_ticket_messages")} m ON t.sm_store_id=m.sm_store_id AND t.sm_ticket_key=m.sm_ticket_key
@@ -324,8 +326,8 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
  COUNTIF(first_delivered_at>=first_in_transit_at) AS observed_deliveries,
  ROUND(APPROX_QUANTILES(IF(first_delivered_at>=first_in_transit_at,TIMESTAMP_DIFF(first_delivered_at,first_in_transit_at,MINUTE)/60,NULL),100)[SAFE_OFFSET(50)],1) AS transit_hours
 FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_id = @store_id AND DATE(order_created_at, @zone) BETWEEN @from AND @to GROUP BY created_week ORDER BY created_week DESC`,
-    "fulfillment-age": queueAgeBands(table, "order_created_at", openOrder, "orders_synced_at"),
-    "service-age": queueAgeBands(table, "ticket_created_at", openTicket),
+    "fulfillment-age": queueAgeBands(table, "fulfillment"),
+    "service-age": queueAgeBands(table, "customer-service"),
     "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
     "subscription-list": `SELECT subscription_id, subscription_status, CAST(subscription_created_at AS STRING) AS created_utc FROM ${table} WHERE sm_store_id = @store_id AND DATE(subscription_created_at, @zone) BETWEEN @from AND @to ORDER BY subscription_created_at DESC, subscription_id ${listLimit}`,
     subscriptions: `WITH daily AS (SELECT date, SUM(subscriptions_active) AS active, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS cancellations, SUM(subscriptions_cancelled_passive) AS passive

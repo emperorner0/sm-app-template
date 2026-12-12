@@ -1161,6 +1161,10 @@ full URLs, customer details and survey answers are excluded.
 `drillDown` is a pure scope check with explicit destination mappings. It never
 infers that sales channel means ad platform. Unsupported filters, populations,
 comparisons and date bases require an explanation or a correctly scoped panel.
+Overview offers product decliners when a comparison is active and the selected
+dates fit the Products limit. Products ranks against its first comparison, so
+the link puts the displayed baseline first. Campaign links to Creatives carry
+both comparison modes, including an explicitly disabled second comparison.
 Sidebar links carry only the shared store, dates and a supported comparison; a new report starts fresh. Store changes clear
 entity identities, cursors, searches and creative/order selections.
 

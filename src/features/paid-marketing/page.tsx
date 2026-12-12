@@ -110,6 +110,7 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
       {({ filters, plan, params: applied, dates, timeZone, currency, dataStatus }) => {
         const paidFilters: PaidMarketingFilters = { ...filters, channel, names: names.rules };
         const priorRange = plan?.slots[0].range;
+        const creativeLink = (campaign: CampaignRow) => creativeHref(campaign, paidFilters, dates, plan);
         const paidData = names.error ? null : getPaidMarketing(paidFilters);
         paidData?.catch(() => undefined); // Both regions handle the same query's failure.
         const totals = names.error ? null : getPaidSummary(paidFilters, planRanges(plan));
@@ -216,8 +217,7 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                                     movement={movement}
                                     comparedTo={formatDateRange(priorRange)}
                                     displayed={data.campaigns.length}
-                                    paidFilters={paidFilters}
-                                    dates={dates}
+                                    creativeLink={creativeLink}
                                     applied={applied}
                                     currency={currency}
                                   />
@@ -232,6 +232,7 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                           grain={grain}
                           params={applied}
                           dates={dates}
+                          creativeLink={creativeLink}
                           currency={currency}
                         />
                       </>
@@ -346,8 +347,7 @@ function CampaignReview({
   movement: requested,
   comparedTo,
   displayed,
-  paidFilters,
-  dates,
+  creativeLink,
   applied,
   currency,
 }: {
@@ -356,8 +356,7 @@ function CampaignReview({
   movement: Movement | "auto";
   comparedTo: string;
   displayed: number;
-  paidFilters: PaidMarketingFilters;
-  dates: ReportDates;
+  creativeLink: CreativeLink;
   applied: SearchParams;
   currency: string | null;
 }) {
@@ -437,7 +436,7 @@ function CampaignReview({
                 display: row.campaignName ?? row.campaignId,
                 leading: <PlatformMark platform={row.channel} />,
                 secondary: adPlatformLabel(row.channel),
-                href: creativeHref(row, paidFilters, dates),
+                href: creativeLink(row),
               },
               spend: {
                 display: (spendChange > 0n ? "+" : "") + formatMoney(fromUnits(spendChange), currency),
@@ -471,13 +470,17 @@ function CampaignReview({
   );
 }
 
-function creativeHref(campaign: CampaignRow, filters: PaidMarketingFilters, dates: ReportDates) {
+type CreativeLink = (campaign: CampaignRow) => string | undefined;
+
+function creativeHref(campaign: CampaignRow, filters: PaidMarketingFilters, dates: ReportDates, plan?: ComparisonPlan) {
   const hasCreatives = appConfig.nav.some((item) => item.href === "/creatives");
   return hasCreatives
     ? (drillDown(
         {
           store: filters.storeId,
           dates: dates.live,
+          comparison: plan?.slots[0].mode,
+          comparison2: plan?.slots[1].mode,
           dateBasis: "ad-date",
           population: "platform delivery",
           filters: {
@@ -488,6 +491,7 @@ function creativeHref(campaign: CampaignRow, filters: PaidMarketingFilters, date
         },
         {
           pathname: "/creatives",
+          supportsComparison: true,
           dateBasis: "ad-date",
           population: "platform delivery",
           filters: { channel: "channel", campaign: "campaign", names: "names" },
@@ -503,6 +507,7 @@ function PaidMarketingView({
   grain,
   params,
   dates,
+  creativeLink,
   currency,
 }: {
   data: PaidMarketingData;
@@ -510,6 +515,7 @@ function PaidMarketingView({
   grain: TimeGrain;
   params: SearchParams;
   dates: ReportDates;
+  creativeLink: CreativeLink;
   currency: string | null;
 }) {
   const money = formatMoneyIn(currency);
@@ -613,7 +619,7 @@ function PaidMarketingView({
                   cells: {
                     campaign: {
                       display: campaign.campaignName ?? campaign.campaignId,
-                      href: creativeHref(campaign, filters, dates),
+                      href: creativeLink(campaign),
                     },
                     channel: {
                       display: adPlatformLabel(campaign.channel),
@@ -648,7 +654,7 @@ function PaidMarketingView({
                 <p>
                   CSV includes all loaded campaigns, up to {MAX_CAMPAIGNS}, with raw values and a partial-results flag.
                   {hasCreatives &&
-                    " Select an ad platform, then a campaign to inspect its creatives. Campaign links preserve the selected period and name filters."}{" "}
+                    " Select an ad platform, then a campaign to inspect its creatives. Campaign links preserve dates, comparisons and name filters."}{" "}
                   Spend without a campaign ID appears as (none) in the spend breakdown by campaign.
                 </p>
               </div>

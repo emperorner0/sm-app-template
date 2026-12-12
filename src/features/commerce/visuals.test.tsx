@@ -153,7 +153,7 @@ it("says how current the open order count is", () => {
   const { getByText } = render(
     <CommerceVisuals
       section="fulfillment-age"
-      rows={[["Under 1 day", "2", "2", "2026-12-01 14:40:00+00"]]}
+      rows={[["Under 1 day", "2", "6", "2026-12-01 14:40:00+00", "49", "13", "3"]]}
       range={OCTOBER}
       today={TODAY}
     >
@@ -161,6 +161,19 @@ it("says how current the open order count is", () => {
     </CommerceVisuals>,
   );
   expect(getByText("Includes Shopify updates through Dec 1, 2026, 2:40 PM UTC.")).toBeVisible();
+  expect(getByText("2d 1h")).toBeVisible();
+  expect(getByText("13")).toBeVisible();
+  expect(getByText("3")).toBeVisible();
+});
+
+it("shows ticket wait and unassigned count without a Shopify timestamp", () => {
+  const { getByText } = render(
+    <CommerceVisuals section="service-age" rows={[["Under 1 day", "2", "8", "35", "4"]]} range={OCTOBER} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(getByText("1d 11h")).toBeVisible();
+  expect(getByText("4")).toBeVisible();
 });
 
 it.each([

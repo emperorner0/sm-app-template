@@ -314,6 +314,30 @@ function OverviewView({
       showLines && baseline && compared ? { period: baseline, days: compared.days } : undefined,
     );
     return {
+      // Products ranks changes against its first slot. Follow the displayed overlay,
+      // including switches made without a server request.
+      decliners: baseline?.range &&
+        rangeLength(filters.range) <= appConfig.dateRange.maxDays &&
+        appConfig.nav.some((item) => item.href === "/products") && (
+          <Link
+            prefetch={false}
+            href={withParams(
+              "/products",
+              {},
+              {
+                store: filters.storeId,
+                ...dateParams.live,
+                sales_channel: filters.channel ?? "",
+                compare: baseline.mode,
+                compare2: plan?.slots[slot === 0 ? 1 : 0].mode ?? null,
+                ranking: "decliners",
+                metric: "revenue",
+              },
+            )}
+          >
+            Which products lost ground?
+          </Link>
+        ),
       note:
         showDelta &&
         compared &&
@@ -537,26 +561,7 @@ function OverviewView({
           >
             What changed last week?
           </Link>
-          {appConfig.nav.some((item) => item.href === "/products") && (
-            <Link
-              prefetch={false}
-              href={withParams(
-                "/products",
-                {},
-                {
-                  store: filters.storeId,
-                  ...dateParams.live,
-                  sales_channel: filters.channel ?? "",
-                  ...planParams(plan),
-                  ranking: "decliners",
-                  metric: "revenue",
-                  compare: plan?.slots[0].range ? plan.slots[0].mode : "previous",
-                },
-              )}
-            >
-              Which products lost ground?
-            </Link>
-          )}
+          {pick("decliners")}
         </nav>
       </div>
 

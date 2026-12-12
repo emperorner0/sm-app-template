@@ -277,5 +277,25 @@ test("campaign movement keeps the dates and links to scoped creatives", async ({
     expect(params.get("channel")).toBeTruthy();
     expect(params.get("from")).toBe("2026-11-13");
     expect(params.get("to")).toBe("2026-12-10");
+    expect(params.get("compare")).toBe("previous");
   }
+});
+
+test("campaign links preserve same weekdays last year and an explicitly disabled second comparison", async ({
+  page,
+}) => {
+  test.skip(!appConfig.nav.some((item) => item.href === "/creatives"), "Creatives is disabled");
+  await page.goto("/paid-marketing?store=sample-store-a&from=2026-09-01&to=2026-09-28&compare=weekday&compare2=off");
+  const campaigns = page.getByRole("table", { name: "Campaigns by spend", exact: true });
+  const movement = page.locator("#campaign-movement").getByRole("table");
+  for (const table of [campaigns, movement]) {
+    const link = table.getByRole("link").first();
+    await expect(link).toHaveAttribute("href", /compare=weekday/);
+    await expect(link).toHaveAttribute("href", /compare2=off/);
+  }
+  await movement.getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/creatives\?/);
+  await expect(
+    page.locator('[data-slot="kpi-delta"]').filter({ hasText: "vs same weekdays last year" }).first(),
+  ).toBeVisible();
 });

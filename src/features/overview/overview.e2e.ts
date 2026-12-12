@@ -844,3 +844,30 @@ test("overview: a date preset's comparison follows the preset, even when its dat
   await page.goto("/overview?store=sample-store-a&range=month-to-date");
   await expect(page.locator('[data-slot="comparison-caption"]').first()).toContainText(/previous month/);
 });
+
+test("overview: product decliners follow the active comparison and respect the detail date limit", async ({ page }) => {
+  test.skip(!appConfig.nav.some((item) => item.href === "/products"), "Products is disabled");
+  const decliners = page.getByRole("link", { name: "Which products lost ground?" });
+  const overview = "/overview?store=sample-store-a&";
+  for (const dates of ["from=2026-07-01&to=2026-10-01", "range=last-365-days", "range=last-28-days&compare=off"]) {
+    await page.goto(overview + dates);
+    await expect(page.getByRole("navigation", { name: "Investigate performance" })).toBeVisible();
+    await expect(decliners).toHaveCount(0);
+  }
+  await page.goto(overview + "range=last-90-days");
+  await expect(decliners).toHaveAttribute("href", /range=last-90-days/);
+  await page.goto(overview + "from=2026-07-01&to=2026-09-30&compare=previous&compare2=year");
+  await expect(decliners).toHaveAttribute("href", /compare=previous/);
+  await page
+    .getByRole("group", { name: "Comparison shown in charts and tables" })
+    .getByRole("button", { name: "Last year" })
+    .click();
+  await expect(decliners).toHaveAttribute("href", /compare=year/);
+  await decliners.click();
+  await expect(page).toHaveURL(/ranking=decliners/);
+  await expect(
+    page
+      .getByRole("table", { name: "Net revenue by product details", exact: true })
+      .getByRole("columnheader", { name: "Change vs last year" }),
+  ).toBeVisible();
+});

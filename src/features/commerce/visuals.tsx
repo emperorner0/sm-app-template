@@ -108,7 +108,28 @@ export function balanceChanges(rows: string[][], range: DateRange, today: string
       : closing - opening - starts + active + passive;
   return { opening, closing, starts, active, passive, other, missing, gaps };
 }
-function Headlines({ items }: { items: [string, bigint | string | null, string?][] }) {
+
+type Headline = [string, bigint | string | null, string?];
+
+function queueHeadlines(section: "fulfillment-age" | "service-age", row: string[]): Headline[] {
+  if (section === "service-age") {
+    const [, , backlog, oldest, unassigned] = row;
+    return [
+      ["Currently open tickets", count(backlog)],
+      ["Oldest wait", waitingTime(count(oldest))],
+      ["No assigned team", count(unassigned)],
+    ];
+  }
+  const [, , backlog, synced, oldest, units, partial] = row;
+  return [
+    ["Currently open orders", count(backlog), shopifyUpdatesThrough(synced)],
+    ["Oldest wait", waitingTime(count(oldest))],
+    ["Known units remaining", count(units)],
+    ["Partially fulfilled orders", count(partial)],
+  ];
+}
+
+function Headlines({ items }: { items: Headline[] }) {
   return (
     <div
       className={
@@ -323,20 +344,7 @@ export function CommerceVisuals({
     case "service-age":
       return (
         <>
-          <Headlines
-            items={[
-              section === "fulfillment-age"
-                ? ["Currently open orders", count(first[2]), shopifyUpdatesThrough(first[3])]
-                : ["Currently open tickets", count(first[2])],
-              ["Oldest wait", waitingTime(count(first[section === "fulfillment-age" ? 4 : 3]))],
-              section === "fulfillment-age"
-                ? ["Known units remaining", count(first[5])]
-                : ["No assigned team", count(first[4])],
-              ...(section === "fulfillment-age"
-                ? [["Partially fulfilled orders", count(first[6])] as [string, bigint | null]]
-                : []),
-            ]}
-          />
+          <Headlines items={queueHeadlines(section, first)} />
           {ageLinks}
           <Plot
             title={section === "fulfillment-age" ? "Orders awaiting fulfillment by age" : "Open tickets by age"}
