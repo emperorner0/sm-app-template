@@ -125,7 +125,12 @@ test("phone store records show full changes and keep sorting available", async (
     await page.setViewportSize({ width, height: 844 });
     await page.goto(`/stores?${period}&compare=previous`);
     const table = page.getByRole("table", { name: "Store performance" });
-    const change = table.locator('td[data-mobile-label^="Change vs"]').first();
+    const changes = table.locator('td[data-mobile-label^="Change vs"]');
+    await expect(changes.first()).toHaveText("No comparison value");
+    const change = table
+      .getByRole("row")
+      .filter({ hasText: "Sample Store A" })
+      .locator('td[data-mobile-label^="Change vs"]');
     await change.scrollIntoViewIfNeeded();
     await expect(change).toHaveText(/^[+-].*%$/);
     const region = page.getByRole("region", { name: "Store performance" });

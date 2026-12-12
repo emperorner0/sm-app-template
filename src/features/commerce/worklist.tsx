@@ -11,7 +11,7 @@ import {
   formatPercent,
   formatUtcObservation,
 } from "@/lib/format";
-import { modules, waitingTime, type CommerceModule } from "./modules";
+import { LIST_ROWS, modules, waitingTime, type CommerceModule } from "./modules";
 
 const descriptions: Partial<Record<CommerceModule, string>> = {
   subscriptions:
@@ -22,7 +22,7 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "cancel-reasons":
     "Includes subscriptions started and cancelled on the same day. Only Skio includes these same-day cancellations in movement totals. Reasons are grouped by product variant and billing cadence. Unrecorded reasons stay visible. Save rates require cancellation-flow entries and outcomes.",
   "mrr-exposure":
-    "Current monthly run rate by currency, excluding identified bundle components. Totals add the subscriptions with a known monthly run rate, and the unknown count shows active or dunning subscriptions without one. The excluded count shows where bundle pricing needs reconciliation. Dunning shows payment recovery exposure when all active providers in the currency report a dunning signal.",
+    "Known monthly revenue by provider and currency, excluding bundle components. Recovery inside active MRR already counts toward the total (including Recharge retries). Other recovery can include failed Skio payments. Blank recovery means unsupported. Check unknown amounts before forecasting.",
   collections:
     "Settled Recharge charges net of refunds, by processing date and currency. Paid charges count settled charges with a positive amount after refunds; the collected total includes every settled charge. Checkout and recurring charges are listed separately.",
   "billing-queue":
@@ -36,11 +36,11 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "renewal-stock":
     "Next scheduled renewal per active subscription over the next 30 days. Compares matched variants across the store. Unmatched or unavailable stock is unknown. Orders, skips and replenishments can change this estimate.",
   "service-quality":
-    "Tickets closed during the selected period, excluding spam. The median covers agent-handled tickets: closed after creation, with at least one public agent message. One-touch and CSAT response rates are shares of every closed ticket. Responses show the denominator for the average CSAT.",
+    "Closed by close date, excluding spam. Median resolution requires ordered timestamps and an agent message marked public. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Single-message closures count one message total, even without an agent response. CSAT uses scored tickets.",
   "closed-tickets":
     "Most recent closure of each closed ticket, grouped by its local close date, excluding spam. Compare with tickets opened during the same period.",
   "first-reply":
-    "Tickets initiated by customers during the selected period, excluding spam. Responses use the first public agent message sent after ticket creation. Coverage shows which tickets have an observed reply.",
+    "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
   "model-comparison":
     "Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Each model assigns its own eligible credit.",
   "fulfillment-history": "Open orders as of the latest Shopify update in each day's snapshot.",
@@ -50,19 +50,17 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "fulfillment-age": "Every open record is included in the counts. Filter the worklist below to find any of them.",
   "service-age":
     "Every open ticket except spam is included in the counts. Filter the worklist below to find any of them.",
-  fulfillment:
-    "Outstanding Shopify orders, oldest first, 100 at a time. Age runs from order creation. Filters and search apply to every open order, not only the 100 shown.",
-  "customer-service":
-    "Open tickets except spam, oldest first, 100 at a time. Age runs from ticket creation. Filters and search apply to every open ticket, not only the 100 shown.",
-  inventory:
-    "Eligible stock positions by source and location, lowest available quantity first, 100 at a time. Select a SKU to see its stock at every location. On hand, committed and incoming are blank where the source does not report them.",
-  "subscription-list": "Up to 100 subscriptions created in the selected period, newest first.",
+  fulfillment: `Outstanding Shopify orders, oldest first. Age runs from order creation. Filters and search apply to every open order, including those beyond the first ${LIST_ROWS} results.`,
+  "customer-service": `Open tickets except spam, oldest first. Age runs from ticket creation. Filters and search apply to every open ticket, including those beyond the first ${LIST_ROWS} results.`,
+  inventory: `Eligible stock positions by source and location, lowest available quantity first. Shows up to ${LIST_ROWS} results. Select a SKU to see its stock at every location. On hand, committed and incoming are blank where the source does not report them.`,
+  "subscription-list": `Up to ${LIST_ROWS} subscriptions created in the selected period, newest first.`,
   attribution: "Every valid order counts once, including orders with missing or conflicting evidence.",
 };
 
 const moneyColumns = new Set([
+  "Recovery inside active MRR",
   "Known monthly run rate",
-  "Known run rate in payment recovery",
+  "Recovery outside active MRR",
   "Collected net of refunds",
   "Charge amount",
   "90-day net revenue per subscriber",
@@ -91,12 +89,12 @@ const quantityColumns = new Set([
   "Closed tickets",
   "Agent-handled tickets",
   "Median resolution, agent-handled tickets (hours)",
-  "One-touch (%)",
+  "Single-message closures (%)",
   "Average CSAT",
   "CSAT responses",
   "CSAT response rate (%)",
   "Tickets opened",
-  "Observed replies",
+  "Recorded responses",
   "Median first reply (hours)",
   "Open records",
   "Observed help desks",
@@ -109,7 +107,12 @@ const quantityColumns = new Set([
   "Median transit hours, first shipment",
 ]);
 // Rounded to one decimal in SQL, so they print one.
-const oneDecimalColumns = new Set(["Days of cover", "Renewal (%)", "One-touch (%)", "CSAT response rate (%)"]);
+const oneDecimalColumns = new Set([
+  "Days of cover",
+  "Renewal (%)",
+  "Single-message closures (%)",
+  "CSAT response rate (%)",
+]);
 const categoryColumns = new Set(["Billing type", "Billing status", "Channel", "Status", "Priority"]);
 // Quantities a source may not report: blank rather than unknown.
 const reportedColumns = new Set(["On hand", "Committed", "Incoming"]);
@@ -261,7 +264,8 @@ export function CommerceWorklist({
         display = header.toLowerCase().includes("month") ? formatMonth(raw) : formatDate(raw);
       } else if (header.endsWith("(UTC)")) {
         display = formatUtcObservation(raw);
-      } else if (categoryColumns.has(header)) display = formatLabel(raw);
+      } else if (categoryColumns.has(header) || (section === "attribution" && i === 0 && raw.includes("_")))
+        display = formatLabel(raw);
       if (reportedColumns.has(header) && raw === "Unknown") display = EMPTY_VALUE;
       if ((header === "Team" || header === "Assignee") && section === "customer-service" && raw === "Unknown")
         display = "Unassigned";
@@ -304,9 +308,15 @@ export function CommerceWorklist({
     "customer-service": ["Ticket", "Subject", "Waiting time"],
     "cohort-value": ["Signup month", "90-day net revenue per subscriber", "Currency"],
     "stock-cover": ["Product", "Variant", "Days of cover", "Available units"],
-    "renewal-stock": ["Product", "Variant", "Potential shortfall", "Units due", "Available units"],
+    "renewal-stock": ["Product", "Potential shortfall", "Next due", "SKU", "Variant", "Units due", "Available units"],
     "first-renewal": ["First payment month", "Renewal (%)"],
-    "service-quality": ["Team", "Median resolution, agent-handled tickets (hours)", "Average CSAT"],
+    "service-quality": [
+      "Team",
+      "Median resolution, agent-handled tickets (hours)",
+      "Agent-handled tickets",
+      "Average CSAT",
+      "CSAT responses",
+    ],
     "shipping-speed": ["Order creation week", "Median hours to first shipment", "Median transit hours, first shipment"],
   };
   const priority = leadingColumns[section] ?? [];

@@ -131,7 +131,7 @@ it("uses the latest non-empty product image independently of financial totals", 
 });
 
 it.each(["gainers", "decliners"] as const)(
-  "%s retains current-only products beyond comparison-only NULL changes and preserves every period's totals",
+  "%s exclude flat, opposite and one-period changes without altering totals",
   (ranking) => {
     const baseline = { from: "2026-08-01", to: "2026-08-01" };
     const second = { from: "2025-09-01", to: "2025-09-01" };
@@ -144,7 +144,13 @@ it.each(["gainers", "decliners"] as const)(
           revenue: "1",
         })),
         { ...line, productId: "last-year", date: second.from, revenue: "3" },
-        { ...line, productId: "z-current", revenue: "42" },
+        { ...line, productId: "z-current", revenue: "32" },
+        { ...line, productId: "up", revenue: "10" },
+        { ...line, productId: "up", date: baseline.from, revenue: "0" },
+        { ...line, productId: "down", revenue: "0" },
+        { ...line, productId: "down", date: baseline.from, revenue: "5" },
+        { ...line, productId: "flat", revenue: "1" },
+        { ...line, productId: "flat", date: baseline.from, revenue: "1" },
       ],
       { ...filters, ranking },
       [baseline, second],
@@ -153,10 +159,10 @@ it.each(["gainers", "decliners"] as const)(
     expect(data.rows).toHaveLength(1);
     expect(data.rows[0]).toMatchObject({
       label: line.title,
-      revenue: "42",
-      previous_revenue: null,
-      total_revenue: "42",
-      total_previous_revenue: "11",
+      revenue: ranking === "gainers" ? "10" : "0",
+      previous_revenue: ranking === "gainers" ? "0" : "5",
+      total_revenue: "43",
+      total_previous_revenue: "17",
       total_second_revenue: "3",
     });
   },
@@ -220,4 +226,18 @@ it("splits the summary sample's order net revenue across product lines, per sale
       expect(products.rows[0]?.total_revenue).toBe(overview[0]?.total_net_revenue);
     }
   }
+});
+
+it("separates one-period products without converting a missing amount to zero", () => {
+  const baseline = { from: "2026-08-01", to: "2026-08-01" };
+  const rows = [
+    { ...line, productId: "now", revenue: "2" },
+    { ...line, productId: "then", date: baseline.from, revenue: "4" },
+  ];
+  expect(aggregateProducts(rows, { ...filters, ranking: "prior" }, [baseline, null]).rows).toMatchObject([
+    { revenue: null, previous_revenue: "4" },
+  ]);
+  expect(aggregateProducts(rows, { ...filters, ranking: "current" }, [baseline, null]).rows).toMatchObject([
+    { revenue: "2", previous_revenue: null },
+  ]);
 });

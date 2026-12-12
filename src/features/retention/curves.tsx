@@ -43,12 +43,17 @@ export function RetentionCurves({
   currency: string | null;
 }) {
   const curves = (list: Curve[], valueFormat: AxisFormat) =>
-    list.map((curve) => ({
-      ...curve,
-      label: RETENTION_METRICS.find((metric) => metric.value === curve.key)?.chartLabel ?? curve.key,
-      valueFormat,
-      ...retentionChart(rows, channel, curve.key, asOf, window, currency),
-    }));
+    list.map((curve) => {
+      const chart = retentionChart(rows, channel, curve.key, asOf, window, currency);
+      const focus = chart.series.find((series) => series.emphasized);
+      return {
+        ...curve,
+        description: focus ? `${curve.description} The bold line shows ${focus.label}.` : curve.description,
+        label: RETENTION_METRICS.find((metric) => metric.value === curve.key)?.chartLabel ?? curve.key,
+        valueFormat,
+        ...chart,
+      };
+    });
   // Side by side, the two cards share header rows, so their plots start level however their descriptions wrap.
   const paired = "xl:row-span-2 xl:grid xl:grid-rows-subgrid";
   return (

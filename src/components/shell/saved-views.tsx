@@ -59,7 +59,7 @@ export function SavedViews({ current }: { current: string }) {
                       setStatus(`Removed ${report.name}.`);
                     else setStatus("Could not remove. Browser storage may be unavailable.");
                   }}
-                  className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 group-focus-within/saved:opacity-100 group-hover/saved:opacity-100 group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-9 pointer-coarse:opacity-100"
+                  className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-sidebar-foreground/80 opacity-0 group-focus-within/saved:opacity-100 group-hover/saved:opacity-100 group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-9 pointer-coarse:opacity-100"
                 >
                   <X aria-hidden className="size-3.5" />
                 </button>

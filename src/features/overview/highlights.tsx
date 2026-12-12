@@ -43,11 +43,9 @@ export function ChannelChanges({
   if (!contributions) return null;
   const rows = contributions.rows.filter((row) => row.difference !== null).slice(0, 3);
   if (!rows.length) return null;
+  const largest = Math.max(...rows.map((row) => Math.abs(Number(row.difference))));
   return (
-    <section
-      aria-label="Revenue change by channel"
-      className="min-w-0 border-t px-5 pt-2 sm:border-s sm:border-t-0 sm:py-1"
-    >
+    <section aria-label="Revenue change by channel" className="min-w-0 p-5">
       <h2 className="font-semibold">Revenue change by channel</h2>
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-muted-foreground">
         <span>vs {baseline.label}</span>
@@ -55,7 +53,7 @@ export function ChannelChanges({
           All channel values
         </a>
       </div>
-      <ul className="divide-y">
+      <ul>
         {rows.map((row) => {
           const change = revenueChange(row.difference, currency, row.id === "residual" ? "neutral" : "higher");
           const href = row.trendChannel
@@ -79,6 +77,19 @@ export function ChannelChanges({
                 className={`font-medium wrap-anywhere tabular-nums ${change.tone ? CHANGE_TONE_CLASS[change.tone] : ""}`}
               >
                 {change.display}
+              </span>
+              <span className="h-1.5 w-full rounded-sm bg-muted" aria-hidden>
+                <span
+                  className={
+                    "block h-full rounded-sm " +
+                    (change.tone === "bad"
+                      ? "bg-destructive"
+                      : change.tone === "good"
+                        ? "bg-success"
+                        : "bg-muted-foreground")
+                  }
+                  style={{ width: (largest ? (Math.abs(Number(row.difference)) / largest) * 100 : 0) + "%" }}
+                />
               </span>
             </li>
           );

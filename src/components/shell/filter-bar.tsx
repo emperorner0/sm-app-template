@@ -219,7 +219,7 @@ export function FilterBar({
             <ChevronDown aria-hidden className={cn("ml-auto size-3.5", datesOpen && "rotate-180")} />
           </Button>
           {presets.length > 0 && (
-            <nav aria-label="Date presets" className="flex flex-wrap items-center gap-1">
+            <nav aria-label="Date presets" className="hidden flex-wrap items-center gap-1 sm:flex">
               {presets.filter((preset) => preset.quick || preset.active).map(presetLink)}
             </nav>
           )}
@@ -233,6 +233,9 @@ export function FilterBar({
         >
           {presets.length > 0 && (
             <nav aria-label="More date presets" className="flex flex-wrap items-center gap-1">
+              <span className="flex flex-wrap gap-1 sm:hidden">
+                {presets.filter((preset) => preset.quick || preset.active).map(presetLink)}
+              </span>
               {presets.filter((preset) => !preset.quick && !preset.active).map(presetLink)}
             </nav>
           )}

@@ -10,7 +10,7 @@ import { ReportPage } from "@/components/shell/report-page";
 import { DataRegion } from "@/components/patterns/data-region";
 import { ErrorState, LoadingState } from "@/components/patterns/data-states";
 import { SelectFilter } from "@/components/patterns/select-filter";
-import { KpiCard, type KpiDelta } from "@/components/patterns/kpi-card";
+import { kpiStrip, KpiCard, type KpiDelta } from "@/components/patterns/kpi-card";
 import { DataTable } from "@/components/patterns/data-table";
 import type { AxisFormat } from "@/components/charts/compact-number";
 import { MetricChart } from "@/components/charts/metric-chart";
@@ -21,7 +21,7 @@ import { changeCell, kpiDelta, slotDeltas } from "@/components/patterns/kpi-delt
 import { slotColumn } from "@/lib/data/period-sql";
 import { Disclosure } from "@/components/ui/disclosure";
 import { formatCount, formatDate, formatDay, formatMoneyIn, formatPercent, moneyAxis } from "@/lib/format";
-import { decimalToNumber } from "@/lib/data/decimal";
+import { decimalToNumber, toUnits } from "@/lib/data/decimal";
 import { planRanges, slotChanges } from "@/lib/comparison";
 import { drillDown } from "@/lib/drill-down";
 import { REPORT_FILTER_FORM_ID, datesInRange, salesChannelLabel, withParams, type SearchParams } from "@/lib/filters";
@@ -232,19 +232,20 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
                       const compare = Boolean(changes?.[slot].show && baseline?.range && reconciled);
                       return (
                         <DataTable
+                          stackOnMobile
                           caption={country ? `Shipping regions in ${country}` : "Shipping countries"}
                           pageSize={15}
                           columns={[
                             { key: "location", header: "Shipping destination" },
-                            { key: "orders", header: "Valid orders", align: "right", sortable: false },
-                            { key: "revenue", header: "Net revenue", align: "right", sortable: false },
+                            { key: "orders", header: "Valid orders", align: "right", sortable: true },
+                            { key: "revenue", header: "Net revenue", align: "right", sortable: true },
                             ...(compare && baseline
                               ? [
                                   {
                                     key: "change",
                                     header: `Change vs ${baseline.short}`,
                                     align: "right" as const,
-                                    sortable: false,
+                                    sortable: true,
                                   },
                                 ]
                               : []),
@@ -253,8 +254,11 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
                             id: row.location,
                             cells: {
                               location: { display: label(row.location), href: link(row.location) },
-                              orders: { display: formatCount(row.orders) },
-                              revenue: { display: row.records === 0n ? "No matching records" : money(row.revenue) },
+                              orders: { display: formatCount(row.orders), sort: row.orders },
+                              revenue: {
+                                display: row.records === 0n ? "No matching records" : money(row.revenue),
+                                sort: row.records === 0n || row.revenue === null ? null : toUnits(row.revenue),
+                              },
                               change: changeCell(
                                 kpiDelta(row.revenue, slotValue(row, slot, "revenue"), money, "higher"),
                               ),
@@ -286,7 +290,7 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
                             issues={changes?.map((change) => change.issue)}
                           />
                         )}
-                        <section aria-label="Geographic sales totals" className="grid gap-4 sm:grid-cols-3">
+                        <section aria-label="Geographic sales totals" className={kpiStrip + " sm:grid-cols-3"}>
                           <KpiCard
                             label="Net revenue"
                             value={money(data.total.revenue)}
@@ -313,7 +317,10 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
                             period={
                               country && country !== "US" ? "Region boundaries unavailable for this country" : undefined
                             }
-                            description="Orders assigned to a bundled boundary divided by the independently queried valid-order count. Unknown, unmapped and remainder orders remain in the denominator. This measures boundary coverage, not data completeness."
+                            description={
+                              orderDateLabel(dateBasis) +
+                              ". Valid orders inside a bundled map boundary. Unknown, unmapped and remainder orders stay in the denominator."
+                            }
                           />
                         </section>
                         <section aria-labelledby="destinations-heading" className="flex min-w-0 flex-col gap-3">

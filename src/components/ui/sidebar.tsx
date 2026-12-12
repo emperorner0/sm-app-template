@@ -308,7 +308,7 @@ function SidebarGroupLabel({ className, ...props }: React.ComponentProps<"div">)
     <div
       data-slot="sidebar-group-label"
       className={cn(
-        "px-2 py-2 text-xs font-medium text-muted-foreground group-data-[collapsible=icon]:sr-only",
+        "px-2 py-2 text-xs font-semibold tracking-wide text-sidebar-foreground/75 group-data-[collapsible=icon]:sr-only",
         className,
       )}
       {...props}

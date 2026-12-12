@@ -1,17 +1,36 @@
 import "server-only";
 import { DataTable } from "@/components/patterns/data-table";
 import { changeCell, kpiDelta } from "@/components/patterns/kpi-delta";
-import { decimalToNumber, ratio } from "@/lib/data/decimal";
+import { decimalToNumber, ratio, toUnits, fromUnits } from "@/lib/data/decimal";
 import { formatMeasure, formatMoney, formatMoneyIn } from "@/lib/format";
-import type { PurchaseMix } from "./queries";
+import type { PurchaseMix, PurchaseMeasures } from "./queries";
 import { SectionHeader } from "@/components/patterns/section-header";
 
+export function unclassified(totals: PurchaseMeasures | null, mix: PurchaseMix | null): PurchaseMeasures {
+  const first = mix?.first,
+    repeat = mix?.repeat;
+  return {
+    netRevenue:
+      totals?.netRevenue == null || first?.netRevenue == null || repeat?.netRevenue == null
+        ? null
+        : fromUnits(toUnits(totals.netRevenue) - toUnits(first.netRevenue) - toUnits(repeat.netRevenue)),
+    orders:
+      totals?.orders == null || first?.orders == null || repeat?.orders == null
+        ? null
+        : totals.orders - first.orders - repeat.orders,
+  };
+}
+
 export function OverviewPurchases({
+  totals,
+  priorTotals,
   current,
   previous,
   comparedTo,
   currency,
 }: {
+  totals?: PurchaseMeasures | null;
+  priorTotals?: PurchaseMeasures | null;
   current: PurchaseMix | null;
   previous: PurchaseMix | null;
   comparedTo?: string;
@@ -19,15 +38,22 @@ export function OverviewPurchases({
   currency: string | null;
 }) {
   const money = formatMoneyIn(currency);
-  const rows = (["first", "repeat"] as const).map((key) => {
-    const measures = current?.[key];
-    const baseline = previous?.[key];
+  const rows = (["first", "repeat", "unclassified"] as const).map((key) => {
+    const measures = key === "unclassified" ? unclassified(totals ?? null, current) : current?.[key];
+    const baseline = key === "unclassified" ? unclassified(priorTotals ?? null, previous) : previous?.[key];
     const revenue = measures?.netRevenue ?? null;
     const orders = measures?.orders ?? null;
     return {
       id: key,
       cells: {
-        purchase: { display: key === "first" ? "New-customer orders" : "Repeat-customer orders" },
+        purchase: {
+          display:
+            key === "first"
+              ? "New-customer orders"
+              : key === "repeat"
+                ? "Repeat-customer orders"
+                : "Unclassified balance",
+        },
         revenue: { display: formatMoney(revenue, currency) },
         orders: { display: formatMeasure(orders) },
         average: { display: formatMoney(ratio(decimalToNumber(revenue), orders), currency) },
@@ -40,7 +66,7 @@ export function OverviewPurchases({
       <SectionHeader
         id="purchases-heading"
         title="New vs repeat purchases"
-        description={`Published new- and repeat-customer order measures for the selected store, dates and sales channel. Counts are orders, not unique people. Classification coverage varies by source, so these rows may not add up to the headline totals.${comparedTo ? ` Revenue change vs ${comparedTo}.` : ""}`}
+        description={`Published new- and repeat-customer order measures for the selected store, dates and sales channel. Counts are orders, not unique people. The balance is the headline total less both groups. It can include unclassified activity or adjustments.${comparedTo ? ` Revenue change vs ${comparedTo}.` : ""}`}
       />
       <DataTable
         caption="New vs repeat purchases"

@@ -80,6 +80,33 @@ export async function queryProductCoverage(
   return row;
 }
 
+// Compute counts and the ranked page from one predicate, after the full-period windows.
+// A missing measure on an observed line does not make the product a one-period product.
+function productRanking(metric: ProductMeasure, ranking: ProductFilters["ranking"]) {
+  const current = `${metric} IS NOT NULL AND matches`;
+  const previous = `previous_${metric}`;
+  const descending = `${metric} DESC`;
+  switch (ranking) {
+    case "prior":
+      return {
+        eligible: `${previous} IS NOT NULL AND matches AND group_latest_date IS NULL`,
+        orderBy: `${previous} DESC`,
+      };
+    case "current":
+      return { eligible: `${current} AND @compare AND group_previous_latest_date IS NULL`, orderBy: descending };
+    case "gainers":
+    case "decliners": {
+      const gaining = ranking === "gainers";
+      return {
+        eligible: `${current} AND ${metric} ${gaining ? ">" : "<"} ${previous}`,
+        orderBy: `${metric} - ${previous} ${gaining ? "DESC" : "ASC"}`,
+      };
+    }
+    default:
+      return { eligible: current, orderBy: descending };
+  }
+}
+
 export async function queryProducts(
   filters: ProductFilters,
   baselines: BaselineRanges,
@@ -88,6 +115,7 @@ export async function queryProducts(
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
   const dimension = DIMENSIONS[filters.dimension];
   const sort = SORTS[filters.metric];
+  const { eligible, orderBy } = productRanking(sort, filters.ranking);
   const measures = Object.entries(MEASURES);
   const period = periodSql("DATE(order_processed_at_local_datetime)");
   const { offset, limit } = productWindow(filters.page, all);
@@ -116,13 +144,11 @@ export async function queryProducts(
     SELECT ${PERIOD_COVERAGE},
       ${measures.flatMap(([name]) => [`SUM(${name}) OVER () AS total_${name}`, `SUM(previous_${name}) OVER () AS total_previous_${name}`, `SUM(second_${name}) OVER () AS total_second_${name}`]).join(",\n")},
       MIN(${sort}) OVER () AS minimum_value,
-      COUNTIF(${sort} IS NOT NULL AND matches) OVER () AS matched_count
+      COUNTIF(${eligible}) OVER () AS matched_count
     FROM grouped ${filters.entity ? "WHERE product_key = @entity" : ""}
-    -- Totals cover every product in the window, whatever the search; then comparison-only and
-    -- unmatched products leave before the page.
-    QUALIFY ${sort} IS NOT NULL AND matches
-    -- Period gainers and decliners rank against the first comparison period.
-    ORDER BY ${filters.ranking === "gainers" ? `${sort} - previous_${sort} DESC` : filters.ranking === "decliners" ? `${sort} - previous_${sort} ASC` : `${sort} DESC`} NULLS LAST, product_key LIMIT ${limit} OFFSET ${offset}`,
+    -- Rank only eligible rows after computing full totals and coverage.
+    QUALIFY ${eligible}
+    ORDER BY ${orderBy} NULLS LAST, product_key LIMIT ${limit} OFFSET ${offset}`,
     params: [
       { name: "store_id", type: "STRING", value: filters.storeId },
       { name: "channel", type: "STRING", value: filters.channel ?? "" },

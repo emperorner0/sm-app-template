@@ -58,6 +58,12 @@ export function RankedBreakdown({
   /** How many of the rows the chart plots; all by default. */
   chartRows?: number;
 }) {
+  // Scale the bars from the same exact differences shown in the table.
+  const details = rows.map((row) => {
+    const change = baselineLabel ? kpiDelta(row.value, row.baseline, formatValue, better) : null;
+    return { row, change, delta: decimalToNumber(change?.difference ?? null) };
+  });
+  const extent = Math.max(0, ...details.map(({ delta }) => Math.abs(delta ?? 0)));
   const plotted = rows.slice(0, chartRows ?? rows.length);
   const chart = buildChartData(
     plotted.map((row) => ({
@@ -114,13 +120,30 @@ export function RankedBreakdown({
           ? [{ key: "share", header: "Share of total", align: "right" as const, sortable: false }]
           : []),
       ]}
-      rows={rows.map((row) => ({
+      rows={details.map(({ row, change, delta }) => ({
         id: row.id,
         cells: {
           name: { display: row.label, href: row.href, leading: row.leading },
           value: { display: formatValue(row.value) },
           share: { display: formatShare(row.share) },
-          ...(baselineLabel && { change: changeCell(kpiDelta(row.value, row.baseline, formatValue, better)) }),
+          ...(change && {
+            change: {
+              ...changeCell(change),
+              secondary:
+                tableFirst && extent > 0 && delta != null ? (
+                  <span aria-hidden className="relative ml-auto block h-1.5 w-28 bg-muted">
+                    <span className="absolute inset-y-0 left-1/2 border-l border-muted-foreground" />
+                    <span
+                      className="absolute inset-y-0 bg-primary"
+                      style={{
+                        left: String(50 + Math.min(0, (delta / extent) * 50)) + "%",
+                        width: String(Math.abs(delta / extent) * 50) + "%",
+                      }}
+                    />
+                  </span>
+                ) : undefined,
+            },
+          }),
         },
       }))}
     />
@@ -128,7 +151,14 @@ export function RankedBreakdown({
   return (
     <div className="flex flex-col gap-3">
       {tableFirst ? table : chartCard}
-      {tableFirst ? chartCard : table}
+      {tableFirst
+        ? chartCard && (
+            <details>
+              <summary className="cursor-pointer text-sm font-medium">Compare leaders on a chart</summary>
+              {chartCard}
+            </details>
+          )
+        : table}
     </div>
   );
 }

@@ -10,6 +10,8 @@ import { SelectFilter } from "@/components/patterns/select-filter";
 import { TypedFilters } from "@/components/patterns/typed-filters";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CHECKPOINTS, CohortCheckpoint } from "./checkpoint";
+import { parseChoice } from "@/lib/filters";
 import { formatMonth } from "@/lib/format";
 import { channelName, REPORT_FILTER_FORM_ID, single, type SearchParams } from "@/lib/filters";
 import { WarehouseError } from "@/lib/data/warehouse-error";
@@ -32,6 +34,7 @@ import { SectionHeader } from "@/components/patterns/section-header";
 export const metadata: Metadata = { title: "Retention" };
 export default async function RetentionPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
+  const age = parseChoice(params, "age", CHECKPOINTS, "1");
   return (
     <ReportPage
       dataStatusAfterControls
@@ -52,6 +55,7 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
         const options = retentionOptions(params, today);
         return {
           as_of: options.asOf,
+          age,
           channel: options.channel ?? (await startingChannel(storeId, options.asOf)),
           measure: options.metric,
           cohorts: options.curveWindow,
@@ -176,13 +180,23 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
                     return (
                       <div className="flex flex-col gap-4">
                         {rows.some((row) => row.channel === channel) && (
-                          <RetentionCurves
-                            rows={rows}
-                            channel={channel}
-                            asOf={options.asOf}
-                            window={options.curveWindow}
-                            currency={currency}
-                          />
+                          <>
+                            <CohortCheckpoint
+                              rows={rows}
+                              asOf={options.asOf}
+                              age={age}
+                              channel={channel}
+                              currency={currency}
+                              params={applied}
+                            />
+                            <RetentionCurves
+                              rows={rows}
+                              channel={channel}
+                              asOf={options.asOf}
+                              window={options.curveWindow}
+                              currency={currency}
+                            />
+                          </>
                         )}
                         <div className="border-t pt-6">
                           <SectionHeader
@@ -221,8 +235,9 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
                               are shown; elapsed time does not prove the warehouse is complete. Segments describe the
                               first valid acquisition order, not subsequent orders. Only one dimension and one segment
                               are read at a time; overlapping segment populations are never added together. Product and
-                              SKU segments are not published in this report. Published cohorts cover online DTC and
-                              Amazon separately. There is no cross-channel or cross-store total.
+                              SKU segments are not published in this report. Eligible channels include Online DTC,
+                              Amazon, Walmart.com, Target.com, eBay, Etsy and unknown Shopify Marketplace Connect
+                              marketplaces. There is no cross-channel or cross-store total.
                             </p>
                           </div>
                         </Disclosure>

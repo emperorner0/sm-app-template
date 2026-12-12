@@ -5,7 +5,7 @@
  */
 import type { z } from "zod";
 import type { Polarity } from "@/lib/comparison";
-import { decimalToNumber, ratio } from "@/lib/data/decimal";
+import { decimalToNumber, ratio, toUnits } from "@/lib/data/decimal";
 import { bq, toChartNumber } from "@/lib/data/decode";
 import { periodFields, periodSql, type PeriodPrefix } from "@/lib/data/period-sql";
 
@@ -63,6 +63,18 @@ export function adRatios(totals: AdTotals) {
       totals.impressions === null ? null : toChartNumber(totals.impressions),
     ),
   };
+}
+
+type AdPerformance = { spend: string | null; roas: number | null };
+
+/** Compare like-for-like delivery only. Keep spend exact through ranking and formatting. */
+export function adMovement(current: AdPerformance, prior: AdPerformance) {
+  if (current.spend === null || prior.spend === null || current.roas === null || prior.roas === null) return null;
+  const now = toUnits(current.spend);
+  const then = toUnits(prior.spend);
+  const roasChange = current.roas - prior.roas;
+  if (now <= 0n || then <= 0n || !Number.isFinite(roasChange)) return null;
+  return { now, spendChange: now - then, roasChange, roas: current.roas };
 }
 
 /** Which way each measure improves; spend and delivery are context, not goals. */

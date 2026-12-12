@@ -65,7 +65,7 @@ export const NO_WORKLIST_FILTERS: WorklistFilters = {
 /** Each worklist's URL keys, in the order its header shows them. */
 export const WORKLIST_PARAMS = {
   fulfillment: { search: "q", status: "status", age: "age" },
-  "customer-service": { search: "q", priority: "priority", team: "team", channel: "channel" },
+  "customer-service": { search: "q", age: "age", priority: "priority", team: "team", channel: "channel" },
   inventory: { search: "q", location: "location", sku: "sku" },
 } as const satisfies Record<Worklist, Partial<Record<keyof WorklistFilters, string>>>;
 
@@ -75,11 +75,17 @@ function text(params: SearchParams, name: string, maxLength: number) {
 
 /** The applied filters of one worklist. Keys another worklist reads stay unset. */
 export function parseWorklistFilters(worklist: Worklist, params: SearchParams): WorklistFilters {
-  const filters = { ...NO_WORKLIST_FILTERS, search: text(params, "q", SEARCH_MAX_LENGTH) };
+  const filters = {
+    ...NO_WORKLIST_FILTERS,
+    search: text(params, "q", SEARCH_MAX_LENGTH),
+    age:
+      "age" in WORKLIST_PARAMS[worklist]
+        ? parseChoice<AgeKey | "">(params, "age", [...AGE_KEYS, ""], "") || null
+        : null,
+  };
   if (worklist === "fulfillment") {
     const status = parseChoice(params, "status", [...FULFILLMENT_STATUSES.map((s) => s.value), ""], "");
-    const age = parseChoice<AgeKey | "">(params, "age", [...AGE_KEYS, ""], "");
-    return { ...filters, status: status || null, age: age || null };
+    return { ...filters, status: status || null };
   }
   if (worklist === "customer-service")
     return {

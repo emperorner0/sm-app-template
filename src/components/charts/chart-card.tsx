@@ -73,7 +73,7 @@ function RankingValueAxis({ values, format }: { values: number[]; format: (value
   );
 }
 
-export type ChartSeries = { key: string; label: string; color: string; dashed?: boolean };
+export type ChartSeries = { key: string; label: string; color: string; dashed?: boolean; emphasized?: boolean };
 export type ChartDatum = { label: string } & Record<string, string | number | null>;
 
 export type ChartCardProps = {
@@ -285,7 +285,7 @@ export function ChartCard({
                     dataKey={item.key}
                     type="linear"
                     stroke={`var(--color-${item.key})`}
-                    strokeWidth={2}
+                    strokeWidth={item.emphasized ? 4 : 2}
                     strokeDasharray={item.dashed ? COMPARISON_DASH : undefined}
                     strokeLinecap="round"
                     strokeLinejoin="round"

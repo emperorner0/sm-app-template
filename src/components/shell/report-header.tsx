@@ -105,8 +105,8 @@ export function ReportHeader({
   return (
     <header data-agent-page={JSON.stringify(agentContext)} className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="max-w-prose text-sm text-muted-foreground">{description}</p>
+        <h1 className="text-[1.625rem] leading-tight font-semibold tracking-[-0.035em] sm:text-3xl">{title}</h1>
+        <p className="max-w-prose text-sm text-muted-foreground max-sm:sr-only">{description}</p>
         {/* It changes how every amount reads, so it stays here; a known currency sits in the footer. */}
         {storeId && !allStores && !currency && (
           <p data-slot="report-trust" className="text-xs text-warning">
@@ -114,7 +114,7 @@ export function ReportHeader({
           </p>
         )}
       </div>
-      <div className="-ml-2 flex flex-wrap items-center gap-1 sm:ml-0">
+      <div className="-ml-2 flex flex-wrap items-center gap-1 max-sm:ml-auto sm:ml-0">
         <ReportPendingStatus />
         {sources.length > 0 && (
           <AboutData

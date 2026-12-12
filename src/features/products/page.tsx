@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
+import { decimalToNumber, ratio } from "@/lib/data/decimal";
 import { drillDown } from "@/lib/drill-down";
 import { MAX_PRODUCTS, MAX_PRODUCT_ROWS, MAX_PRODUCT_SEARCH, PRODUCT_PAGE_SIZE, PRODUCTS_RELATION } from "./rows";
 import { Download } from "lucide-react";
@@ -12,7 +13,7 @@ import { Suspense } from "react";
 import { ReportPage } from "@/components/shell/report-page";
 import { DataRegion } from "@/components/patterns/data-region";
 import { ErrorState, LoadingState } from "@/components/patterns/data-states";
-import { KpiCard, type KpiDelta } from "@/components/patterns/kpi-card";
+import { kpiStrip, KpiCard, type KpiDelta } from "@/components/patterns/kpi-card";
 import { ComparisonCaption, PlanSwitch } from "@/components/patterns/comparison-caption";
 import { ActiveBaseline } from "@/components/patterns/baseline-switch";
 import { kpiDelta, slotDeltas } from "@/components/patterns/kpi-delta";
@@ -136,7 +137,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 <div className="flex flex-wrap items-end gap-3">
                   <ReportSearch
                     label={`Find a ${options.dimension}`}
-                    placeholder="Title, product ID or SKU"
+                    placeholder="Title, ID or SKU"
                     value={options.q ?? ""}
                     maxLength={MAX_PRODUCT_SEARCH}
                   />
@@ -150,6 +151,31 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 </div>
               }
             />
+            {!options.entity && (
+              <nav aria-label="Product rankings" className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["revenue", "value", "Top revenue"],
+                    ["revenue", "decliners", "Revenue losses"],
+                    ["revenue", "gainers", "Revenue gains"],
+                    ["profit", "value", "Highest profit"],
+                    ["refunds", "value", "Largest refunds"],
+                  ] as const
+                ).map(([metric, ranking, label]) =>
+                  ranking !== "value" && !plan?.slots[0].range ? null : (
+                    <Link
+                      key={label}
+                      prefetch={false}
+                      href={withParams("/products", applied, { metric, ranking, page: null })}
+                      aria-current={options.metric === metric && options.ranking === ranking ? "true" : undefined}
+                      className="rounded-lg border bg-card px-3 py-2 text-sm font-medium hover:bg-muted aria-current:border-primary aria-current:bg-accent aria-current:text-accent-foreground"
+                    >
+                      {label}
+                    </Link>
+                  ),
+                )}
+              </nav>
+            )}
             <Suspense
               key={`${filters.storeId}|${filters.range.from}|${filters.range.to}|${options.dimension}|${options.metric}|${options.entity}|${options.ranking}|${options.q}|${options.page}|${plan?.slots[0].mode}|${plan?.slots[1].mode}|${channel}`}
               fallback={<LoadingState variant="chart" label="Loading products" />}
@@ -161,21 +187,25 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                 emptyMessage={
                   options.page > 1
                     ? "This page is past the matching products."
-                    : options.q
-                      ? `No ${options.dimension === "product" ? "products" : "variants"} match “${options.q}” in this store, sales channel, and date range.`
-                      : "No valid-order product lines match this store, sales channel, and date range."
+                    : options.ranking !== "value"
+                      ? "No matching products for this ranking. Select a comparison with coverage or choose Largest value."
+                      : options.q
+                        ? `No ${options.dimension === "product" ? "products" : "variants"} match “${options.q}” in this store, sales channel, and date range.`
+                        : "No valid-order product lines match this store, sales channel, and date range."
                 }
                 emptyAction={
                   options.page > 1
                     ? { href: withParams("/products", params, { page: null }), label: "Go to the first page" }
-                    : options.q
-                      ? { href: withParams("/products", params, { q: null }), label: "Clear the search" }
-                      : channel
-                        ? {
-                            href: withParams("/products", params, { sales_channel: null }),
-                            label: "Show all sales channels",
-                          }
-                        : undefined
+                    : options.ranking !== "value"
+                      ? { href: withParams("/products", params, { ranking: null, page: null }), label: "Largest value" }
+                      : options.q
+                        ? { href: withParams("/products", params, { q: null }), label: "Clear the search" }
+                        : channel
+                          ? {
+                              href: withParams("/products", params, { sales_channel: null }),
+                              label: "Show all sales channels",
+                            }
+                          : undefined
                 }
               >
                 {(data) => {
@@ -243,7 +273,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   /** The ranked list for one comparison slot; both are rendered and the active one shows. */
                   const ranking = (slot: 0 | 1) => {
                     const baseline = plan?.slots[slot];
-                    const compare = Boolean(changes?.[slot].show && baseline?.range);
+                    const compare =
+                      Boolean(changes?.[slot].show && baseline?.range) &&
+                      options.ranking !== "prior" &&
+                      options.ranking !== "current";
                     return (
                       <RankedBreakdown
                         title={`${metricLabel} by ${options.dimension}`}
@@ -251,12 +284,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           PRODUCT_DIMENSIONS.find((item) => item.value === options.dimension)?.label ??
                           options.dimension
                         }
-                        valueLabel={metricLabel}
+                        valueLabel={options.ranking === "prior" ? "Prior " + metricLabel : metricLabel}
                         valueFormat={format === money ? moneyAxis(currency) : "number"}
                         description={
                           options.ranking === "value"
-                            ? "By the selected measure."
-                            : `${options.ranking === "gainers" ? "Gainers" : "Decliners"} vs ${plan?.slots[0].label ?? "the first comparison"}.`
+                            ? "Valid order lines by processed date. Overview includes broader order activity and refund dates."
+                            : options.ranking === "prior"
+                              ? "Comparison value for products absent from the selected period."
+                              : options.ranking === "current"
+                                ? "Selected value for products absent from the comparison."
+                                : `${options.ranking === "gainers" ? "Gainers" : "Decliners"} vs ${plan?.slots[0].label ?? "the first comparison"}.`
                         }
                         tableFirst
                         // The chart shows the leaders; later pages are the table alone.
@@ -271,13 +308,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           chartLabel: row.label,
                           leading: <ProductPhoto images={images} productKey={row.product_key} />,
                           href: productHref(row.product_key),
-                          value: row[options.metric],
+                          value: options.ranking === "prior" ? row[slotColumn(0, options.metric)] : row[options.metric],
                           baseline: row[slotColumn(slot, options.metric)],
-                          share: nonnegativeShare(
-                            row[options.metric],
-                            row[`total_${options.metric}`],
-                            row.minimum_value,
-                          ),
+                          share:
+                            options.ranking === "prior"
+                              ? null
+                              : nonnegativeShare(
+                                  row[options.metric],
+                                  row[`total_${options.metric}`],
+                                  row.minimum_value,
+                                ),
                         }))}
                       />
                     );
@@ -291,7 +331,26 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           switchable={false}
                         />
                       )}
-                      <section aria-label="All product totals" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                      {(options.ranking === "prior" || options.ranking === "current") && (
+                        <p className="text-sm text-muted-foreground">
+                          {options.ranking === "prior"
+                            ? "Only observed in the comparison."
+                            : "Only observed in the selected dates."}{" "}
+                          No matching lines in the other period can reflect gaps in coverage. These products have no
+                          measured change.
+                        </p>
+                      )}
+                      {options.entity && first && options.ranking !== "prior" && (
+                        <section className="rounded-xl border bg-card p-4">
+                          <h2 className="font-semibold">{productName(first)}</h2>
+                          <p className="mt-1 text-sm tabular-nums">
+                            {formatMeasure(first.units)} net units ·{" "}
+                            {money(ratio(decimalToNumber(first.revenue), decimalToNumber(first.units)))} per net unit ·{" "}
+                            {money(first.refunds)} refunded
+                          </p>
+                        </section>
+                      )}
+                      <section aria-label="All product totals" className={kpiStrip + " sm:grid-cols-2"}>
                         {PRODUCT_METRICS.slice(0, 2).map((item) => {
                           const formatValue = item.value === "units" ? formatMeasure : money;
                           return (
@@ -302,7 +361,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                               deltas={deltas(item.value, formatValue)}
                               description={
                                 item.value === "revenue"
-                                  ? "Order line net revenue for the matching products and channels. Overview's net revenue is the order-level figure, so the two can differ."
+                                  ? "Order line net revenue before search and ranking filters. Overview uses order-level revenue, so the two can differ."
                                   : undefined
                               }
                             />
@@ -331,7 +390,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           </DataRegion>
                         </Suspense>
                       )}
-                      {options.ranking !== "value" && !changes?.[0].show ? (
+                      {(options.ranking === "gainers" || options.ranking === "decliners") && !changes?.[0].show ? (
                         <ErrorState
                           title="Period ranking unavailable"
                           remedy="Choose a first comparison with sufficient matching coverage to rank period gainers or decliners, or select Largest value."
@@ -361,9 +420,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           </p>
                           {options.ranking !== "value" && (
                             <p>
-                              Gainers and decliners rank absolute changes against the first comparison period, using the
-                              same valid-order line population. Missing comparison values sort last and are not zero.
-                              Changes remain hidden when comparison coverage is insufficient.
+                              Gainers increased and decliners decreased against the first comparison period. Products
+                              with unchanged or missing values are excluded. Use the single-period rankings to see
+                              products absent from either period. Changes remain hidden when comparison coverage is
+                              insufficient.
                             </p>
                           )}
                         </div>

@@ -262,6 +262,7 @@ function OrdersList({
   return (
     <div className="flex flex-col gap-3">
       <DataTable
+        stackOnMobile
         caption="Orders, newest first"
         paginate={false}
         columns={[

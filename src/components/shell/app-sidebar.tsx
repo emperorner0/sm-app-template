@@ -70,7 +70,7 @@ export function AppSidebar({
       <SidebarHeader className="px-3 py-4 group-data-[collapsible=icon]:px-2">
         <AppName />
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className="md:gap-1">
         {missing ? (
           <StreamedNavGroups
             missing={missing}
@@ -83,7 +83,7 @@ export function AppSidebar({
         )}
         <SavedViews current={`${pathname}?${searchParams.toString()}`} />
       </SidebarContent>
-      <SidebarFooter className="gap-2 border-t p-2">
+      <SidebarFooter className="gap-2 border-t border-sidebar-border p-2">
         <ThemeControl initialTheme={theme} />
         {sample && (
           <SidebarMenu aria-label="Template resources">
@@ -98,7 +98,7 @@ export function AppSidebar({
                     <span>{label}</span>
                     <ExternalLink
                       aria-hidden
-                      className="ml-auto size-3 text-muted-foreground group-data-[collapsible=icon]:hidden"
+                      className="ml-auto size-3 text-sidebar-foreground/80 group-data-[collapsible=icon]:hidden"
                     />
                   </a>
                 </SidebarMenuButton>
@@ -113,7 +113,7 @@ export function AppSidebar({
             rel="noopener noreferrer"
             aria-label="Built on SourceMedium (opens in a new tab)"
             title="Built on SourceMedium"
-            className="flex min-h-11 items-center gap-2.5 rounded-md px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex min-h-11 items-center gap-2.5 rounded-md px-2 text-xs text-sidebar-foreground/80 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <SourceMediumMark className="h-6 w-5 shrink-0 text-sidebar-primary" />
             <span className="group-data-[collapsible=icon]:hidden">Built on SourceMedium</span>
@@ -164,10 +164,10 @@ function NavGroups({ missing = {}, fixedStore, storeCount }: NavGroupsProps & { 
     if (value) shared.set(name, value);
   }
   return groups.map((group) => (
-    <SidebarGroup key={group}>
-      <SidebarGroupLabel>{group}</SidebarGroupLabel>
+    <SidebarGroup key={group} className="md:py-0">
+      <SidebarGroupLabel className="md:h-6">{group}</SidebarGroupLabel>
       <SidebarGroupContent>
-        <SidebarMenu>
+        <SidebarMenu className="md:gap-0">
           {appConfig.nav
             .filter((item) => groupFor(item) === group && (!fixedStore || item.scope !== "all-stores"))
             .map((item) => {
@@ -185,7 +185,12 @@ function NavGroups({ missing = {}, fixedStore, storeCount }: NavGroupsProps & { 
                 : `${item.href}${target.size ? `?${target}` : ""}`;
               const link = (
                 <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
+                  <SidebarMenuButton
+                    className="gap-2.5 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground md:h-7.5"
+                    asChild
+                    isActive={active}
+                    tooltip={item.label}
+                  >
                     <Link
                       ref={active ? revealActive : undefined}
                       prefetch={false}

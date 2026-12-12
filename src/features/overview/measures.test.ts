@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatCount, formatMeasure, formatMoney, formatMultiple } from "@/lib/format";
 import { ratio, decimalToNumber } from "@/lib/data/decimal";
-import { presentOverviewMeasures } from "./measures";
+import { revenueExplanation, revenueBridge, presentOverviewMeasures } from "./measures";
 
 const measures = {
   netRevenue: "60.06",
@@ -59,4 +59,19 @@ describe("overview measure presentation", () => {
       amount: null,
     });
   });
+});
+
+it("decomposes revenue using prior order value and requires both denominators", () => {
+  const now = { ...measures, orders: 4, netRevenue: "120" };
+  const prior = { ...measures, orders: 8, netRevenue: "80" };
+  expect(revenueBridge(now, prior)).toEqual({ volume: "-40", value: "80" });
+  expect(revenueBridge(now, { ...prior, orders: 0 })).toBeNull();
+  expect(revenueBridge(now, null)).toBeNull();
+});
+
+it("summarizes offsetting revenue effects without inferring order growth from their sign", () => {
+  expect(revenueExplanation({ volume: "-40", value: "80" })).toMatch(/Revenue per order outweighed the drag/);
+  expect(revenueExplanation({ volume: "-41", value: "40" })).toMatch(/Order volume outweighed the gain/);
+  expect(revenueExplanation({ volume: "-40", value: "40" })).toMatch(/canceled out/);
+  expect(revenueExplanation({ volume: "0", value: "0" })).toMatch(/Neither/);
 });

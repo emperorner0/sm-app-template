@@ -1,3 +1,4 @@
+import { cohortCheckpoint } from "./checkpoint";
 import { expect, it } from "vitest";
 import { cohortMonths, monthIsElapsed, retentionOptions, shiftMonth } from "./filters";
 import { decodeRetention } from "./rows";
@@ -137,6 +138,7 @@ it("plots the same values as the matrix, preserving missing and unelapsed ages a
   const january = chart.series.find((series) => series.label === "Jan 2026");
   if (!january) throw new Error("Missing cohort series");
   expect(chart.series).toHaveLength(6);
+  expect(chart.series.filter((series) => series.emphasized)).toEqual([january]);
   expect(chart.data[0]?.[january.key]).toBe(1);
   expect(chart.data[1]?.[january.key]).toBe(0);
   expect(chart.data[2]?.[january.key]).toBeNull();
@@ -166,4 +168,23 @@ it("plots the same values as the matrix, preserving missing and unelapsed ages a
     "Sep 2026",
   );
   expect(retentionOptions({ cohorts: "invalid" }, "2026-10-07").curveWindow).toBe("recent");
+});
+
+it("keeps the previous calendar cohort explicit when absent, across years and channels", () => {
+  const rows = decodeRetention([
+    { ...row, cohort_month: "2025-12-01", month_age: "3", customers: "0" },
+    { ...row, cohort_month: "2025-11-01", channel: "amazon", month_age: "3" },
+    { ...row, cohort_month: "2025-10-01", month_age: "3" },
+  ]);
+  const points = cohortCheckpoint(rows, "online_dtc", "2026-03", "3");
+  expect(points.slice(-3).map((r) => [r.month, r.rate])).toEqual([
+    ["2025-10-01", 1],
+    ["2025-11-01", null],
+    ["2025-12-01", 0],
+  ]);
+  expect(cohortCheckpoint(rows, "online_dtc", "2026-03", "9").map((r) => r.month)).toEqual([
+    "2025-04-01",
+    "2025-05-01",
+    "2025-06-01",
+  ]);
 });

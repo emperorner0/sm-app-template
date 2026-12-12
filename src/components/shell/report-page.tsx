@@ -166,7 +166,7 @@ export async function ReportPage({
   if (store.status === "no_store") {
     return (
       <ReportNavigationProvider>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2 sm:gap-3">
           <ReportHeader {...header} params={params} />
           {store.error ? (
             <WarehouseErrorState error={store.error} />
@@ -223,7 +223,7 @@ export async function ReportPage({
     );
     return (
       <ReportNavigationProvider>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2 sm:gap-3">
           <ReportHeader {...header} params={params} storeId={store.storeId} />
           <ReportFilterBar
             roster={roster}
@@ -349,7 +349,7 @@ export async function ReportPage({
   );
   return (
     <ReportNavigationProvider>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2 sm:gap-3">
         <ReportHeader
           {...header}
           clientPresentationParams={presentationParams}

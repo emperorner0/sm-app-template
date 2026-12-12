@@ -43,6 +43,23 @@ describe("creative summary", () => {
     });
   });
 
+  it("keeps unlinked spend visible even when no creative can be ranked", () => {
+    render(
+      <CreativeSummaryView summary={summary({ totals: null, uncoveredSpend: "120" })} range={range} currency="USD" />,
+    );
+    expect(screen.getByText(/\$120.*without a creative ID/)).toBeVisible();
+    expect(screen.queryByLabelText("Creative totals")).toBeNull();
+  });
+
+  it("uses all spend for coverage and withholds it for a single format", () => {
+    const data = summary({ uncoveredSpend: "25" });
+    const { rerender } = render(<CreativeSummaryView summary={data} range={range} currency="USD" />);
+    expect(screen.getByText(/80.*linked.*\$25.*without a creative ID/)).toBeVisible();
+    rerender(<CreativeSummaryView summary={data} range={range} currency="USD" formatFiltered />);
+    expect(screen.queryByText(/without a creative ID/)).toBeNull();
+    expect(screen.getByText(/Clear the format/)).toBeVisible();
+  });
+
   it("orders launch weeks by date, then the creatives already running", () => {
     const rows = [launch("2026-09-21", "1"), launch(null, "9"), launch("2026-09-07", "3")];
     expect(launchOrder(rows).map((row) => row.week)).toEqual(["2026-09-07", "2026-09-21", null]);
@@ -64,17 +81,7 @@ describe("creative summary", () => {
       previous_latest_date: first.range?.to ?? null,
       second_latest_date: second.range?.to ?? null,
     };
-    render(
-      <CreativeSummaryView
-        summary={summary({ coverage })}
-        plan={plan}
-        range={range}
-        format={null}
-        params={{}}
-        pathname="/creatives"
-        currency="USD"
-      />,
-    );
+    render(<CreativeSummaryView summary={summary({ coverage })} plan={plan} range={range} currency="USD" />);
     const roas = screen
       .getByText("Platform ROAS", { selector: '[data-slot="kpi-label"]' })
       .closest('[data-slot="card"]');

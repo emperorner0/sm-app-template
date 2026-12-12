@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
-import { CommerceVisuals } from "./visuals";
+import { balanceChanges, CommerceVisuals } from "./visuals";
 
 /** The selected period for sections whose rows are not dated. */
 const OCTOBER = { from: "2026-10-01", to: "2026-10-28" };
@@ -90,7 +90,7 @@ it("uses the measured opening balance even when no starts or cancellations expla
   expect(getByText("100")).toBeVisible();
   expect(getByText("90")).toBeVisible();
   rerender(view("Unknown"));
-  expect(getByText("—")).toBeVisible();
+  expect(getByText("Opening active subscriptions").closest("[data-agent-target]")).toHaveTextContent("—");
 });
 
 it("flags subscription totals over a missing day instead of reconciling them", () => {
@@ -126,7 +126,7 @@ it("counts the selected period's unpublished first and last days, and labels the
     </CommerceVisuals>,
   );
   // The first published day cannot supply the opening balance of a period that starts earlier.
-  expect(getByText("—")).toBeVisible();
+  expect(getByText("Opening active subscriptions").closest("[data-agent-target]")).toHaveTextContent("—");
   expect(getByText("3 days in this period have no published record, so these totals are incomplete.")).toBeVisible();
   expect(queryByText(/does not add up/)).toBeNull();
   expect(getAllByText("Incomplete period")).toHaveLength(3);
@@ -173,7 +173,7 @@ it("says how current the open order count is", () => {
   const { getByText } = render(
     <CommerceVisuals
       section="fulfillment-age"
-      rows={[["Under 1 day", "2", "2", "2026-12-01 14:40:00+00"]]}
+      rows={[["Under 1 day", "2", "6", "2026-12-01 14:40:00+00", "49", "13", "3"]]}
       range={OCTOBER}
       today={TODAY}
     >
@@ -181,6 +181,19 @@ it("says how current the open order count is", () => {
     </CommerceVisuals>,
   );
   expect(getByText("Includes Shopify updates through Dec 1, 2026, 2:40 PM UTC.")).toBeVisible();
+  expect(getByText("2d 1h")).toBeVisible();
+  expect(getByText("13")).toBeVisible();
+  expect(getByText("3")).toBeVisible();
+});
+
+it("shows ticket wait and unassigned count without a Shopify timestamp", () => {
+  const { getByText } = render(
+    <CommerceVisuals section="service-age" rows={[["Under 1 day", "2", "8", "35", "4"]]} range={OCTOBER} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  expect(getByText("1d 11h")).toBeVisible();
+  expect(getByText("4")).toBeVisible();
 });
 
 it.each([
@@ -199,4 +212,11 @@ it.each([
     result.getByText("1 closed ticket created in this period has no close time and is not counted."),
   ).toBeDefined();
   expect(ChartCard).not.toHaveBeenCalled();
+});
+
+it("uses the prior close and isolates movement outside starts and endings", () => {
+  const range = { from: "2026-10-03", to: "2026-10-03" };
+  const row = [range.from, "100", "5", "2", "1"];
+  expect(balanceChanges([row], range, TODAY).opening).toBeNull();
+  expect(balanceChanges([[...row, "107"]], range, TODAY)).toMatchObject({ opening: 107n, other: -9n });
 });

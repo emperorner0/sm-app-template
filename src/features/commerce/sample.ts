@@ -131,14 +131,16 @@ const matches = (raw: string | undefined, value: string | null) =>
 function sampleWorklist(worklist: Worklist, rows: string[][], filters: WorklistFilters) {
   const search = filters.search?.toLowerCase() ?? null;
   return rows.filter((row) => {
-    if (worklist === "fulfillment") {
+    if (worklist !== "inventory") {
       const band = AGE_BANDS.find((candidate) => candidate.key === filters.age);
       const age = queueAge(worklist, row);
+      if (filters.age === AGE_UNKNOWN.key && !Number.isNaN(age)) return false;
+      if (band && !(age >= band.from && (band.below === null || age < band.below))) return false;
+    }
+    if (worklist === "fulfillment") {
       const name = row[0]?.toLowerCase() ?? "";
       return (
         (!filters.status || row[2] === (filters.status === "partial" ? "Partially fulfilled" : "Unfulfilled")) &&
-        (filters.age !== AGE_UNKNOWN.key || Number.isNaN(age)) &&
-        (!band || (age >= band.from && (band.below === null || age < band.below))) &&
         (search === null || name.startsWith(search) || name.startsWith("#" + search))
       );
     }
@@ -230,7 +232,23 @@ export function sampleCommerceRows(
         const open = queue.filter(
           (r) => band(queueAge(shipping ? "fulfillment" : "customer-service", r)) === label,
         ).length;
-        return open ? [[label, String(open), String(queue.length), ...(shipping ? [today + SYNCED_AT] : [])]] : [];
+        return open
+          ? [
+              [
+                label,
+                String(open),
+                String(queue.length),
+                ...(shipping
+                  ? [
+                      today + SYNCED_AT,
+                      queue[0]?.[4] ?? "Unknown",
+                      String(queue.reduce((sum, r) => sum + Number(r[3]), 0)),
+                      String(queue.filter((r) => r[2] === "Partially fulfilled").length),
+                    ]
+                  : [queue[0]?.[3] ?? "Unknown", String(queue.filter((r) => r[5] === "Unknown").length)]),
+              ],
+            ]
+          : [];
       });
     }
     case "fulfillment-history":
@@ -296,10 +314,14 @@ export function sampleCommerceRows(
             available,
             available === "Unknown" ? "Unknown" : String(Math.max(0, due - Number(available))),
             addDays(today, 1 + i),
+            inventoryPositions(storeId, today).find((row) => row[1] === product)?.[0] ?? "Unknown",
           ];
         })
-        .sort((a, b) => Number(b[4]) - Number(a[4]))
-        .concat([["Retired gift set", "Unknown", "5", "Unknown", "Unknown", addDays(today, 3)]]);
+        .concat([["Retired gift set", "Unknown", "5", "Unknown", "Unknown", addDays(today, 3), "Unknown"]])
+        .sort((a, b) => {
+          const rank = (row: string[]) => (row[4] === "Unknown" ? 0.5 : Number(row[4]));
+          return rank(b) - rank(a) || String(a[5]).localeCompare(String(b[5]));
+        });
     }
     case "subscriber-cohorts":
       return Array.from({ length: 18 }, (_, i) => {
@@ -331,7 +353,7 @@ export function sampleCommerceRows(
         : [];
     }
     case "mrr-exposure":
-      return [["USD", String(subscriptions(today).active * 30), String(12 * 30), "3", "2"]];
+      return [["USD", "Recharge", String(subscriptions(today).active * 30), "0", String(12 * 30), "3", "2"]];
     case "collections": {
       if (!days.length) return [];
       const first = days.reduce((n, d) => n + subscriptions(d).starts, 0);
@@ -413,8 +435,8 @@ export function sampleCommerceRows(
       const opened = days.reduce((sum, d) => sum + arrivals(storeId, d), 0),
         email = Math.floor(opened * 0.65);
       return [
-        ["email", String(email), String(Math.floor(email * 0.9)), "2.4"],
-        ["chat", String(opened - email), String(Math.floor((opened - email) * 0.95)), "0.2"],
+        ["Gorgias", "email", String(email), String(Math.floor(email * 0.9)), "2.4"],
+        ["Gorgias", "chat", String(opened - email), String(Math.floor((opened - email) * 0.95)), "0.2"],
       ];
     }
     case "model-comparison": {

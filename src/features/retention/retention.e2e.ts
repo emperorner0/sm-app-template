@@ -255,3 +255,22 @@ test("retention: a month the report cannot show is reported, not silently replac
   await page.goto("/retention?store=sample-store-a&as_of=nonsense");
   await expect(page.locator('[data-slot="data-error"]')).toContainText("Choose a valid month.");
 });
+
+test("same-age comparison moves the newest eligible cohort without changing scope", async ({ page }) => {
+  await page.goto("/retention?store=sample-store-a&as_of=2026-09&channel=online_dtc");
+  const checkpoint = page.locator("#cohort-checkpoint");
+  for (const [age, month] of [
+    ["3", "Jun"],
+    ["6", "Mar"],
+    ["9", "Dec"],
+  ] as const) {
+    await checkpoint.getByRole("link", { name: "Month " + age, exact: true }).click();
+    await expect(checkpoint.getByRole("heading")).toHaveText("Month " + age + " retention · Online DTC");
+    await expect(
+      checkpoint.getByText(month + (age === "9" ? " 2025" : " 2026") + " cohort", { exact: true }),
+    ).toBeVisible();
+    const params = new URL(page.url()).searchParams;
+    expect(params.get("as_of")).toBe("2026-09");
+    expect(params.get("channel")).toBe("online_dtc");
+  }
+});

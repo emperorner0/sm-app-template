@@ -14,7 +14,7 @@ export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: View
   return (
     <header
       id="report-top-bar"
-      className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-2 border-b bg-background/90 px-2 py-1 backdrop-blur sm:gap-3 sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0"
+      className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-2 border-b bg-card/95 px-2 py-1 backdrop-blur sm:gap-3 sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0"
     >
       <SidebarTrigger aria-label="Toggle navigation" />
       {/* A picker gets its own row on a phone; one store's name shares the bar's row. */}

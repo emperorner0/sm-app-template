@@ -44,9 +44,9 @@ it("labels verified currencies per row, leaves unknown money unlabeled, and expo
   );
   const rows = screen.getAllByRole("row");
   expect(rows).toHaveLength(4);
-  expect(rows[1]).toHaveTextContent("USD$1,234.56");
+  expect(rows[3]).toHaveTextContent("USD$1,234.56");
   expect(rows[2]).toHaveTextContent("GBP£1,234.56");
-  expect(rows[3]).toHaveTextContent("Unknown1,234.56");
+  expect(rows[1]).toHaveTextContent("Unknown1,234.56");
   for (const header of ["Net revenue", "Ad spend"])
     expect(within(screen.getByRole("columnheader", { name: header })).queryByRole("button")).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "UK" })).toHaveAttribute(
@@ -66,10 +66,10 @@ it("hides only the affected store's comparison and retains a store with no rows"
     />,
   );
   const rows = screen.getAllByRole("row");
-  expect(rows[1]).toHaveTextContent("+23.46%");
+  expect(rows[3]).toHaveTextContent("+23.46%");
   expect(rows[2]).toHaveTextContent("Hidden");
-  expect(rows[3]).toHaveTextContent("No rows in selected period");
-  expect(rows[3]).not.toHaveTextContent("$0");
+  expect(rows[1]).toHaveTextContent("No rows in selected period");
+  expect(rows[1]).not.toHaveTextContent("$0");
 });
 it("uses each store's local date for current-day completeness and omits comparisons when off", () => {
   const data = [
@@ -79,9 +79,9 @@ it("uses each store's local date for current-day completeness and omits comparis
   const props = { data, range, params: {}, dates: { ...range, range: null }, now: new Date("2026-09-08T05:00:00Z") };
   const { rerender } = render(<StoreComparisonTable {...props} plan={plan} />);
   const rows = screen.getAllByRole("row");
-  expect(rows[1]).toHaveTextContent("+23.46%");
-  expect(rows[2]).toHaveTextContent("Hidden");
-  expect(rows[2]).toHaveTextContent("Today may be incomplete");
+  expect(rows[2]).toHaveTextContent("+23.46%");
+  expect(rows[1]).toHaveTextContent("Hidden");
+  expect(rows[1]).toHaveTextContent("Today may be incomplete");
   rerender(<StoreComparisonTable {...props} plan={undefined} />);
   expect(screen.queryByRole("columnheader", { name: /Revenue change/ })).not.toBeInTheDocument();
   expect(screen.queryByText("Why some changes are hidden")).not.toBeInTheDocument();

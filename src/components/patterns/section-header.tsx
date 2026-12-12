@@ -24,7 +24,7 @@ export function SectionHeader({
       <div className="min-w-0">
         <h2
           id={id}
-          className="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+          className="text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
           {...headingProps}
         >
           {title}

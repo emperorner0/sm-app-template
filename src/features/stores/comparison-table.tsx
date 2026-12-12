@@ -34,54 +34,93 @@ export function StoreComparisonTable({
     const baseline = plan?.slots[slot];
     const compared = baseline?.range ? baseline : null;
     const notes: { id: string; label: string; issue: string }[] = [];
-    const rows = data.map(({ store, currency, summary }) => {
-      const coverage = plan ? slotChanges(plan, summary)[slot] : { show: false, issue: null };
-      const localToday = store.timeZone ? calendarDate(now, store.timeZone) : null;
-      const incomplete = localToday !== null && range.to >= localToday;
-      const previous = summary?.[slotColumn(slot, "revenue")];
-      const change = compareValues(summary?.revenue ?? null, previous ?? null);
-      const issue =
-        compared && incomplete
-          ? "Today may be incomplete. Changes are hidden until the selected period has ended in this store's local time."
-          : coverage.issue;
-      if (issue) notes.push({ id: store.id, label: store.label, issue });
-      const status = !summary?.latest_date
-        ? "No rows in selected period"
-        : `${formatDate(summary.latest_date)}${incomplete ? " · Today may be incomplete" : coverage.issue ? " · Changes hidden" : ""}`;
-      return {
-        id: store.id,
-        cells: {
-          store: {
-            leading: <StoreAvatar label={store.label} logoUrl={store.logoUrl} />,
-            display: `${store.label}${data.some((other) => other.store.id !== store.id && other.store.label === store.label) ? ` (${store.id})` : ""}`,
-            href: path ? switchStoreHref(path, withDates(params, dates), store.id) : undefined,
+    const rows = data
+      .map(({ store, currency, summary }) => {
+        const coverage = plan ? slotChanges(plan, summary)[slot] : { show: false, issue: null };
+        const localToday = store.timeZone ? calendarDate(now, store.timeZone) : null;
+        const incomplete = localToday !== null && range.to >= localToday;
+        const previous = summary?.[slotColumn(slot, "revenue")];
+        const change = compareValues(summary?.revenue ?? null, previous ?? null);
+        const issue =
+          compared && incomplete
+            ? "Today may be incomplete. Changes are hidden until the selected period has ended in this store's local time."
+            : coverage.issue;
+        if (issue) notes.push({ id: store.id, label: store.label, issue });
+        const status = !summary?.latest_date
+          ? "No rows in selected period"
+          : `${formatDate(summary.latest_date)}${incomplete ? " · Today may be incomplete" : coverage.issue ? " · Changes hidden" : ""}`;
+        return {
+          id: store.id,
+          priority: !summary?.latest_date ? 0 : summary.latest_date < range.to || incomplete || issue ? 1 : 2,
+          currency: currency ?? "",
+          direction: coverage.show && !issue && change.percent !== null ? change.direction : null,
+          movement: coverage.show && !issue && change.percent !== null ? Number(change.percent) : Infinity,
+          cells: {
+            store: {
+              leading: <StoreAvatar label={store.label} logoUrl={store.logoUrl} />,
+              display: `${store.label}${data.some((other) => other.store.id !== store.id && other.store.label === store.label) ? ` (${store.id})` : ""}`,
+              href: path ? switchStoreHref(path, withDates(params, dates), store.id) : undefined,
+            },
+            brand: { display: store.brand ?? "—" },
+            currency: { display: currency ?? "Unknown" },
+            revenue: { display: formatMoney(summary?.revenue ?? null, currency) },
+            change: {
+              display: issue
+                ? "Hidden"
+                : !coverage.show
+                  ? "—"
+                  : change.percent !== null
+                    ? formatChangePercent(change.percent)
+                    : change.reason === "zero"
+                      ? "Zero baseline"
+                      : change.reason === "negative"
+                        ? "Negative baseline"
+                        : "No comparison value",
+              sort: coverage.show && !issue && change.percent !== null ? Number(change.percent) : null,
+              tone: coverage.show && !issue ? (changeTone(change.direction, "higher") ?? undefined) : undefined,
+            },
+            orders: { display: formatMeasure(summary?.orders ?? null), sort: summary?.orders ?? null },
+            spend: { display: formatMoney(summary?.spend ?? null, currency) },
+            status: { display: status },
           },
-          brand: { display: store.brand ?? "—" },
-          currency: { display: currency ?? "Unknown" },
-          revenue: { display: formatMoney(summary?.revenue ?? null, currency) },
-          change: {
-            display: issue
-              ? "Hidden"
-              : !coverage.show
-                ? "—"
-                : change.percent !== null
-                  ? formatChangePercent(change.percent)
-                  : change.reason === "zero"
-                    ? "Zero baseline"
-                    : change.reason === "negative"
-                      ? "Negative baseline"
-                      : "No comparison value",
-            sort: coverage.show && !issue && change.percent !== null ? Number(change.percent) : null,
-            tone: coverage.show && !issue ? (changeTone(change.direction, "higher") ?? undefined) : undefined,
-          },
-          orders: { display: formatMeasure(summary?.orders ?? null), sort: summary?.orders ?? null },
-          spend: { display: formatMoney(summary?.spend ?? null, currency) },
-          status: { display: status },
-        },
-      };
-    });
+        };
+      })
+      .sort((a, b) => a.priority - b.priority || a.currency.localeCompare(b.currency) || a.movement - b.movement);
+    const distribution = [
+      { direction: "down", label: "Revenue down", color: "bg-destructive" },
+      { direction: "flat", label: "Unchanged", color: "bg-muted-foreground" },
+      { direction: "up", label: "Revenue up", color: "bg-success" },
+      { direction: null, label: "No comparable %", color: "bg-muted-foreground/30" },
+    ].map((item) => ({ ...item, count: rows.filter((row) => row.direction === item.direction).length }));
     return (
       <div className="flex flex-col gap-4">
+        {compared && rows.length > 1 && (
+          <section
+            aria-label={"Stores by revenue change vs " + compared.label}
+            className="rounded-xl border bg-card p-4 shadow-card"
+          >
+            <h2 className="font-semibold tracking-tight">
+              Revenue across {rows.length} stores{" "}
+              <span className="text-sm font-normal text-muted-foreground">vs {compared.short}</span>
+            </h2>
+            <div className="my-3 flex h-2 overflow-clip rounded-full" aria-hidden>
+              {distribution.map((item) => (
+                <span key={item.label} className={item.color} style={{ flex: item.count }} />
+              ))}
+            </div>
+            <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+              {distribution.map((item) => (
+                <div key={item.label} className="flex flex-wrap items-center gap-x-2">
+                  <dt className="flex items-center gap-2">
+                    <span aria-hidden className={"size-2.5 rounded-sm " + item.color} />
+                    {item.label}
+                  </dt>
+                  <dd className="font-semibold tabular-nums">{item.count}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
         <DataTable
           stackOnMobile
           caption="Store performance"
@@ -96,7 +135,7 @@ export function StoreComparisonTable({
                     key: "change",
                     header: `Change vs ${compared.label}`,
                     align: "right" as const,
-                    sortable: false,
+                    sortable: true,
                   },
                 ]
               : []),

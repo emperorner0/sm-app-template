@@ -1,3 +1,4 @@
+import { toUnits, fromUnits } from "@/lib/data/decimal";
 /**
  * The six overview measures, formatted once for the KPI cards and the summary
  * table. Descriptions and sparklines stay with the card. CSV export stays raw.
@@ -100,4 +101,42 @@ export function presentOverviewMeasures(
       additive: true,
     },
   };
+}
+
+/** Hold baseline value per order constant, then assign the exact remaining difference to value. */
+export function revenueBridge(now: OverviewMeasures | null, prior: OverviewMeasures | null) {
+  if (
+    now?.netRevenue == null ||
+    prior?.netRevenue == null ||
+    !now.orders ||
+    !prior.orders ||
+    now.orders < 0 ||
+    prior.orders < 0 ||
+    !Number.isSafeInteger(now.orders) ||
+    !Number.isSafeInteger(prior.orders)
+  )
+    return null;
+  const before = toUnits(prior.netRevenue);
+  const volume = (before * BigInt(now.orders - prior.orders)) / BigInt(prior.orders);
+  return { volume: fromUnits(volume), value: fromUnits(toUnits(now.netRevenue) - before - volume) };
+}
+
+/** Describe the signed effects, even when a negative prior order value reverses the volume effect. */
+export function revenueExplanation(bridge: NonNullable<ReturnType<typeof revenueBridge>>) {
+  const volume = toUnits(bridge.volume),
+    value = toUnits(bridge.value);
+  if (!volume && !value) return "Neither factor changed net revenue";
+  if (!volume)
+    return value > 0n ? "Higher revenue per order drove the gain" : "Lower revenue per order drove the decline";
+  if (!value) return volume > 0n ? "Order volume drove the gain" : "Order volume drove the decline";
+  if (volume > 0n && value > 0n) return "Both factors lifted revenue";
+  if (volume < 0n && value < 0n) return "Both factors reduced revenue";
+  if (volume + value === 0n) return "The two effects canceled out";
+  const volumeDominates = volume + value > 0n === volume > 0n;
+  const factor = volumeDominates ? "Order volume" : "Revenue per order";
+  return (
+    factor +
+    (volume + value > 0n ? " outweighed the drag from " : " outweighed the gain from ") +
+    (volumeDominates ? "revenue per order" : "order volume")
+  );
 }

@@ -186,6 +186,8 @@ export function aggregateProducts(
     return {
       matches: group.some(matches),
       product_key: key,
+      selected: group.some((row) => inRange(row.date, filters.range)),
+      compared: group.some((row) => inRange(row.date, baseline)),
       label: label(first),
       reference: `${first.source} / ${filters.dimension === "product" ? first.productId : first.variantId}`,
       image_url:
@@ -214,25 +216,28 @@ export function aggregateProducts(
   const totals = Object.fromEntries(
     periodColumns(PRODUCT_MEASURES).map((column) => [`total_${column}`, sumDecimals(rows.map((row) => row[column]))]),
   );
-  rows.sort((a, b) => {
-    const amount = (row: typeof a) => {
-      const current = row[filters.metric],
-        previous = row[`previous_${filters.metric}`];
-      return filters.ranking && filters.ranking !== "value"
-        ? current === null || previous === null
-          ? null
-          : fromUnits(toUnits(current) - toUnits(previous))
-        : current;
-    };
-    const left = amount(a),
-      right = amount(b);
-    if (left === null || right === null)
-      return left === right ? a.product_key.localeCompare(b.product_key) : left === null ? 1 : -1;
-    const diff = (toUnits(right) - toUnits(left)) * (filters.ranking === "decliners" ? -1n : 1n);
-    return diff > 0n ? 1 : diff < 0n ? -1 : a.product_key.localeCompare(b.product_key);
-  });
-  // As live: products with no value in the selected period are not ranked, and totals ignore the search.
-  const ranked = rows.filter((row) => row[filters.metric] !== null && row.matches);
+  // Sort by a single exact score, largest first. Missing comparisons and ties
+  // have no direction and never occupy a place on either change list.
+  const ranked = rows
+    .flatMap((row) => {
+      if (!row.matches) return [];
+      const current = row[filters.metric];
+      const previous = row[`previous_${filters.metric}`];
+      if (filters.ranking === "prior")
+        return previous !== null && !row.selected ? [{ row, score: toUnits(previous) }] : [];
+      if (current === null) return [];
+      if (filters.ranking === "current" && (!baseline || row.compared)) return [];
+      if (filters.ranking === "gainers" || filters.ranking === "decliners") {
+        if (previous === null) return [];
+        const difference = toUnits(current) - toUnits(previous);
+        const score = filters.ranking === "gainers" ? difference : -difference;
+        return score > 0n ? [{ row, score }] : [];
+      }
+      return [{ row, score: toUnits(current) }];
+    })
+    .sort((a, b) =>
+      a.score === b.score ? a.row.product_key.localeCompare(b.row.product_key) : a.score > b.score ? -1 : 1,
+    );
   const { offset, limit } = productWindow(filters.page, all);
   const matched = BigInt(ranked.length);
   return productPage(
@@ -240,7 +245,7 @@ export function aggregateProducts(
       ProductRow,
       ranked
         .slice(offset, offset + limit)
-        .map((row) => ({ ...row, ...totals, ...coverage, minimum_value: minimum, matched_count: String(matched) })),
+        .map(({ row }) => ({ ...row, ...totals, ...coverage, minimum_value: minimum, matched_count: String(matched) })),
       PRODUCTS_RELATION,
     ),
     matched,

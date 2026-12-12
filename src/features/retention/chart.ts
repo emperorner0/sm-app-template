@@ -18,9 +18,11 @@ export function retentionChart(
   const cohorts = retentionMatrix(rows, channel, metric, asOf, currency)
     .filter((cohort) => cohort.cells.filter((cell) => cell.state !== "immature").length >= 2)
     .slice(window === "recent" ? -6 : 0, window === "recent" ? undefined : 6);
+  const focus = cohorts.findLast((cohort) => cohort.cells.filter((cell) => cell.value !== null).length >= 2);
   const series = cohorts.map((cohort, index) => ({
     key: `cohort_${index}`,
     label: cohort.label,
+    emphasized: cohort === focus,
     color: `var(--chart-${index + 1})`,
   }));
   const chart = buildChartData(
