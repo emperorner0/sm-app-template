@@ -180,6 +180,20 @@ class CommerceSql(unittest.TestCase):
             with self.subTest(key):
                 self.assertEqual(self.query(key), [])
 
+    def test_subscriptions_only_use_the_previous_store_day_as_opening(self):
+        start = PERIOD["from"]
+        def balance(offset, active, starts=0, store="a"):
+            return dict(sm_store_id=store, date=start + timedelta(days=offset), subscriptions_active=active,
+                        subscriptions_new=starts, subscriptions_cancelled=0, subscriptions_cancelled_passive=0)
+
+        self.insert("rpt_subscriptions_performance_daily", [
+            balance(-1, 100, starts=10), balance(0, 90), balance(1, 92, starts=2),
+            balance(2, 40, store="b"), balance(3, 93, starts=1),
+        ])
+        rows = self.query("subscriptions")
+        self.assertEqual([(r["active"], r["opening_active"], r["starts"]) for r in rows],
+                         [(93, None, 1), (92, 90, 2), (90, 100, 0)])
+
     def test_spam_is_never_support_work(self):
         tickets = [
             dict(sm_ticket_key="open", ticket_status="open", is_ticket_spam=False, ticket_created_at=NOW - timedelta(hours=30)),

@@ -92,13 +92,6 @@ function topWithRemainder(rows: string[][], columns: number[], pinned: (row: str
   return [...shown, remainder];
 }
 const attributionStatuses = ["No signals", "No primary channel", "Conflicting primary channels"];
-function openingBalance(row: string[] | undefined) {
-  if (!row) return null;
-  const [active, starts, cancelled, passive] = row.slice(1).map(count);
-  return active == null || starts == null || cancelled == null || passive == null
-    ? null
-    : active - starts + cancelled + passive;
-}
 function Headlines({ items }: { items: [string, bigint | string | null, string?][] }) {
   return (
     <div
@@ -216,14 +209,15 @@ export function CommerceVisuals({
   switch (section) {
     case "subscriptions": {
       const { missing, gaps } = missingDays(rows, range, today);
+      const oldest = rows.at(-1);
       return (
         <>
           <Headlines
             items={[
               [
                 "Opening active subscriptions",
-                openingBalance(rows.at(-1)),
-                rows.at(-1)?.[0] ? "Start of " + formatDay(rows.at(-1)?.[0] ?? "") : undefined,
+                oldest?.[0] === range.from ? count(oldest[5]) : null,
+                "Start of " + formatDay(range.from),
               ],
               ["Closing active subscriptions", count(first[1]), first[0] ? "As of " + formatDay(first[0]) : undefined],
               ["Starts", total(rows, 2), missing ? "Incomplete period" : "Selected period"],
