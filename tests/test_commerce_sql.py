@@ -175,18 +175,24 @@ class CommerceSql(unittest.TestCase):
         result = self.db.execute(duckdb_sql(key, values))
         return [dict(zip([column[0] for column in result.description], row)) for row in result.fetchall()]
 
-    def test_opening_uses_only_the_previous_calendar_day(self):
-        self.insert("rpt_subscriptions_performance_daily", [
-            dict(date=date(2026,10,31),subscriptions_active=107),
-            dict(date=date(2026,11,1),subscriptions_active=100,subscriptions_new=5,subscriptions_cancelled=2,subscriptions_cancelled_passive=1),
-            dict(date=date(2026,11,3),subscriptions_active=104)])
-        rows = self.query("subscriptions")
-        self.assertEqual([(r["active"],r["prior_active"]) for r in rows],[(104,None),(100,107)])
-
     def test_every_section_executes(self):
         for key in STATEMENTS:
             with self.subTest(key):
                 self.assertEqual(self.query(key), [])
+
+    def test_subscriptions_only_use_the_previous_store_day_as_opening(self):
+        start = PERIOD["from"]
+        def balance(offset, active, starts=0, store="a"):
+            return dict(sm_store_id=store, date=start + timedelta(days=offset), subscriptions_active=active,
+                        subscriptions_new=starts, subscriptions_cancelled=0, subscriptions_cancelled_passive=0)
+
+        self.insert("rpt_subscriptions_performance_daily", [
+            balance(-1, 100, starts=10), balance(0, 90), balance(1, 92, starts=2),
+            balance(2, 40, store="b"), balance(3, 93, starts=1),
+        ])
+        rows = self.query("subscriptions")
+        self.assertEqual([(r["active"], r["opening_active"], r["starts"]) for r in rows],
+                         [(93, None, 1), (92, 90, 2), (90, 100, 0)])
 
     def test_spam_is_never_support_work(self):
         tickets = [

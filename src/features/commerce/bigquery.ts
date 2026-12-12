@@ -330,13 +330,11 @@ FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_i
     "service-age": queueAgeBands(table, "customer-service"),
     "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
     "subscription-list": `SELECT subscription_id, subscription_status, CAST(subscription_created_at AS STRING) AS created_utc FROM ${table} WHERE sm_store_id = @store_id AND DATE(subscription_created_at, @zone) BETWEEN @from AND @to ORDER BY subscription_created_at DESC, subscription_id ${listLimit}`,
-    subscriptions: `WITH daily AS (SELECT date, SUM(subscriptions_active) AS active, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS cancellations, SUM(subscriptions_cancelled_passive) AS passive
+    subscriptions: `SELECT date, SUM(subscriptions_active) AS active, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS cancellations, SUM(subscriptions_cancelled_passive) AS passive,
+ MAX(SUM(subscriptions_active)) OVER (ORDER BY UNIX_DATE(date) RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING) AS opening_active
 FROM ${table}
 WHERE sm_store_id = @store_id AND date BETWEEN DATE_SUB(@from, INTERVAL 1 DAY) AND @to
-GROUP BY date)
-SELECT d.*, p.active AS prior_active FROM daily d
-LEFT JOIN daily p ON p.date = DATE_SUB(d.date, INTERVAL 1 DAY)
-WHERE d.date >= @from ORDER BY d.date DESC`,
+GROUP BY date QUALIFY date >= @from ORDER BY date DESC`,
     // The filters narrow the open orders before the limit; the match count covers all of them.
     fulfillment: `WITH store_records AS (
   SELECT * FROM ${table} WHERE sm_store_id = @store_id

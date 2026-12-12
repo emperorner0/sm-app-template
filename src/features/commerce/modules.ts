@@ -268,14 +268,7 @@ export const modules = {
     date: "date",
     cached: true,
     daily: true,
-    headers: [
-      "Date",
-      "Active subscriptions",
-      "Starts",
-      "Active cancellations",
-      "Passive endings",
-      "Previous day active",
-    ],
+    headers: ["Date", "Active subscriptions", "Starts", "Active cancellations", "Passive endings", "Opening active"],
   },
   fulfillment: {
     title: "Fulfillment",
