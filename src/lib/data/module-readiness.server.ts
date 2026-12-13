@@ -91,7 +91,7 @@ export const loadLiveAvailability = cache(
         : sampleHasSource(storeId, "rpt_live_status");
       return covered
         ? { status: "enabled" }
-        : { status: "disabled", reason: "This store has no published live add-on yet." };
+        : { status: "disabled", reason: "Live data is not available for this store yet." };
     }
     const warehouse = access.warehouse;
     try {
