@@ -8,7 +8,7 @@ import { matchesSalesChannel } from "@/lib/filters";
  * generated in whole cents.
  */
 import { decodeRows } from "@/lib/data/decode";
-import { sampleOrderRowsForDay as ordersForDay, type WireOrder } from "@/lib/sample/orders";
+import { sampleOrderRowsForDay as ordersForDay, sampleOrderSignals, type WireOrder } from "@/lib/sample/orders";
 import { normalizeCountry, normalizeRegion } from "@/lib/shipping-geography";
 import type { OrderDateBasis } from "@/lib/order-scope";
 import { addDays, datesInRange, type ReportFilters } from "@/lib/filters";
@@ -112,33 +112,32 @@ export function sampleOrderChannels(
 
 export async function sampleOrderAttribution(storeId: string, ref: OrderRef): Promise<OrderAttribution> {
   const found = sampleOrder(storeId, ref);
-  if (!found?.detail.utmSource) return toOrderAttribution([], false);
+  if (!found) return toOrderAttribution([], false);
   const { wire, detail: order } = found;
+  const { channels, survey, code } = sampleOrderSignals(wire);
+  const context = {
+    sm_marketing_channel: null,
+    sm_utm_source: null,
+    sm_utm_medium: null,
+    sm_attribution_inference_method: "not_applicable",
+    sm_utm_final_source_priority: null,
+    winner_count: String(channels.length),
+    signal_count: String(channels.length + Number(survey) + Number(code)),
+  };
   return toOrderAttribution(
     [
-      {
+      ...channels.map((channel) => ({
+        ...context,
         evidence_type: "traffic_source_candidate",
         evidence_source: "sample_traffic_capture",
-        // The sample's traffic evidence names the channel the fixture order came from.
-        sm_marketing_channel: wire.sm_sub_channel,
+        sm_marketing_channel: channel,
         sm_utm_source: order.utmSource,
         sm_utm_medium: order.utmMedium,
-        sm_attribution_inference_method: "raw_utm",
+        sm_attribution_inference_method: order.utmSource ? "raw_utm" : "referrer",
         sm_utm_final_source_priority: "1",
-        winner_count: "1",
-        signal_count: "2",
-      },
-      {
-        evidence_type: "zero_party_candidate",
-        evidence_source: "sample_survey_capture",
-        sm_marketing_channel: null,
-        sm_utm_source: null,
-        sm_utm_medium: null,
-        sm_attribution_inference_method: "not_applicable",
-        sm_utm_final_source_priority: null,
-        winner_count: "1",
-        signal_count: "2",
-      },
+      })),
+      ...(survey ? [{ ...context, evidence_type: "zero_party_candidate", evidence_source: "pps_response" }] : []),
+      ...(code ? [{ ...context, evidence_type: "order_discount_code", evidence_source: "order_discount_code" }] : []),
     ],
     false,
   );

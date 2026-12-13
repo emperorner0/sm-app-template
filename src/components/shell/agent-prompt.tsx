@@ -132,6 +132,7 @@ export function AgentPrompt({
       attributes: true,
       attributeFilter: [
         "data-agent-page",
+        "data-agent-filters",
         "data-agent-target",
         "data-agent-component",
         "data-agent-element",
@@ -433,6 +434,10 @@ function readPage(): AgentPageSnapshot {
         currency: null,
         status: "Report context is unavailable. Ask for the store and dates before reproducing a data issue.",
       };
+  // Loaded report sections can narrow their data locally without a new server render.
+  for (const section of root?.querySelectorAll("[data-agent-filters]") ?? []) {
+    report.filters = { ...report.filters, ...JSON.parse(section.getAttribute("data-agent-filters") ?? "{}") };
+  }
   // The switcher declares the selected store's name (data-store-name); only it knows the roster.
   const storeLabel = document.querySelector(`#${STORE_SWITCHER_SLOT} [data-store-id]`)?.getAttribute("data-store-name");
   return { ...report, targets: readAgentTargets().map(({ target }) => target), ...(storeLabel ? { storeLabel } : {}) };

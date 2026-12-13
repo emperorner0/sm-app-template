@@ -1151,6 +1151,19 @@ of top-N cards. Platform models, attribution windows and conversion-event settin
 are unknown unless separately verified. Selection identities are excluded from
 automatic agent context. Paid marketing links platform to campaign to creative.
 
+Attribution uses three populations. Assignment includes valid orders even when
+no signal wins. Online purchase journeys start with valid online DTC orders by
+local processing date and link touches by store and order within the purchase
+window. Missing journeys and incomplete credit stay in coverage. Channel roles
+compare purchases with one purchase event and a full unit of named channel
+credit under each model. First, linear and last touch each allocate the same
+purchase. Adding those columns would triple count it.
+
+Paid creative ranks the top 100 placements by spend on **touch dates**. A
+conversion may happen outside those dates. Check the credit scope before
+interpreting a row as ad-level performance. Platform conversions can overlap
+and the paid table cannot be reconciled directly to the purchase cohort.
+
 Order detail's Why attributed here reads safe fields from
 `fct_order_attribution_signals` only on request, verifies store/order membership and
 bounds signals to 100 with truncation disclosure. Priority 1 is the published

@@ -1,7 +1,11 @@
+import { PlatformMark } from "@/components/patterns/platform-mark";
+import { decimalToNumber } from "@/lib/data/decimal";
+import { adPlatformLabel } from "@/lib/ad-platforms";
 import { Disclosure } from "@/components/ui/disclosure";
 import { DataTable, type DataTableColumn, type DataTableRow } from "@/components/patterns/data-table";
 import {
   EMPTY_VALUE,
+  formatAttributedConversions,
   formatCount,
   formatDate,
   formatLabel,
@@ -41,8 +45,10 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
     "Most recent closure of each closed ticket, grouped by its local close date, excluding spam. Compare with tickets opened during the same period.",
   "first-reply":
     "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
+  "paid-attribution":
+    "Top 100 paid placements by spend on touch dates. Matching names show campaign / ad group / ad IDs. Platform conversions can overlap. Brand, channel-only and non-DTC rows retain spend but receive no modeled credit. Recent days can gain credit as customers purchase. Compare placements within the same reporting basis.",
   "model-comparison":
-    "Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Each model assigns its own eligible credit.",
+    "All published journeys, including purchases outside the valid online cohort. Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Each model assigns its own eligible credit.",
   "fulfillment-history": "Open orders as of the latest Shopify update in each day's snapshot.",
   "support-history": "Open tickets as of each help desk's latest update in each day's snapshot.",
   "shipping-speed":
@@ -58,6 +64,7 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
 };
 
 const moneyColumns = new Set([
+  "Spend",
   "Recovery inside active MRR",
   "Known monthly run rate",
   "Recovery outside active MRR",
@@ -99,6 +106,10 @@ const quantityColumns = new Set([
   "Open records",
   "Observed help desks",
   "Help desks in period",
+  "Platform conversions",
+  "First",
+  "Linear",
+  "Last",
   "First-touch orders",
   "Last-touch orders",
   "Observed first shipments",
@@ -205,7 +216,9 @@ export function CommerceWorklist({
   filtered = false,
   skuHref,
   header = true,
+  currency: reportingCurrency,
 }: {
+  currency?: string | null;
   section: CommerceModule;
   rows: string[][];
   /** The section had more rows than it lists (a `list` section, modules.ts). */
@@ -250,13 +263,23 @@ export function CommerceWorklist({
           raw = row[1] === "Unknown" ? "Unknown · variant unmatched" : "Unknown · no eligible stock position";
       }
       const numeric = columns[i]?.align === "right";
+      if (section === "paid-attribution" && numeric && header !== "Spend") {
+        // FLOAT64 credit may arrive in scientific notation. Sort by the unrounded credit.
+        const credit = decimalToNumber(raw);
+        cells[header] = { display: formatAttributedConversions(credit), sort: credit };
+        return;
+      }
       const value = /^-?\d+$/.test(raw) ? BigInt(raw) : null;
       const decimal = /^-?\d+(?:\.\d+)?$/.test(raw);
       let display = raw;
-      if (header === "Waiting time") display = waitingTime(value);
+      if (section === "paid-attribution" && header === "Platform") display = adPlatformLabel(raw);
+      else if (header === "Waiting time") display = waitingTime(value);
       else if (moneyColumns.has(header) && decimal) {
         const currency = row[headers.findIndex((label) => label === "Currency")] ?? "";
-        display = formatMoney(raw, /^[A-Z]{3}$/.test(currency) ? currency : null);
+        display = formatMoney(
+          raw,
+          section === "paid-attribution" ? (reportingCurrency ?? null) : /^[A-Z]{3}$/.test(currency) ? currency : null,
+        );
       } else if (numeric && decimal) {
         display = value === null ? formatMeasure(raw) : formatCount(value);
         if (oneDecimalColumns.has(header)) display = Number(raw).toFixed(1);
@@ -277,6 +300,7 @@ export function CommerceWorklist({
             : undefined;
       cells[header] = {
         display,
+        leading: section === "paid-attribution" && header === "Platform" ? <PlatformMark platform={raw} /> : undefined,
         sort: numeric ? (value ?? (decimal ? Number(raw) : null)) : raw,
         tone: header === "Available units" && value !== null && value <= 0n ? "bad" : undefined,
         href,
@@ -379,7 +403,10 @@ export function CommerceWorklist({
         pageSize={8}
       />
       {method.length > 0 && (
-        <Disclosure summary="How this is calculated" variant="note">
+        <Disclosure
+          summary={section === "paid-attribution" ? "About these numbers" : "How this is calculated"}
+          variant="note"
+        >
           <p>{method.join(" ")}</p>
         </Disclosure>
       )}

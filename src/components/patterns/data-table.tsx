@@ -43,6 +43,7 @@ export type DataTableCell = {
   tone?: ChangeTone;
   sort?: string | number | bigint | null;
   href?: string;
+  onNavigate?: React.ComponentProps<typeof Link>["onNavigate"];
   /** `href` is a page in another system, such as a help desk: it opens in a new tab. */
   external?: boolean;
   leading?: React.ReactNode;
@@ -81,6 +82,7 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
       <Link
         prefetch={false}
         href={cell.href}
+        onNavigate={cell.onNavigate}
         scroll={false}
         className={cn("font-medium text-primary underline-offset-4 hover:underline", cell.leading && "block")}
       >

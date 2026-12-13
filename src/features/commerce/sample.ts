@@ -1,5 +1,5 @@
 import { addDays, datesInRange, type ReportFilters } from "@/lib/filters";
-import { sampleOrderRowsForDay } from "@/lib/sample/orders";
+import { sampleOrderRowsForDay, sampleOrderSignals } from "@/lib/sample/orders";
 import { randomInt, seededRandom } from "@/lib/sample/random";
 import { sampleHasSource, SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
 import { LIST_ROWS, modules, type CommerceModule } from "./modules";
@@ -439,17 +439,68 @@ export function sampleCommerceRows(
         ["Gorgias", "chat", String(opened - email), String(Math.floor((opened - email) * 0.95)), "0.2"],
       ];
     }
+    case "journeys": {
+      const rows: string[][] = [];
+      for (const day of days)
+        for (const order of sampleOrderRowsForDay(storeId, day)) {
+          if (order.sm_channel !== "online_dtc" || order.is_order_sm_valid !== "true") continue;
+          const random = seededRandom("journey|" + order.order_key);
+          const cohort =
+            order.sm_order_type === "first" ? "First purchase" : random() < 0.4 ? "Repeat recurring" : "Repeat other";
+          const { primary, survey, code } = sampleOrderSignals(order);
+          const measured = random() < (cohort === "Repeat recurring" ? 0.18 : 0.72);
+          const first = random() < 0.5 ? "paid_social" : "organic_search";
+          const last = random() < 0.25 ? "affiliate" : first;
+          const path = measured ? [...new Set([first, ...(random() < 0.24 ? ["influencer"] : []), last])] : ["Unknown"];
+          const lag = random();
+          for (const [i, channel] of path.entries()) {
+            const counted = i === 0;
+            rows.push([
+              cohort,
+              measured ? "Comparable" : "No channel credit",
+              measured ? first : "Unknown",
+              measured ? last : "Unknown",
+              channel,
+              primary,
+              ...[
+                counted,
+                measured && channel === first,
+                measured ? 1 / path.length : 0,
+                measured && channel === last,
+                measured && channel !== first && channel !== last,
+                counted && first === last && path.length > 1,
+                counted && measured && lag < 0.55,
+                counted && measured && lag > 0.8,
+                counted && measured,
+                counted && survey,
+                counted && code,
+              ].map((n) => String(Number(n))),
+              order.order_key ?? "",
+              order.order_processed_at_local_datetime ?? "",
+            ]);
+          }
+        }
+      return rows;
+    }
+    case "paid-attribution":
+      return days.length
+        ? [
+            ["meta_ads", "Everyday collection", "Tote in motion", "Ad", "94", "12", "6", "5.5", "5"],
+            ["google_ads", "Branded search", "Store name", "Brand", "42", "8", "0", "0", "0"],
+          ].map((row) => row.map((v, i) => (i >= 4 ? String(Number(v) * days.length) : v)))
+        : [];
     case "model-comparison": {
       if (!days.length) return [];
-      const credited = sampleCommerceRows("attribution", filters, today).filter(
-        (r) => !["No signals", "Conflicting primary channels", "No primary channel"].includes(r[0] ?? ""),
+      const totals = new Map<string, number[]>();
+      for (const row of sampleCommerceRows("journeys", filters, today)) {
+        if (row[1] !== "Comparable") continue;
+        const channel = row[4] ?? "Unknown";
+        const [first = 0, last = 0] = totals.get(channel) ?? [];
+        totals.set(channel, [first + Number(row[7]), last + Number(row[9])]);
+      }
+      return [...totals].flatMap(([channel, [first, last]]) =>
+        first || last ? [[channel, String(first), String(last)]] : [],
       );
-      const moved = Math.floor(Number(credited[0]?.[1] ?? 0) * 0.2);
-      return credited.map(([label = "Unknown", n = "0"], i) => [
-        label,
-        n,
-        String(Number(n) + (credited.length > 1 ? (i === 0 ? -moved : i === 1 ? moved : 0) : 0)),
-      ]);
     }
     case "shipping-speed": {
       const weeks = new Map<string, number>();
@@ -528,13 +579,7 @@ export function sampleCommerceRows(
       for (const date of days)
         for (const order of sampleOrderRowsForDay(storeId, date)) {
           if (order.is_order_sm_valid !== "true") continue;
-          const chance = seededRandom("attribution|" + order.order_key)();
-          const channel =
-            chance < 0.06
-              ? "No signals"
-              : chance < 0.09
-                ? "Conflicting primary channels"
-                : (order.sm_sub_channel ?? "No primary channel");
+          const { primary: channel } = sampleOrderSignals(order);
           channels.set(channel, (channels.get(channel) ?? 0) + 1);
         }
       return [...channels].sort((a, b) => b[1] - a[1]).map(([channel, count]) => [channel, String(count)]);

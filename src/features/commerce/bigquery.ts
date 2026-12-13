@@ -1,4 +1,5 @@
 import "server-only";
+import { journeySql, paidAttributionSql } from "./attribution-sql";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { experimentalDataset } from "@/lib/data/catalog.server";
 import { orderSearchSql } from "@/lib/data/order-search-sql";
@@ -163,6 +164,12 @@ export async function queryCommerceRows(
       ? worklistWhere(module, worklistFilters ?? NO_WORKLIST_FILTERS)
       : { sql: "", params: [] };
   const statements = {
+    journeys: journeySql(
+      table,
+      access.warehouse.table("obt_orders"),
+      access.warehouse.table("fct_order_attribution_signals"),
+    ),
+    "paid-attribution": paidAttributionSql(table),
     "subscriber-movement": `SELECT date AS day, SUM(subscribers_active) AS active_people, SUM(subscribers_first_time) AS first_time_people,
   SUM(subscribers_returning) AS returning_people, SUM(churn_active) AS active_losses, SUM(churn_passive) AS passive_losses
 FROM ${access.warehouse.table("rpt_subscriptions_performance_daily")} WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
@@ -385,7 +392,7 @@ ${listLimit}`,
 ), channels AS (
  SELECT marketing_channel,COUNT(*) AS attributed_orders FROM assignments GROUP BY marketing_channel
 ), ranked AS (
- SELECT *, ROW_NUMBER() OVER(PARTITION BY marketing_channel IN ('No signals','No primary channel','Conflicting primary channels') ORDER BY attributed_orders DESC,marketing_channel) AS channel_rank FROM channels
+ SELECT *, ROW_NUMBER() OVER(PARTITION BY marketing_channel IN ('No signals','No primary channel','Conflicting primary channels') ORDER BY marketing_channel IN ('(other)','(none)') DESC,attributed_orders DESC,marketing_channel) AS channel_rank FROM channels
 ), kept AS (
  SELECT IF(channel_rank>95, NULL, marketing_channel) AS kept_channel, attributed_orders FROM ranked
 )
@@ -406,7 +413,14 @@ FROM kept GROUP BY kept_channel ORDER BY kept_channel IS NULL, attributed_orders
           ]
         : []),
     ],
-    maxRows: "list" in report ? LIST_ROWS : "daily" in report ? rangeLength(filters.range) : 100,
+    maxRows:
+      module === "journeys"
+        ? 10000
+        : "list" in report
+          ? LIST_ROWS
+          : "daily" in report
+            ? rangeLength(filters.range)
+            : 100,
     partial: "list" in report,
     ...("cached" in report && {
       cache: CACHE_POLICY.aggregate,

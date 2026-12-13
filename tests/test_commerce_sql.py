@@ -91,12 +91,18 @@ TABLES = {
         source_system VARCHAR, order_line_quantity DECIMAL(18,2), is_order_sm_valid BOOLEAN,
         order_processed_at_local_datetime TIMESTAMP""",
     "sm_transformed_v2.obt_orders": """sm_store_id VARCHAR, sm_order_key VARCHAR,
-        order_processed_at_local_datetime TIMESTAMP, is_order_sm_valid BOOLEAN""",
+        order_processed_at_local_datetime TIMESTAMP, is_order_sm_valid BOOLEAN, sm_valid_order_index BIGINT,
+        sm_channel VARCHAR, is_recurring_subscription_order BOOLEAN""",
     "sm_transformed_v2.fct_order_attribution_signals": """sm_store_id VARCHAR, sm_order_key VARCHAR,
-        order_processed_at TIMESTAMPTZ, sm_utm_final_source_priority BIGINT, sm_marketing_channel VARCHAR""",
+        order_processed_at TIMESTAMPTZ, sm_utm_final_source_priority BIGINT, sm_marketing_channel VARCHAR, evidence_type VARCHAR,evidence_source VARCHAR, attribution_signal_parsed VARCHAR""",
+    "sm_experimental.rpt_ad_attribution_performance_daily": """sm_store_id VARCHAR, date DATE, source_system VARCHAR,
+        ad_campaign_name VARCHAR, ad_name VARCHAR, ad_group_id VARCHAR, ad_id VARCHAR, ad_campaign_id VARCHAR,
+        sm_channel VARCHAR, ad_campaign_tactic VARCHAR, waterfall_level VARCHAR, ad_spend DOUBLE, ad_platform_reported_conversions DOUBLE,
+        sm_first_touch_conversions DOUBLE, sm_linear_conversions DOUBLE, sm_last_touch_conversions DOUBLE""",
     # Delivery publishes the purchase-journey models in the experimental dataset, not the transformed one.
     "sm_experimental.obt_purchase_journeys_with_mta_models": """sm_store_id VARCHAR,
-        purchase_local_datetime TIMESTAMP, dimension_value STRUCT(marketing_channel VARCHAR),
+        purchase_sm_order_key VARCHAR, sm_event_name VARCHAR, days_to_conversion STRUCT(marketing_channel BIGINT),
+        linear_conversion_impact STRUCT(marketing_channel DOUBLE), purchase_local_datetime TIMESTAMP, dimension_value STRUCT(marketing_channel VARCHAR),
         first_touch_conversion_impact STRUCT(marketing_channel BIGINT),
         last_touch_conversion_impact STRUCT(marketing_channel BIGINT)""",
 }
@@ -386,6 +392,48 @@ class CommerceSql(unittest.TestCase):
         ])
         self.assertEqual(self.query("first-renewal"), [
             {"signup_month": date(2026, 1, 1), "eligible_people": 3, "renewed_people": 1, "renewal_pct": 33.3}])
+
+    def test_matching_paid_names_remain_distinct_without_splitting_daily_totals(self):
+        self.insert("rpt_ad_attribution_performance_daily", [
+            dict(date=date(2026, 11, day), source_system="meta_ads", ad_name=name, ad_id=ad,
+                 ad_group_id=group, ad_campaign_name="Sale", ad_campaign_id="c", ad_spend=spend,
+                 sm_channel="online_dtc", waterfall_level="ad_level", sm_linear_conversions=0.5)
+            for day, name, ad, group, spend in [(1, "Bag", "a", "x", 10), (2, "Bag", "a", "x", 5),
+                                                (1, "Bag", "a", "y", 7), (1, "Shoe", "b", "z", 4)]])
+        rows = self.query("paid-attribution")
+        self.assertEqual([(r["creative"], r["spend"], r["linear_credit"]) for r in rows],
+                         [("Bag · c/x/a", 15, 1), ("Bag · c/y/a", 7, .5), ("Shoe", 4, .5)])
+
+    def test_online_paths_preserve_returns_and_missing_orders_without_multiplying_evidence(self):
+        at = datetime(2026, 11, 5)
+        self.insert("obt_orders", [dict(sm_order_key=k, sm_valid_order_index=1,
+            is_order_sm_valid=k!="invalid", order_processed_at_local_datetime=at,
+            sm_channel="amazon" if k=="market" else "online_dtc")
+            for k in ("back", "missing", "market", "invalid", "partial")])
+        self.insert("obt_purchase_journeys_with_mta_models", [
+            dict(purchase_sm_order_key=k, sm_store_id="b" if k=="missing" else "a",
+                 purchase_local_datetime=at, sm_event_name="purchase" if i==3 else "visit",
+                 days_to_conversion={"marketing_channel": 9 if i==3 else None},
+                 dimension_value={"marketing_channel": channel},
+                 first_touch_conversion_impact={"marketing_channel": int(i==0)},
+                 linear_conversion_impact={"marketing_channel": 0 if i==3 else 1/3},
+                 last_touch_conversion_impact={"marketing_channel": int(i==2 and k!="partial")})
+            for k in ("back", "missing", "market", "invalid", "partial")
+            for i,channel in enumerate(("A","B","A",None))])
+        self.insert("fct_order_attribution_signals", [
+            dict(sm_order_key="back",order_processed_at=at.replace(tzinfo=timezone.utc),
+                 evidence_type="zero_party_candidate",evidence_source="pps_response",attribution_signal_parsed="response") for _ in range(3)])
+        rows = self.query("journeys")
+        self.assertEqual(sum(r["orders"] for r in rows), 3)
+        self.assertEqual({r["coverage"] for r in rows},{"No linked journey","Incomplete credit","Comparable"})
+        valid = {r["channel"]:r for r in rows if r["coverage"]=="Comparable"}
+        self.assertEqual(valid["A"]["example_key"],"back")
+        self.assertTrue(valid["A"]["example_time"].startswith("2026-11-05T"))
+        self.assertEqual(valid["A"]["return_paths"],1)
+        self.assertEqual(valid["B"]["assists"],1)
+        self.assertAlmostEqual(valid["A"]["linear_credit"],2/3)
+        for key in ("first_credit","last_credit","linear_credit","orders","slow","surveys"):
+            self.assertAlmostEqual(sum(r[key] for r in valid.values()),1)
 
     def test_remainder_buckets_keep_a_real_channel_of_the_same_name(self):
         journeys = [("Other channels", 50)] + [(f"Channel {n:03}", 1) for n in range(104)]

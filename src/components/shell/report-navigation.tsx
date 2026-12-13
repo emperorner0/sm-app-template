@@ -30,6 +30,8 @@ export type ReportPatch = Readonly<Record<string, string | null>>;
 export const ROW_STATE_PARAMS = ["cursor", "order", "evidence", "page"] as const;
 
 type ReportNavigation = {
+  /** Local choices may have changed since the server built date and store links. */
+  presentation: Record<string, string | undefined>;
   /** A navigation this report started has not committed yet. */
   pending: boolean;
   navigate: (patch: ReportPatch) => void;
@@ -47,6 +49,7 @@ const outsideReport = () => {
 };
 /** Outside a report (a component rendered on its own) nothing is pending, and a change has nowhere to go. */
 const NavigationContext = createContext<ReportNavigation>({
+  presentation: {},
   pending: false,
   navigate: outsideReport,
   go: outsideReport,
@@ -90,10 +93,19 @@ export function patchedParams(base: URLSearchParams, patch: ReportPatch): URLSea
   return next;
 }
 
-export function ReportNavigationProvider({ children }: { children: React.ReactNode }) {
+export function ReportNavigationProvider({
+  children,
+  clientPresentationParams = [],
+}: {
+  children: React.ReactNode;
+  clientPresentationParams?: readonly string[];
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const presentation = Object.fromEntries(
+    clientPresentationParams.map((key) => [key, searchParams.get(key) ?? undefined]),
+  );
   const [pending, startTransition] = useTransition();
   // Open filters belong to this report: another report starts them folded.
   const [filters, setFilters] = useState({ pathname, open: false });
@@ -137,7 +149,7 @@ export function ReportNavigationProvider({ children }: { children: React.ReactNo
 
   const setFiltersOpen = (open: boolean) => setFilters({ pathname, open });
   return (
-    <NavigationContext.Provider value={{ pending, navigate, go, filtersOpen, setFiltersOpen }}>
+    <NavigationContext.Provider value={{ presentation, pending, navigate, go, filtersOpen, setFiltersOpen }}>
       {children}
     </NavigationContext.Provider>
   );
