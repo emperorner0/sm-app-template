@@ -34,12 +34,12 @@ const scope = cache(async (storeId: string | null) => {
       TO_HEX(SHA256(STRING_AGG(DISTINCT revision ORDER BY revision))) AS scope_revision
       FROM (
         SELECT smcid, state, TO_JSON_STRING(STRUCT(publication_version, configuration_revision,
-          metric_family, date, state, CURRENT_DATE(reporting_timezone) AS store_date,
+          metric_family, source_system, source_account_id, date, state, CURRENT_DATE(reporting_timezone) AS store_date,
           source_timezone, IF(metric_family = 'ads', CURRENT_DATE(source_timezone), NULL) AS source_date)) AS revision
         FROM ${warehouse.table("rpt_live_status")}
         WHERE smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids))
           AND date >= DATE_SUB(CURRENT_DATE(IF(metric_family = 'ads', COALESCE(source_timezone, reporting_timezone), reporting_timezone)), INTERVAL 1 DAY)
-        QUALIFY DENSE_RANK() OVER (PARTITION BY smcid, metric_family ORDER BY date DESC) = 1
+        QUALIFY DENSE_RANK() OVER (PARTITION BY smcid, metric_family, source_system, source_account_id ORDER BY date DESC) = 1
       ) GROUP BY smcid`,
       });
       rows = decodeRows(StatusRow, status.rows, "rpt_live_status");

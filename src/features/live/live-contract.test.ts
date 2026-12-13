@@ -122,7 +122,9 @@ it("short-circuits all panel queries when live_scope marks every store disabled,
   expect(await queryLiveMer("store-1", [])).toEqual({ rows: [], stores: [] });
   expect(scopeQueries[0]).toContain("DATE_SUB(");
   expect(scopeQueries[0]).toContain("INTERVAL 1 DAY");
-  expect(scopeQueries[0]).toContain("DENSE_RANK() OVER (PARTITION BY smcid, metric_family ORDER BY date DESC) = 1");
+  expect(scopeQueries[0]).toContain(
+    "DENSE_RANK() OVER (PARTITION BY smcid, metric_family, source_system, source_account_id ORDER BY date DESC) = 1",
+  );
   const panelReads = fake
     .submitted()
     .filter((body) => body.query.includes("@store_ids") && !body.query.includes("AS scope_revision"));

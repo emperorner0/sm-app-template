@@ -631,7 +631,7 @@ it("reuses warm Live panels only within the current publication and local dates,
             "CURRENT_DATE(source_timezone)",
             "DATE_SUB(",
             "INTERVAL 1 DAY",
-            "DENSE_RANK() OVER (PARTITION BY smcid, metric_family ORDER BY date DESC) = 1",
+            "DENSE_RANK() OVER (PARTITION BY smcid, metric_family, source_system, source_account_id ORDER BY date DESC) = 1",
           ])
             expect(query).toContain(token);
           return rowsResponse(fields, [{ smcid: "store-a", state, scope_revision: revision }]);
@@ -652,15 +652,15 @@ it("reuses warm Live panels only within the current publication and local dates,
   expect(await panels()).toHaveLength(0);
   await panels();
   expect(panelJobs).toBe(3);
-  for (const next of ["v2:r1:day1", "v2:r2:day1", "v2:r2:day2"]) {
+  for (const next of ["v2:r1:day1", "v2:r2:day1", "v2:r2:day2", "v2:r2:day2:account-b-next-day"]) {
     revision = next;
     await panels();
   }
-  expect(panelJobs).toBe(12);
+  expect(panelJobs).toBe(15);
   // Disabled store leaves enabledStores empty: panel loaders short-circuit with zero BigQuery jobs.
   state = "disabled";
   expect(await panels()).toHaveLength(1);
-  expect(panelJobs).toBe(12);
+  expect(panelJobs).toBe(15);
 });
 
 it("treats CACHE_POLICY.liveStatus as configuration with no stale window so sidebar checks never alter Core provenance", async () => {
