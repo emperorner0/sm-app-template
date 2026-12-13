@@ -115,6 +115,20 @@ export const appConfig = {
     },
     {
       group: "Business",
+      href: "/live",
+      label: "Today (Live)",
+      icon: LayoutDashboard,
+      dataNeeded: "Live add-on",
+      requirement: { relation: "rpt_live_status", fields: ["smcid", "date", "state"] },
+      metrics: [
+        "live_order_count",
+        "live_order_gross_revenue_after_discounts",
+        "live_website_sessions",
+        "live_ad_spend",
+      ],
+    },
+    {
+      group: "Business",
       href: "/performance",
       dataNeeded: "Performance data",
       sections: {

@@ -190,6 +190,20 @@ export function calendarDate(now: Date, timeZone: string): string {
   return `${parts.year?.padStart(4, "0")}-${parts.month}-${parts.day}`;
 }
 
+/** A warehouse DATETIME at an instant, retaining its store-local wall clock. */
+export function calendarDateTime(now: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  })
+    .formatToParts(now)
+    .reduce<Record<string, string>>((all, part) => ({ ...all, [part.type]: part.value }), {});
+  return `${calendarDate(now, timeZone)}T${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
 /** Whether calendarDate accepts this time zone. */
 export function isTimeZone(timeZone: string): boolean {
   try {
@@ -277,4 +291,13 @@ export function formatAttributedConversions(value: number | null): string {
     return new Intl.NumberFormat(appConfig.locale, { maximumFractionDigits: 6 }).format(value);
   }
   return twoDecimals.format(value);
+}
+
+/** Offset disambiguates the two local hours when daylight saving time ends. */
+export function formatHourOffset(instant: string, timeZone: string): string {
+  return (
+    new Intl.DateTimeFormat("en", { timeZone, timeZoneName: "shortOffset" })
+      .formatToParts(new Date(instant))
+      .find((part) => part.type === "timeZoneName")?.value ?? ""
+  );
 }

@@ -75,6 +75,8 @@ export type QueryRequest = {
    * individual orders, customers or evidence; those run on every request.
    */
   cache?: CachePolicy;
+  /** Dependency outside the SQL, such as the current publication of a view. */
+  cacheRevision?: string;
 };
 
 export type QueryOptions = {

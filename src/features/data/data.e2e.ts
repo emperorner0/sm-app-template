@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import definitions from "../../../contracts/dashboard-metrics-v1/definitions.json" with { type: "json" };
 import { expectNoSeriousA11yViolations } from "../../../e2e/helpers";
 
 test("explore your data: find a metric, understand it, and open its report in three interactions", async ({ page }) => {
@@ -8,12 +9,12 @@ test("explore your data: find a metric, understand it, and open its report in th
   });
   await page.goto("/data?store=sample-store-a");
   const list = page.getByRole("list", { name: "Published metrics" });
-  await expect(list.getByRole("listitem")).toHaveCount(15);
+  await expect(list.getByRole("listitem")).toHaveCount(definitions.metrics.length);
   requests.length = 0;
   // 1. Search filters the loaded catalog locally and records the search in the URL.
   await page.getByLabel("Search metrics", { exact: true }).pressSequentially("net revenue");
-  // Two revenue metrics plus MER, whose description names net revenue.
-  await expect(list.getByRole("listitem")).toHaveCount(3);
+  // Revenue before and after refunds, the executive summary, and MER mention net revenue.
+  await expect(list.getByRole("listitem")).toHaveCount(4);
   await expect(page).toHaveURL(/q=net\+revenue/);
   // 2. Open the metric: plain meaning first, technical details on request.
   await list.getByRole("button", { name: /Net Revenue \(Executive Summary\)/ }).click();
@@ -31,8 +32,8 @@ test("explore your data: find a metric, understand it, and open its report in th
 });
 
 for (const { name, query, category, chip, count } of [
-  { name: "search", query: "order count", category: "", chip: "All categories", count: 3 },
-  { name: "category", query: "revenue", category: "obt_orders", chip: "Orders", count: 1 },
+  { name: "search", query: "order count", category: "", chip: "All categories", count: 4 },
+  { name: "category", query: "revenue", category: "obt_orders", chip: "Orders", count: 2 },
 ]) {
   test(`explore your data: Back restores the URL's ${name} and matching results`, async ({ page }) => {
     await page.goto("/data?store=sample-store-a&q=revenue");
@@ -87,7 +88,7 @@ test("explore your data: categories, aliases, Vibe code, fields and health stay 
   await page.getByLabel("Search metrics", { exact: true }).fill("no such metric");
   await expect(page.getByText("No metrics match")).toBeVisible();
   await page.getByRole("button", { name: "Show all metrics" }).click();
-  await expect(list.getByRole("listitem")).toHaveCount(15);
+  await expect(list.getByRole("listitem")).toHaveCount(definitions.metrics.length);
   await page.getByRole("link", { name: "Data health", exact: true }).click();
   await expect(page.getByText("Sample data: not assessed.", { exact: false })).toBeVisible();
   await expect(page.getByText("Unknown", { exact: true })).toHaveCount(0);
