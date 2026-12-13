@@ -2,6 +2,7 @@
 
 import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
+import { useReportNavigation } from "./report-navigation";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, LayoutGrid, LoaderCircle, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ export function StoreSwitcher({
   allStores?: boolean;
 }) {
   const router = useRouter();
+  const { presentation } = useReportNavigation();
   const host = useSyncExternalStore(subscribeToHeader, headerSlot, serverSlot);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -235,7 +237,11 @@ export function StoreSwitcher({
                     data-store-option={store.id}
                     onClick={() => {
                       if (!allStores && store.id === storeId) setOpen(false);
-                      else if (storePath) navigate(switchStoreHref(storePath, params, store.id), storeLabel(store));
+                      else if (storePath)
+                        navigate(
+                          switchStoreHref(storePath, { ...params, ...presentation }, store.id),
+                          storeLabel(store),
+                        );
                     }}
                   >
                     <StoreAvatar label={store.label} logoUrl={store.logoUrl} />

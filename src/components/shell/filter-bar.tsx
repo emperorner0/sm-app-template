@@ -8,12 +8,12 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import { COMPARISON_OPTIONS, type ComparisonMode } from "@/lib/comparison";
-import { dateRangeIssue, REPORT_FILTER_FORM_ID } from "@/lib/filters";
+import { dateRangeIssue, REPORT_FILTER_FORM_ID, withParams, type SearchParams } from "@/lib/filters";
 import { useReportNavigation } from "./report-navigation";
 import { useHydrated } from "@/hooks/use-hydrated";
 
 /** `quick` presets sit beside the date button with the active one; the rest open with it. */
-export type FilterPreset = { label: string; href: string; active: boolean; quick?: boolean };
+export type FilterPreset = { label: string; value: string; active: boolean; quick?: boolean };
 
 /** The date and comparison fields Apply changes; every other key keeps its applied value. */
 const APPLY_KEYS = ["range", "from", "to", "compare", "compare2"] as const;
@@ -35,6 +35,7 @@ export function FilterBar({
   maxDate,
   maxDays,
   presets,
+  params,
   dates = true,
   comparison,
   comparison2,
@@ -57,6 +58,7 @@ export function FilterBar({
   maxDate?: string;
   maxDays?: number;
   presets: FilterPreset[];
+  params?: SearchParams;
   dates?: boolean;
   /** The first and second comparison slots' modes; absent on a report without comparisons. */
   comparison?: ComparisonMode;
@@ -76,7 +78,7 @@ export function FilterBar({
   const [error, setError] = useState<string | null>(null);
   const [datesOpen, setDatesOpen] = useState(defaultOpen);
   const hydrated = useHydrated();
-  const { pending, navigate, go } = useReportNavigation();
+  const { pending, navigate, go, presentation } = useReportNavigation();
   // The From field takes focus once it is in the layout: after the dates unfold, or after an invalid submit.
   const focusFrom = useRef(false);
   useEffect(() => {
@@ -103,27 +105,34 @@ export function FilterBar({
         : `vs ${[comparison, ...(comparison2 !== undefined && comparison2 !== "off" ? [comparison2] : [])]
             .map((mode) => optionLabel(mode).toLowerCase())
             .join(" and ")}`;
-  const presetLink = (preset: FilterPreset) => (
-    <Link
-      prefetch={false}
-      key={preset.label}
-      data-agent-element={preset.label}
-      href={preset.href}
-      aria-current={preset.active ? "true" : undefined}
-      onClick={(event) => {
-        // A plain click keeps choices still on their way; a modified click opens the link as usual.
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        go(preset.href);
-      }}
-      className={cn(
-        "flex min-h-9 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11",
-        preset.active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted",
-      )}
-    >
-      {preset.label}
-    </Link>
-  );
+  const presetLink = (preset: FilterPreset) => {
+    const href = withParams(
+      pathname,
+      { ...params, ...presentation },
+      { store: storeId, range: preset.value, from: null, to: null, cursor: null, order: null },
+    );
+    return (
+      <Link
+        prefetch={false}
+        key={preset.label}
+        data-agent-element={preset.label}
+        href={href}
+        aria-current={preset.active ? "true" : undefined}
+        onClick={(event) => {
+          // A plain click keeps choices still on their way; a modified click opens the link as usual.
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          go(href);
+        }}
+        className={cn(
+          "flex min-h-9 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11",
+          preset.active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted",
+        )}
+      >
+        {preset.label}
+      </Link>
+    );
+  };
   return (
     <form
       id={REPORT_FILTER_FORM_ID}

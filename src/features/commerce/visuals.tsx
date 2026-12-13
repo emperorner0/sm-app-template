@@ -1,10 +1,11 @@
+import { SectionHeader } from "@/components/patterns/section-header";
 import { EmptyState } from "@/components/patterns/data-states";
 import { CohortMatrix } from "@/components/patterns/cohort-matrix";
 import { ChartCard } from "@/components/charts/chart-card";
 import { buildChartData } from "@/components/charts/chart-data";
 import { KpiCard } from "@/components/patterns/kpi-card";
 import { addDays, datesInRange, weekStart, type DateRange } from "@/lib/filters";
-import { formatLabel, formatCount, formatDay, formatMonth, formatUtcObservation } from "@/lib/format";
+import { formatShare, formatLabel, formatCount, formatDay, formatMonth, formatUtcObservation } from "@/lib/format";
 import { modules, waitingTime, type CommerceModule } from "./modules";
 import { closedWithoutCloseTime, shopifyUpdatesThrough } from "./worklist";
 
@@ -109,7 +110,7 @@ export function balanceChanges(rows: string[][], range: DateRange, today: string
   return { opening, closing, starts, active, passive, other, missing, gaps };
 }
 
-type Headline = [string, bigint | string | null, string?];
+export type Headline = [string, bigint | string | null, string?];
 
 function queueHeadlines(section: "fulfillment-age" | "service-age", row: string[]): Headline[] {
   if (section === "service-age") {
@@ -129,7 +130,7 @@ function queueHeadlines(section: "fulfillment-age" | "service-age", row: string[
   ];
 }
 
-function Headlines({ items }: { items: Headline[] }) {
+export function Headlines({ items }: { items: Headline[] }) {
   return (
     <div
       className={
@@ -465,26 +466,31 @@ export function CommerceVisuals({
     }
     case "model-comparison": {
       return (
-        <Plot
-          tableView={children}
-          title="Channel credit by attribution model"
-          axis="Channel"
-          horizontal
-          bar
-          description={
-            "Published journey credit totals " +
-            formatCount(total(rows, 1)) +
-            " first-touch and " +
-            formatCount(total(rows, 2)) +
-            " last-touch. Compare models separately from order assignments and ad platform claims. These counts do not measure incremental sales." +
-            (hasRemainder(rows) ? " All other channels includes the remaining credit." : "")
-          }
-          rows={channelNames(topWithRemainder(rows, [1, 2]))}
-          series={[
-            { column: 1, label: "First touch", color: "1" },
-            { column: 2, label: "Last touch", color: "2" },
-          ]}
-        />
+        <>
+          <SectionHeader
+            title="Published credit"
+            description="All published journeys, including orders outside the valid online cohort."
+          />
+          <Plot
+            tableView={children}
+            title="Channel credit by attribution model"
+            axis="Channel"
+            horizontal
+            bar
+            description={
+              formatCount(total(rows, 1)) +
+              " first-touch and " +
+              formatCount(total(rows, 2)) +
+              " last-touch. Compare models separately from order assignments and ad platform claims. These counts do not measure incremental sales." +
+              (hasRemainder(rows) ? " All other channels includes the remaining credit." : "")
+            }
+            rows={channelNames(topWithRemainder(rows, [1, 2]))}
+            series={[
+              { column: 1, label: "First touch", color: "1" },
+              { column: 2, label: "Last touch", color: "2" },
+            ]}
+          />
+        </>
       );
     }
     case "closed-tickets":
@@ -512,15 +518,24 @@ export function CommerceVisuals({
       );
       return (
         <>
+          <SectionHeader title="All valid orders" description="Every sales channel, including repeat purchases." />
           <Headlines
             items={[
-              ["Eligible orders", total(rows, 1), "Selected period"],
+              ["Eligible orders", eligible, "Selected period"],
               [
-                "Assigned to one channel",
+                "One primary label",
                 assigned,
                 eligible && assigned !== null
-                  ? ((Number(assigned) * 100) / Number(eligible)).toFixed(1) + "% of eligible orders"
+                  ? formatShare(Number(assigned) / Number(eligible)) + " of eligible orders"
                   : undefined,
+              ],
+              [
+                "Placeholder labels",
+                total(
+                  rows.filter((r) => ["(none)", "(other)"].includes(r[0] ?? "")),
+                  1,
+                ),
+                "Included in primary labels",
               ],
               [
                 "No signals",
@@ -543,15 +558,15 @@ export function CommerceVisuals({
             title="Orders by channel or attribution status"
             axis="Channel or attribution status"
             description={
-              "Each bar is an assigned channel, except the highlighted ones, which show why an order could not be assigned to one channel." +
+              "Blue bars show assigned labels. Amber bars show why orders lack a single primary channel." +
               (hasRemainder(rows) ? " All other channels adds up the remaining channels." : "")
             }
-            barColors={{
-              "No signals": "var(--warning)",
-              "No primary channel": "var(--warning)",
-              "Conflicting primary channels": "var(--warning)",
-            }}
-            rows={channelNames(topWithRemainder(rows, [1], (row) => attributionStatuses.includes(row[0] ?? "")))}
+            barColors={Object.fromEntries(attributionStatuses.map((status) => [status, "var(--chart-5)"]))}
+            rows={channelNames(
+              topWithRemainder(rows, [1], (row) =>
+                [...attributionStatuses, "(none)", "(other)"].includes(row[0] ?? ""),
+              ),
+            )}
             horizontal
             bar
             series={[{ column: 1, label: "Orders", color: "1" }]}

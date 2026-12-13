@@ -1,3 +1,5 @@
+import { journeyViews } from "./journey-view";
+import { JourneyBoard } from "./journey-board";
 import { ChangeBridge } from "@/components/patterns/change-bridge";
 import Link from "next/link";
 import { cache, Suspense } from "react";
@@ -50,7 +52,7 @@ const sections = {
     "first-reply",
   ],
   fulfillment: ["fulfillment-age", "fulfillment", "fulfillment-history", "shipping-speed"],
-  attribution: ["attribution", "model-comparison"],
+  attribution: ["journeys", "attribution", "model-comparison", "paid-attribution"],
 } as const satisfies Record<string, readonly CommerceModule[]>;
 /**
  * Sections grouped by what their records cover (modules.ts sectionScope): the current state
@@ -94,7 +96,7 @@ const descriptions = {
     "Watch the current run rate and billing, the selected period's subscription activity, and how signup cohorts retain.",
   inventory: "Find the locations carrying stock and the items that have run out.",
   "customer-service": "Triage the current open queue, then compare ticket arrivals across the selected dates.",
-  attribution: "Measure attribution coverage across all valid orders and compare published channel credit.",
+  attribution: "Compare channel roles, investigate missing credit and review paid performance.",
   fulfillment:
     "Triage the current Shopify backlog, then review daily observations and shipping times for the selected dates.",
 };
@@ -124,7 +126,14 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
         }
       : module === "inventory"
         ? { inventory: "Stock by item", "stock-cover": "Days of cover", "renewal-stock": "Renewal stock" }
-        : undefined;
+        : module === "attribution"
+          ? {
+              journeys: "Online journeys",
+              attribution: "All valid orders",
+              "model-comparison": "Published credit",
+              "paid-attribution": "Paid creative",
+            }
+          : undefined;
   return (
     <ReportPage
       title={report.title}
@@ -140,6 +149,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
             )
           : undefined
       }
+      clientPresentationParams={module === "attribution" ? ["cohort", "focus", "primary"] : undefined}
       agentOmissions={applied.search ? ["Search text"] : undefined}
       dates={panels.some((key) => Boolean(modules[key].date))}
       sources={panels
@@ -152,7 +162,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
         )
       }
     >
-      {({ filters, params: linkParams, timeZone, today, missingSection }) => {
+      {({ filters, params: linkParams, timeZone, today, missingSection, currency }) => {
         // Start every section's read now, beside the availability check the body waits on.
         for (const key of panels) rowsFor(key, filters, timeZone, today, worklistOf(key)).catch(() => undefined);
         const scoped = scopeGroups
@@ -171,9 +181,14 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                   aria-label={report.title + " report sections"}
                   className="flex flex-wrap gap-2 text-sm xl:col-span-12"
                 >
+                  {module === "attribution" && <span className="self-center text-muted-foreground">Jump to</span>}
                   {Object.entries(anchors).map(([id, title]) => (
                     <a
-                      className="rounded-md border bg-card px-3 py-1.5 font-medium hover:bg-accent"
+                      className={
+                        module === "attribution"
+                          ? "font-medium text-primary underline-offset-4 hover:underline"
+                          : "rounded-md border bg-card px-3 py-1.5 font-medium hover:bg-accent"
+                      }
                       key={id}
                       href={"#" + id}
                     >
@@ -236,7 +251,16 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                         )}
                         <Suspense
                           key={JSON.stringify(worklistOf(key))}
-                          fallback={<LoadingState variant="table" label="Loading report" />}
+                          fallback={
+                            key === "journeys" ? (
+                              <div className="min-h-screen space-y-6">
+                                <LoadingState variant="kpis" label="Loading journey coverage" />
+                                <LoadingState variant="table" label="Loading channels" rows={10} />
+                              </div>
+                            ) : (
+                              <LoadingState variant="table" label="Loading report" />
+                            )
+                          }
                         >
                           <DataRegion
                             load={() => rowsFor(key, filters, timeZone, today, worklistOf(key))}
@@ -265,6 +289,8 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                                     "service-quality": "No qualifying records for this view.",
                                     "closed-tickets": "No qualifying records for this view.",
                                     "first-reply": "No customer-initiated tickets in this period.",
+                                    journeys: "No valid Online DTC orders for these dates.",
+                                    "paid-attribution": "No advertising activity for these dates.",
                                     "model-comparison": "No qualifying records for this view.",
                                     "fulfillment-history":
                                       "No daily observations were recorded for these dates. History starts with the first recorded snapshot.",
@@ -287,54 +313,59 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                             timestamp={timeZone}
                             showSampleTimestamp={key === last}
                           >
-                            {({ rows, truncated }) => (
-                              <CommerceVisuals
-                                ageLinks={
-                                  (key === "fulfillment-age" || key === "service-age") && worklist ? (
-                                    <nav aria-label="Filter queue by age" className="flex flex-wrap gap-2">
-                                      {rows.map(([label, count]) => {
-                                        const band = [...AGE_BANDS, AGE_UNKNOWN].find((item) => item.label === label);
-                                        return (
-                                          band && (
-                                            <a
-                                              key={band.key}
-                                              aria-current={applied.age === band.key ? "true" : undefined}
-                                              className="rounded-md border bg-card px-3 py-2 text-sm hover:bg-muted aria-current:bg-muted"
-                                              href={
-                                                withParams(pathname, linkParams, { age: band.key }) + "#" + worklist
-                                              }
-                                            >
-                                              {label} · {count}
-                                            </a>
-                                          )
-                                        );
-                                      })}
-                                    </nav>
-                                  ) : undefined
-                                }
-                                section={key}
-                                rows={rows}
-                                range={filters.range}
-                                today={today}
-                              >
-                                <CommerceWorklist
+                            {({ rows, truncated }) =>
+                              key === "journeys" ? (
+                                <JourneyBoard views={journeyViews(rows, linkParams)} params={linkParams} />
+                              ) : (
+                                <CommerceVisuals
+                                  ageLinks={
+                                    (key === "fulfillment-age" || key === "service-age") && worklist ? (
+                                      <nav aria-label="Filter queue by age" className="flex flex-wrap gap-2">
+                                        {rows.map(([label, count]) => {
+                                          const band = [...AGE_BANDS, AGE_UNKNOWN].find((item) => item.label === label);
+                                          return (
+                                            band && (
+                                              <a
+                                                key={band.key}
+                                                aria-current={applied.age === band.key ? "true" : undefined}
+                                                className="rounded-md border bg-card px-3 py-2 text-sm hover:bg-muted aria-current:bg-muted"
+                                                href={
+                                                  withParams(pathname, linkParams, { age: band.key }) + "#" + worklist
+                                                }
+                                              >
+                                                {label} · {count}
+                                              </a>
+                                            )
+                                          );
+                                        })}
+                                      </nav>
+                                    ) : undefined
+                                  }
                                   section={key}
                                   rows={rows}
-                                  truncated={truncated}
-                                  header={!list}
-                                  filtered={list !== null && filtered}
-                                  skuHref={
-                                    list === "inventory" || key === "renewal-stock"
-                                      ? (value) =>
-                                          withParams(pathname, linkParams, {
-                                            ...clearWorklistFilters("inventory"),
-                                            sku: value,
-                                          }) + "#inventory"
-                                      : undefined
-                                  }
-                                />
-                              </CommerceVisuals>
-                            )}
+                                  range={filters.range}
+                                  today={today}
+                                >
+                                  <CommerceWorklist
+                                    currency={currency}
+                                    section={key}
+                                    rows={rows}
+                                    truncated={truncated}
+                                    header={!list}
+                                    filtered={list !== null && filtered}
+                                    skuHref={
+                                      list === "inventory" || key === "renewal-stock"
+                                        ? (value) =>
+                                            withParams(pathname, linkParams, {
+                                              ...clearWorklistFilters("inventory"),
+                                              sku: value,
+                                            }) + "#inventory"
+                                        : undefined
+                                    }
+                                  />
+                                </CommerceVisuals>
+                              )
+                            }
                           </DataRegion>
                         </Suspense>
                       </SectionBoundary>

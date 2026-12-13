@@ -12,15 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { StoreOption } from "@/lib/data/stores.server";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { defaultSecondComparison, type ComparisonPlan } from "@/lib/comparison";
-import {
-  datePresets,
-  single,
-  withDates,
-  withParams,
-  type DateRange,
-  type ReportDates,
-  type SearchParams,
-} from "@/lib/filters";
+import { datePresets, single, withDates, type DateRange, type ReportDates, type SearchParams } from "@/lib/filters";
 import { formatDateRange } from "@/lib/format";
 
 export type ReportFilterBarProps = {
@@ -100,14 +92,7 @@ function StoreFilterBar({
       ? datePresets(today, maxDays).map(({ value, label, quick }) => ({
           label,
           quick,
-          href: withParams(pathname, params, {
-            store: storeId,
-            range: value,
-            from: null,
-            to: null,
-            cursor: null,
-            order: null,
-          }),
+          value,
           // Only a rolling range is a preset; fixed dates stay fixed even when they match one.
           active: dateParams?.rolling === true && dateParams.preset === value,
         }))
@@ -133,6 +118,7 @@ function StoreFilterBar({
         maxDate={today ?? undefined}
         maxDays={maxDays}
         presets={presets}
+        params={params}
         carriedComparison={single(params, "compare")}
         carriedComparison2={single(params, "compare2")}
         comparisonLabel={comparisonLabel}

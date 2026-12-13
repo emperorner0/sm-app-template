@@ -91,3 +91,25 @@ export function sampleOrderRowsForDay(storeId: string, date: string): WireOrder[
   }
   return orders;
 }
+
+/** The sample assignment and the evidence drawer must describe the same purchase. */
+export function sampleOrderSignals(order: WireOrder) {
+  const random = seededRandom("attribution|" + order.order_key);
+  const chance = random();
+  const survey = random() < 0.25,
+    code = !!order.order_discount_codes_csv;
+  const channels = order.sm_utm_source
+    ? [order.sm_sub_channel ?? "(other)"]
+    : chance < 0.25
+      ? []
+      : chance < 0.32
+        ? ["organic_search", "paid_social"]
+        : chance < 0.6
+          ? ["(other)"]
+          : [order.sm_sub_channel ?? "(other)"];
+  const primary =
+    channels.length > 1
+      ? "Conflicting primary channels"
+      : (channels[0] ?? (survey || code ? "No primary channel" : "No signals"));
+  return { primary, channels, survey, code };
+}

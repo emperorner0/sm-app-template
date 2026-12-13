@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { SAMPLE_STORES } from "@/lib/sample/stores";
+import { sampleOrderAttribution } from "../orders/sample";
 import { LIST_ROWS, modules, type CommerceModule } from "./modules";
 import { sampleCommerceRows, sampleWorklistOptions } from "./sample";
 import { NO_VALUE, NO_WORKLIST_FILTERS, type Worklist, type WorklistFilters } from "./worklist-filters";
@@ -147,4 +148,29 @@ it("counts each sample filter option as the records that filtering by it returns
       expect(Number(rows[0]?.[column(key, "Matching records")]), `${key} ${roster} ${value}`).toBe(Number(records));
     }
   }
+});
+
+it("reconciles sample journeys to the evidence shown for each linked purchase", async () => {
+  const counted = new Set<string>();
+  const rows = sampleCommerceRows("journeys", filters, today);
+  for (const row of rows) {
+    if (row[6] !== "1") continue;
+    const key = row[17] ?? "";
+    expect(counted.has(key)).toBe(false);
+    counted.add(key);
+    const { signals, winnerCount } = await sampleOrderAttribution(filters.storeId, {
+      key,
+      processedLocal: row[18] ?? "",
+    });
+    const winner = signals.find((signal) => signal.sm_utm_final_source_priority === 1n);
+    expect(row[5]).toBe(
+      winnerCount > 1n
+        ? "Conflicting primary channels"
+        : (winner?.sm_marketing_channel ?? (signals.length ? "No primary channel" : "No signals")),
+    );
+    expect(row[15] === "1").toBe(signals.some((signal) => signal.evidence_source === "pps_response"));
+    expect(row[16] === "1").toBe(signals.some((signal) => signal.evidence_type === "order_discount_code"));
+  }
+  expect(counted.size).toBeGreaterThan(0);
+  expect(counted.size).toBe(new Set(rows.map((row) => row[17])).size);
 });

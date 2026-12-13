@@ -354,7 +354,7 @@ export async function ReportPage({
     </>
   );
   return (
-    <ReportNavigationProvider>
+    <ReportNavigationProvider clientPresentationParams={clientPresentationParams}>
       <div className="flex flex-col gap-2 sm:gap-3">
         <ReportHeader
           {...header}

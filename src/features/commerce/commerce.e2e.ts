@@ -1,3 +1,4 @@
+import { copyReportLink } from "../../../e2e/helpers";
 import { appConfig } from "@/app.config";
 import { expect, test } from "@playwright/test";
 test("subscription availability follows the selected store and survives reload", async ({ page }) => {
@@ -135,6 +136,63 @@ test("research views show mixed coverage, completed cohorts and the full attribu
   await expect(page.getByRole("table", { name: "Orders by published primary attribution channel" })).toContainText(
     "No signals",
   );
+});
+
+test("purchase cohorts and endpoint selection survive a shared link", async ({ page }) => {
+  await page.goto("/attribution?store=sample-store-a&from=2026-10-01&to=2026-10-28");
+  const journey = page.locator("#journeys");
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/attribution" && ["fetch", "document"].includes(request.resourceType()))
+      reads.push(request.url());
+  });
+  await journey.getByRole("link", { name: "All online" }).click();
+  await expect(page).toHaveURL(/cohort=All(\+|%20)online/);
+  await expect(journey.getByRole("link", { name: "All online" })).toHaveAttribute("aria-current", "true");
+  await journey.getByRole("link", { name: "Affiliate", exact: true }).first().click();
+  await expect(page).toHaveURL(/focus=affiliate/);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/focus=/);
+  await page.goForward();
+  await expect(journey.getByRole("complementary").getByRole("heading", { name: "Affiliate" })).toBeVisible();
+  expect(reads).toEqual([]);
+  await page.reload();
+  await expect(journey.getByRole("complementary").getByRole("heading", { name: "Affiliate" })).toBeVisible();
+  await expect(journey.getByRole("link", { name: "All online" })).toHaveAttribute("aria-current", "true");
+  reads.length = 0;
+  await journey.getByRole("link", { name: "Repeat recurring" }).click();
+  await expect(page).not.toHaveURL(/focus=/);
+  await expect(journey.getByRole("link", { name: "Repeat recurring" })).toHaveAttribute("aria-current", "true");
+  const assignments = journey.locator("#assignment-detail");
+  await assignments.getByRole("link", { name: "Paid social", exact: true }).first().click();
+  await expect(assignments.getByRole("heading", { name: "Paths for Paid social" })).toBeVisible();
+  await expect(page).toHaveURL(/primary=paid_social/);
+  expect(reads).toEqual([]);
+  await assignments.getByRole("link", { name: "View evidence" }).first().click();
+  await expect(page.locator("#order-attribution-heading")).toBeVisible();
+});
+
+test("local journey selections follow the report into Share, prompts and date presets", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/attribution?store=sample-store-a&from=2026-10-01&to=2026-10-28");
+  const journey = page.locator("#journeys");
+  await journey.getByRole("link", { name: "All online" }).click();
+  await journey.getByRole("link", { name: "Affiliate", exact: true }).first().click();
+  const dialog = await copyReportLink(page);
+  await expect(dialog.getByText("Report link copied.", { exact: true })).toBeVisible();
+  const copied = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  expect(copied.searchParams.get("cohort")).toBe("All online");
+  expect(copied.searchParams.get("focus")).toBe("affiliate");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Vibe code" }).click();
+  const prompt = await page.getByRole("dialog").getByLabel("Prompt", { exact: true }).inputValue();
+  expect(prompt).toContain('cohort="All online"');
+  expect(prompt).toContain('focus="affiliate"');
+  await page.keyboard.press("Escape");
+  const preset = page.getByRole("link", { name: "Last 7 days" });
+  await preset.click();
+  await expect(preset).toHaveAttribute("aria-current", "true");
+  await expect(journey.getByRole("link", { name: "All online" })).toHaveAttribute("aria-current", "true");
 });
 
 test("inventory explains the unit and the difference between unobserved stock and zero", async ({ page }) => {

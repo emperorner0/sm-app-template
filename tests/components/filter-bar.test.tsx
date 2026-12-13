@@ -133,7 +133,7 @@ it("names an unset comparison and starts open when a suggested range needs apply
 it("keeps frequent presets and the active one on the line, and the rest with the date fields", () => {
   const preset = (label: string, { active = false, quick = false } = {}) => ({
     label,
-    href: "/overview",
+    value: label,
     active,
     quick,
   });
