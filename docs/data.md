@@ -552,10 +552,8 @@ Reuse `RankedBreakdown` for another dimension: the feature owns SQL ranking,
 totals, shares and changes; the component owns the horizontal chart and table.
 A ranking that reads comparison windows groups rows from every period. Products
 uses `QUALIFY` after computing window totals and before the ranked limit.
-Single-period rankings check for observed lines in the other period, so a missing
-measure alone never counts as a missing product. The spend breakdown ranks the selected value
-`NULLS LAST` and drops rows without one after the query. Comparison-only rows
-contribute to period totals but never pad either list.
+The spend breakdown ranks the selected value `NULLS LAST` and drops rows
+without one after the query. Comparison-only rows still contribute to period totals.
 `ChartCard` supports dashed comparison series and horizontal bars, and
 `DataTable` accepts server-computed totals. Keep allowed SQL dimensions and
 calendar expressions in fixed maps. Do not build a general query builder.
@@ -676,11 +674,15 @@ profit is net revenue minus product cost, not profit after shipping, fulfillment
 or payment fees. Refund quantities reduce net units. Amounts use the canonical
 reporting-currency fields, not `original_*` amounts.
 
-One query covers the selected and both comparison periods, with identical validity
-store and sales-channel predicates. Products without a value in the selected
-period are not ranked. Ranking uses a fixed measure map, then the stable product
-key; full-period totals and the share denominator are calculated before the
-table's bound. The table pages 50 rows at a time through at most 500 matches,
+One query applies the same validity, store and sales-channel filters to all three
+periods. **Largest value** ranks products with a measured value in the selected
+period. **Selected period only** and **Comparison only** rank products with a
+measured value in one period and no matching order lines in the other. Both use
+the first comparison. A missing measure on an existing line does not qualify a
+product for either list.
+
+The product key breaks ties. Totals and the share denominator cover the full
+period before search, ranking and pagination. The table pages 50 rows at a time through at most 500 matches,
 and the chart plots the first 10 on the first page. Search (`q`) keeps a product
 or variant whose title contains the text, or whose product, variant or SKU id is
 exactly it, before the bound; totals ignore it. **Download CSV** exports the same
