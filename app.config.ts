@@ -118,7 +118,7 @@ export const appConfig = {
       href: "/live",
       label: "Today (Live)",
       icon: LayoutDashboard,
-      dataNeeded: "Live add-on",
+      dataNeeded: "Live data",
       requirement: { relation: "rpt_live_status", fields: ["smcid", "date", "state"] },
       metrics: [
         "live_order_count",
