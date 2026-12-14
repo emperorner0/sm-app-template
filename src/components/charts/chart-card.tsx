@@ -267,7 +267,10 @@ export function ChartCard({
                   />
                 </>
               )}
+              {/* A ranking's label column can leave less than a tooltip's width for bars.
+                  Use the whole chart width and follow the hovered row vertically. */}
               <ChartTooltip
+                position={horizontal ? { x: 0 } : undefined}
                 cursor
                 filterNull={!(horizontal && series.length > 1)}
                 content={<ChartTooltipContent indicator={kind === "line" ? "line" : "dot"} />}

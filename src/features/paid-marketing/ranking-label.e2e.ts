@@ -35,6 +35,10 @@ test("paid marketing: long campaign labels fit the ranking and retain their full
     await chart.locator(".recharts-bar-rectangle").first().hover();
     const tooltip = chart.locator('[data-slot="chart-tooltip"]');
     await expect(tooltip).toContainText(identity);
+    // Measure where the tooltip lands, not a frame while Recharts moves it.
+    await chart.evaluate(async (node) => {
+      await Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    });
     expect(
       await tooltip.evaluate((node) => {
         const bounds = node.getBoundingClientRect();
