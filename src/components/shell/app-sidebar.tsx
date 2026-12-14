@@ -23,7 +23,7 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { AppName } from "./app-name";
-import { BookOpen, ExternalLink, CodeXml } from "lucide-react";
+import { ArrowLeft, BookOpen, ExternalLink, CodeXml } from "lucide-react";
 import { SourceMediumMark } from "./source-medium-mark";
 import { SOURCEMEDIUM_WEBSITE, TEMPLATE_DOCUMENTATION, TEMPLATE_REPOSITORY } from "@/lib/template";
 import type { Theme } from "@/lib/theme";
@@ -49,12 +49,14 @@ import { ThemeControl } from "./theme-control";
  * it resolves, the last result for the same store stands.
  */
 export function AppSidebar({
+  adminUrl,
   missing,
   fixedStore = false,
   storeCount,
   sample = false,
   theme,
 }: {
+  adminUrl: string | null;
   /** Report hrefs the selected store has no data for, from loadModuleAvailability. */
   missing?: Promise<Record<string, string>>;
   fixedStore?: boolean;
@@ -69,6 +71,18 @@ export function AppSidebar({
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-3 py-4 group-data-[collapsible=icon]:px-2">
         <AppName />
+        {adminUrl && (
+          <SidebarMenu className="md:hidden">
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild>
+                <a href={adminUrl} referrerPolicy="no-referrer">
+                  <ArrowLeft aria-hidden />
+                  Back to SourceMedium Admin
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        )}
       </SidebarHeader>
       <SidebarContent className="md:gap-1">
         {missing ? (

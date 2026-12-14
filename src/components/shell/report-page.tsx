@@ -1,6 +1,6 @@
 import { appConfig } from "@/app.config";
 import { MissingModule } from "./missing-module";
-import { storeSourcesHref } from "@/lib/data/store-sources.server";
+import { storeSourcesHref } from "@/lib/workspace-links.server";
 import { confirmedMiss, loadModuleAvailability, type ModuleAvailability } from "@/lib/data/module-readiness.server";
 import type { RegionMissing } from "@/components/patterns/data-region";
 import { CachedResultsNote } from "@/components/patterns/cached-results-note";

@@ -7,6 +7,7 @@ import { ConfigErrorScreen, DataAccessErrorScreen } from "@/components/shell/con
 import { TopBar } from "@/components/shell/top-bar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { adminHref } from "@/lib/workspace-links.server";
 import { ConfigurationError, requireViewer, type ViewerAccess } from "@/lib/auth/require-viewer";
 
 export default async function AppLayout({
@@ -28,6 +29,7 @@ export default async function AppLayout({
   if (access.mode === "live" && access.refusal) {
     return (
       <DataAccessErrorScreen
+        adminUrl={adminHref(access.viewer)}
         title={access.refusal.title}
         remedy={access.refusal.remedy}
         requestId={access.refusal.requestId}

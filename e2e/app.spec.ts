@@ -369,6 +369,9 @@ test("collapsed navigation keeps its labels available through tooltips", async (
   const sidebar = page.locator('[data-slot="sidebar"]').first();
   await page.getByRole("button", { name: "Toggle navigation" }).click();
   await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+  const admin = page.getByRole("link", { name: "Back to SourceMedium admin" });
+  await expect(admin).toBeVisible();
+  await expect(admin).toHaveAttribute("href", "https://urchin.sourcemedium.com/app");
   await page.getByRole("link", { name: target?.label ?? "", exact: true }).hover();
   await expect(page.getByRole("tooltip")).toHaveText(target?.label ?? "");
   await page.getByRole("button", { name: "Toggle navigation" }).click();

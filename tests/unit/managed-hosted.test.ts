@@ -188,6 +188,8 @@ describe("the app shell when hosted", () => {
     expect(element.type).toBe(DataAccessErrorScreen);
     expect(element.props.title).toBe("SourceMedium refused this app's request");
     expect(element.props.remedy).toMatch(/paused or removed/);
+    expect(element.props.remedy).not.toContain("docs/");
+    expect(element.props.adminUrl).toBe(`https://urchin.test/app/${member.organization_id}/dashboard`);
     expect(element.props.requestId).toBe("47ca1e6b-fa2c-4e96-aa86-39801bb3dbeb");
     expect(JSON.parse(String(warn.mock.calls.at(-1)?.[0]))).toMatchObject({
       event: "managed_context_refused",

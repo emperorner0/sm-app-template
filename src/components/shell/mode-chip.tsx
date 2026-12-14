@@ -16,7 +16,7 @@ export function ModeChip({ mode }: { mode: "sample" | "live" }) {
       title="Connection details and diagnostics"
       data-testid="mode-chip"
       className={cn(
-        "relative inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2.5",
+        "relative inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2.5",
         sample ? "border-warning/50 bg-warning-soft text-warning" : "border-success/40 bg-success-soft text-success",
       )}
     >

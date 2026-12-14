@@ -70,10 +70,10 @@ All colors come from `src/styles/tokens.css` through theme classes
 ## Layout
 
 - The shell: a sidebar of views grouped by job (Business, Marketing, Sales,
-  Reference) with the theme control, a top bar (navigation toggle, Vibe code,
-  the sample or live chip) and one report column.
+  Reference) with the theme control, a top bar (navigation toggle, return to
+  SourceMedium Admin, store, Vibe code, and the sample or live chip) and one report column.
 - A report reads top to bottom: its header (the view's `h1` and its three
-  actions: About this data, refresh, Share), the filter bar (store, dates,
+  actions: About this data, refresh, Share), the filter bar (dates,
   comparisons, the view's own filters), the comparison switch, KPI cards, then
   sections, each with its own `SectionHeader`.
 - KPI rows wrap from three or four across to two, then one on a phone; a row of

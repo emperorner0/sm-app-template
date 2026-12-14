@@ -121,7 +121,7 @@ const MANAGED_COPY: Partial<Record<WarehouseErrorKind, { title: string; remedy: 
   permission_denied: {
     title: "SourceMedium refused this app's request",
     remedy:
-      "The app may be paused or removed, or this person's or token's access to the workspace changed. Ask a workspace admin (docs/managed.md).",
+      "The app may be paused or removed, or your access may have changed. Ask a workspace admin to check your access.",
   },
   quota_exceeded: {
     title: "Query allowance used up",

@@ -127,18 +127,42 @@ test("the top bar fits a small touch screen", async ({ page }) => {
   await expect(page.getByRole("status")).toHaveCount(0);
   const controls = [
     page.getByRole("button", { name: "Toggle navigation" }),
+    page.getByRole("link", { name: "Back to SourceMedium admin" }),
     page.getByRole("button", { name: "Vibe code" }),
     page.getByTestId("mode-chip"),
   ];
+  let rowCenter: number | undefined;
   for (const control of controls) {
     const box = await control.boundingBox();
     if (!box) throw new Error("A top-bar control is not visible");
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(320);
+    rowCenter ??= box.y + box.height / 2;
+    expect(box.y + box.height / 2).toBeCloseTo(rowCenter, 0);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(
     0,
   );
+});
+
+test("the mobile drawer and header return to the same admin, and wider phones show action labels", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto(appConfig.nav[0]?.href ?? "/");
+  const header = page.locator("#report-top-bar");
+  const link = header.getByRole("link", { name: "Back to SourceMedium admin" });
+  expect(await link.innerText()).toBe("Back to Admin");
+  await header.getByRole("button", { name: "Toggle navigation" }).tap();
+  const drawer = page.getByRole("dialog", { name: "Sidebar" });
+  const back = drawer.getByRole("link", { name: "Back to SourceMedium Admin" });
+  await expect(back).toBeVisible();
+  await expect(back).toHaveAttribute("href", "https://urchin.sourcemedium.com/app");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await page.setViewportSize({ width: 448, height: 740 });
+  const vibe = header.getByRole("button", { name: "Vibe code" });
+  await expect(vibe.getByText("Vibe code")).toBeInViewport();
+  expect((await vibe.getByText("Vibe code").boundingBox())?.width).toBeGreaterThan(1);
+  await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 448);
 });
 
 test("store switching is visible and usable on a small touch screen", async ({ page }) => {
