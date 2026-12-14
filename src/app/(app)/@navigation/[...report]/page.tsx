@@ -4,6 +4,7 @@ import { requireViewer } from "@/lib/auth/require-viewer";
 import { loadStores, resolveReportStore } from "@/lib/data/stores.server";
 import { single, type SearchParams } from "@/lib/filters";
 import { loadModuleAvailability } from "@/lib/data/module-readiness.server";
+import { adminHref } from "@/lib/workspace-links.server";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 
 export default async function Navigation({
@@ -33,6 +34,7 @@ export default async function Navigation({
         (stores) => stores.length,
         () => null,
       )}
+      adminUrl={adminHref(access.viewer)}
       sample={access.mode === "sample"}
       theme={parseTheme((await cookies()).get(THEME_COOKIE)?.value)}
     />

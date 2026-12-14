@@ -185,7 +185,7 @@ export function AgentPrompt({
         <SheetTrigger asChild>
           <Button type="button" variant="outline" size="sm" className="px-2.5">
             <Sparkles aria-hidden />
-            Vibe code
+            <span className="sr-only min-[448px]:not-sr-only">Vibe code</span>
           </Button>
         </SheetTrigger>
         {!picking && (

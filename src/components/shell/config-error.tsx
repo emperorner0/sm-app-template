@@ -3,7 +3,8 @@
  * problem as one sentence naming the variable and the fix; never a value.
  * No query runs and no sample data is shown in its place.
  */
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { instanceInfo, type ConfigProblem } from "@/lib/config/env.server";
 import { SupportCode } from "@/components/patterns/data-states";
 
@@ -40,10 +41,12 @@ export function ConfigErrorScreen({ problems }: { problems: ConfigProblem[] }) {
  * never provider text. No sample data is shown in its place.
  */
 export function DataAccessErrorScreen({
+  adminUrl,
   title,
   remedy,
   requestId,
 }: {
+  adminUrl: string | null;
   title: string;
   remedy: string;
   requestId?: string | null;
@@ -56,6 +59,14 @@ export function DataAccessErrorScreen({
       </div>
       <p className="text-sm text-muted-foreground">{remedy}</p>
       <SupportCode requestId={requestId} />
+      {adminUrl && (
+        <Button asChild className="self-start">
+          <a href={adminUrl} referrerPolicy="no-referrer">
+            <ArrowLeft aria-hidden />
+            Open SourceMedium Admin
+          </a>
+        </Button>
+      )}
     </main>
   );
 }
