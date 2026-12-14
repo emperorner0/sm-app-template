@@ -141,7 +141,7 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
             ) : (
               <Suspense
                 key={JSON.stringify([filters, dateBasis, country, region, channel, planRanges(plan)])}
-                fallback={<LoadingState variant="chart" label="Loading geographic sales" />}
+                fallback={<LoadingState variant="grid" label="Loading geographic sales" />}
               >
                 <DataRegion
                   timestamp={timeZone}

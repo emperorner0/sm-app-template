@@ -186,6 +186,21 @@ class CommerceSql(unittest.TestCase):
             with self.subTest(key):
                 self.assertEqual(self.query(key), [])
 
+    def test_subscription_list_uses_the_same_reporting_day_as_signup_cohorts(self):
+        # The first two timestamps are Nov 1 in New York. The subscription calendar is Pacific.
+        self.insert("obt_subscriptions", [
+            dict(subscription_id="before", subscription_created_at="2026-11-01 06:59:59Z",
+                 subscription_created_date="2026-10-31"),
+            dict(subscription_id="first", subscription_created_at="2026-11-01 07:00:00Z",
+                 subscription_created_date="2026-11-01"),
+            dict(subscription_id="last", subscription_created_at="2026-11-02 07:59:59Z",
+                 subscription_created_date="2026-11-01"),
+            dict(sm_store_id="b", subscription_id="other", subscription_created_at="2026-11-01 08:00:00Z",
+                 subscription_created_date="2026-11-01"),
+        ])
+        rows = self.query("subscription-list", to=PERIOD["from"])
+        self.assertEqual([row["subscription_id"] for row in rows], ["last", "first"])
+
     def test_subscriptions_only_use_the_previous_store_day_as_opening(self):
         start = PERIOD["from"]
         def balance(offset, active, starts=0, store="a"):

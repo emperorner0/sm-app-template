@@ -1,5 +1,5 @@
 "use client";
-import { lazy, Suspense, useState, type ComponentType } from "react";
+import { lazy, useState, type ComponentType } from "react";
 export type MapProps = {
   country: string | null;
   locations: { code: string; label: string; orders: string; href?: string; intensity: number }[];
@@ -134,9 +134,5 @@ const States: ComponentType<MapProps> = lazy(async () => {
   };
 });
 export default function MapShapes(props: MapProps) {
-  return (
-    <Suspense fallback={<p role="status">Loading boundaries…</p>}>
-      {props.country === "US" ? <States {...props} /> : <World {...props} />}
-    </Suspense>
-  );
+  return props.country === "US" ? <States {...props} /> : <World {...props} />;
 }

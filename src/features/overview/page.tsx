@@ -103,7 +103,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             {dataStatus}
             <Suspense
               key={`${filters.storeId}|${filters.range.from}|${filters.range.to}|${comparisonParams.compare}|${comparisonParams.compare2}|${channel}|${grain}`}
-              fallback={<LoadingState variant="kpis" label="Loading the overview" />}
+              fallback={<LoadingState variant="grid" label="Loading the overview" />}
             >
               <DataRegion
                 timestamp={timeZone}

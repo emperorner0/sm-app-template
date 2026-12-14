@@ -21,4 +21,24 @@ it("adds signed deductions exactly, preserves missing inputs, and exposes a mism
     />,
   );
   expect(html).toContain("Unreconciled difference");
+  expect(html.indexOf("Unreconciled difference")).toBeLessThan(html.indexOf("<details"));
+  expect(
+    renderToStaticMarkup(<OverviewRevenue current={value} previous={null} compare={false} currency="USD" />),
+  ).not.toContain("Unreconciled difference");
+});
+
+it.each([
+  ["USD", "-0.000000001"],
+  ["JPY", "0.2"],
+  ["BHD", "0.0001"],
+])("shows a nonzero difference smaller than the %s display unit", (currency, net) => {
+  const html = renderToStaticMarkup(
+    <OverviewRevenue
+      current={{ gross: "0", discounts: "0", refunds: "0", net }}
+      previous={null}
+      compare={false}
+      currency={currency}
+    />,
+  );
+  expect(html.split("<details")[0]).toContain(net);
 });

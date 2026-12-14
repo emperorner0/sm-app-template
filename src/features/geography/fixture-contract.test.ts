@@ -14,6 +14,13 @@ const filters = {
   channel: null,
 };
 it("normalizes state names only in country context, retaining unknown and unsupported regions", () => {
+  expect(normalizeRegion("US", "N.Y.")).toBe("NY");
+  expect(normalizeRegion("US", "CA.")).toBe("CA");
+  expect(normalizeRegion("US", "St. Louis")).toBe("ST. LOUIS");
+  expect(normalizeRegion("US", "Puerto Rico")).toBe("PR");
+  expect(normalizeRegion("US", "US-PR")).toBe("PR");
+  expect(normalizeRegion("US", "Armed Forces Europe")).toBe("AE");
+  expect(normalizeRegion("PR", "Puerto Rico")).toBe("PUERTO RICO");
   expect(normalizeRegion("US", "California")).toBe("CA");
   expect(normalizeRegion("US", "US-ca")).toBe("CA");
   expect(normalizeRegion("CA", "CA")).toBe("CA");

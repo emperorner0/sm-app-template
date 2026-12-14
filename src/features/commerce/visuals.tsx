@@ -423,7 +423,7 @@ export function CommerceVisuals({
         <Plot
           tableView={children}
           title="Time to fulfill and deliver"
-          description="Median hours for each order creation week. The table shows how many shipments had each timestamp."
+          description="Estimated median hours for each order creation week. The table shows how many shipments had each timestamp."
           dated
           axis="Order creation week"
           rows={rows}

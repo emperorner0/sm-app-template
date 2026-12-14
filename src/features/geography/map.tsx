@@ -25,7 +25,16 @@ export function GeographyMap(props: MapProps) {
       </CardHeader>
       {shown && (
         <CardContent className="space-y-3">
-          <Suspense fallback={<p role="status">Loading local map…</p>}>
+          <Suspense
+            fallback={
+              <p
+                role="status"
+                className={props.country === "US" ? "aspect-[720/455] max-h-80" : "aspect-[720/321] max-h-80"}
+              >
+                Loading local map…
+              </p>
+            }
+          >
             <Shapes {...props} />
           </Suspense>
           <p className="text-xs text-muted-foreground">
