@@ -28,7 +28,7 @@ export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: View
           variant="outline"
           className="border-primary/30 bg-accent text-accent-foreground hover:bg-primary/15 dark:border-primary/40 dark:bg-accent dark:text-primary dark:hover:bg-primary/20"
         >
-          <a href={admin} aria-label="Back to SourceMedium admin" referrerPolicy="no-referrer">
+          <a href={admin} referrerPolicy="no-referrer">
             <ArrowLeft aria-hidden />
             <span>
               <span className="hidden min-[375px]:inline">

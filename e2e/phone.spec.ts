@@ -127,7 +127,7 @@ test("the top bar fits a small touch screen", async ({ page }) => {
   await expect(page.getByRole("status")).toHaveCount(0);
   const controls = [
     page.getByRole("button", { name: "Toggle navigation" }),
-    page.getByRole("link", { name: "Back to SourceMedium admin" }),
+    page.getByRole("link", { name: "Admin", exact: true }),
     page.getByRole("button", { name: "Vibe code" }),
     page.getByTestId("mode-chip"),
   ];
@@ -149,7 +149,7 @@ test("the mobile drawer and header return to the same admin, and wider phones sh
   await page.setViewportSize({ width: 375, height: 740 });
   await page.goto(appConfig.nav[0]?.href ?? "/");
   const header = page.locator("#report-top-bar");
-  const link = header.getByRole("link", { name: "Back to SourceMedium admin" });
+  const link = header.getByRole("link", { name: "Back to Admin", exact: true });
   expect(await link.innerText()).toBe("Back to Admin");
   await header.getByRole("button", { name: "Toggle navigation" }).tap();
   const drawer = page.getByRole("dialog", { name: "Sidebar" });
