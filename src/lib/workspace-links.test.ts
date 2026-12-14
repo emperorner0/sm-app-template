@@ -19,7 +19,7 @@ it("opens the managed workspace and carries the exact store key through the URL"
   const href = storeSourcesHref("store & branch", { mode: "live", viewer: { kind: "developer" } });
   expect(href).toBe("https://urchin.test/app/store-sources?store=store+%26+branch");
 });
-it("keeps public demo visitors out of private workspace navigation", () => {
+it("sends demo visitors to the generic Admin entry without linking a private workspace or store", () => {
   const viewer = {
     kind: "sourcemedium",
     access: "public",
@@ -28,6 +28,8 @@ it("keeps public demo visitors out of private workspace navigation", () => {
     email: null,
     name: null,
   } as const;
-  expect(adminHref(viewer)).toBeNull();
+  vi.stubEnv("SM_HOSTING", "managed-dev");
+  vi.stubEnv("SM_DATA_API_URL", "https://urchin.test/api/app-data/v1");
+  expect(adminHref(viewer)).toBe("https://urchin.test/app");
   expect(storeSourcesHref("democo", { mode: "live", viewer })).toBeNull();
 });

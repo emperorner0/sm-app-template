@@ -21,24 +21,23 @@ export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: View
       className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-1 border-b bg-card/95 px-1 py-1 backdrop-blur sm:gap-3 sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0"
     >
       <SidebarTrigger aria-label="Toggle navigation" />
-      {admin && (
-        <Button
-          asChild
-          size="sm"
-          variant="outline"
-          className="border-primary/30 bg-accent text-accent-foreground hover:bg-primary/15 dark:border-primary/40 dark:bg-accent dark:text-primary dark:hover:bg-primary/20"
-        >
-          <a href={admin} referrerPolicy="no-referrer">
-            <ArrowLeft aria-hidden />
-            <span>
-              <span className="hidden min-[375px]:inline">
-                Back to <span className="hidden xl:inline">SourceMedium </span>
-              </span>
-              Admin
+      {/* Keep a text link when the sidebar only shows icons or is closed. */}
+      <Button
+        asChild
+        size="sm"
+        variant="outline"
+        className="border-primary/30 bg-accent text-accent-foreground hover:bg-primary/15 md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden dark:border-primary/40 dark:bg-accent dark:text-primary dark:hover:bg-primary/20"
+      >
+        <a href={admin} referrerPolicy="no-referrer">
+          <ArrowLeft aria-hidden />
+          <span>
+            <span className="hidden min-[375px]:inline">
+              Back to <span className="hidden xl:inline">SourceMedium </span>
             </span>
-          </a>
-        </Button>
-      )}
+            Admin
+          </span>
+        </a>
+      </Button>
       {/* Keep the store legible below the navigation on narrow screens. */}
       <div
         id={STORE_SWITCHER_SLOT}
@@ -50,7 +49,12 @@ export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: View
             {viewer.email}
           </span>
         )}
-        {isPublicDemoVisitor(viewer) && <span className="text-xs text-muted-foreground">Public demo</span>}
+        {isPublicDemoVisitor(viewer) && (
+          <span className="text-xs text-muted-foreground">
+            <span className="max-sm:sr-only">Public </span>
+            <span className="max-sm:capitalize">demo</span>
+          </span>
+        )}
         {!probe && viewer.kind === "sourcemedium" && (viewer.name ?? viewer.email) && (
           <span className="hidden truncate text-sm text-muted-foreground sm:inline" title={viewer.email ?? undefined}>
             {viewer.name ?? viewer.email}

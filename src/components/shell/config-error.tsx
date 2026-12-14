@@ -46,7 +46,7 @@ export function DataAccessErrorScreen({
   remedy,
   requestId,
 }: {
-  adminUrl: string | null;
+  adminUrl: string;
   title: string;
   remedy: string;
   requestId?: string | null;
@@ -59,14 +59,12 @@ export function DataAccessErrorScreen({
       </div>
       <p className="text-sm text-muted-foreground">{remedy}</p>
       <SupportCode requestId={requestId} />
-      {adminUrl && (
-        <Button asChild className="self-start">
-          <a href={adminUrl} referrerPolicy="no-referrer">
-            <ArrowLeft aria-hidden />
-            Open SourceMedium Admin
-          </a>
-        </Button>
-      )}
+      <Button asChild className="self-start">
+        <a href={adminUrl} referrerPolicy="no-referrer">
+          <ArrowLeft aria-hidden />
+          Open SourceMedium Admin
+        </a>
+      </Button>
     </main>
   );
 }
