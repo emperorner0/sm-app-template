@@ -130,7 +130,7 @@ export function AppSidebar({
             >
               <a href={adminUrl} referrerPolicy="no-referrer">
                 <ArrowLeft aria-hidden />
-                <span>Back to SourceMedium Admin</span>
+                <span>SourceMedium Admin</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
