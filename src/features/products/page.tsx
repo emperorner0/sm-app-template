@@ -305,7 +305,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                         rows={data.rows.map((row) => ({
                           id: row.product_key,
                           label: productName(row),
-                          chartLabel: row.label,
+                          chartLabel: productName(row, "axis"),
                           leading: <ProductPhoto images={images} productKey={row.product_key} />,
                           href: productHref(row.product_key),
                           value: options.ranking === "prior" ? row[slotColumn(0, options.metric)] : row[options.metric],

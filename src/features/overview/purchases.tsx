@@ -56,7 +56,9 @@ export function OverviewPurchases({
         },
         revenue: { display: formatMoney(revenue, currency) },
         orders: { display: formatMeasure(orders) },
-        average: { display: formatMoney(ratio(decimalToNumber(revenue), orders), currency) },
+        average: {
+          display: formatMoney(key === "unclassified" ? null : ratio(decimalToNumber(revenue), orders), currency),
+        },
         change: changeCell(kpiDelta(revenue, baseline?.netRevenue ?? null, money, "higher")),
       },
     };
@@ -66,7 +68,7 @@ export function OverviewPurchases({
       <SectionHeader
         id="purchases-heading"
         title="New vs repeat purchases"
-        description={`Published new- and repeat-customer order measures for the selected store, dates and sales channel. Counts are orders, not unique people. The balance is the headline total less both groups. It can include unclassified activity or adjustments.${comparedTo ? ` Revenue change vs ${comparedTo}.` : ""}`}
+        description={`Published new- and repeat-customer order measures for the selected store, dates and sales channel. Counts are orders, not unique people. The balance is the headline total less both groups. Adjustments can affect revenue and counts independently, so the balance has no per-order average.${comparedTo ? ` Revenue change vs ${comparedTo}.` : ""}`}
       />
       <DataTable
         caption="New vs repeat purchases"

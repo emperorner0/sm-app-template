@@ -27,6 +27,9 @@ export function OverviewRevenue({
 }) {
   const money = formatMoneyIn(currency);
   const difference = revenueDifference(current);
+  const formatted = money(difference);
+  // An exact warehouse difference can be smaller than one displayed currency unit.
+  const adjustment = formatted === money("0") ? [difference, currency].filter(Boolean).join(" ") : formatted;
   // Deductions keep their source signs (negative), so refunds closer to zero are better. Discounts are a choice, not a result.
   const measures = [
     { key: "gross", label: "Gross revenue", better: "higher" },
@@ -35,42 +38,45 @@ export function OverviewRevenue({
     { key: "net", label: "Net revenue", better: "higher" },
   ] as const satisfies readonly { key: string; label: string; better: Polarity }[];
   return (
-    <Disclosure summary="Revenue and deductions">
-      <div className="flex min-w-0 flex-col gap-3">
-        <p className="max-w-prose text-sm text-muted-foreground">
-          Published summary amounts for the selected dates and sales channels. Discounts and refunds retain their source
-          signs. This is not a refund-event timeline.
+    <>
+      {difference !== null && difference !== "0" && (
+        <p className="text-sm font-medium">
+          Unreconciled difference of {adjustment} between published net revenue and gross revenue plus signed discounts
+          and refunds. Review the source adjustments before using this breakdown.
         </p>
-        <DataTable
-          caption="Revenue and deductions"
-          paginate={false}
-          columns={[
-            { key: "measure", header: "Measure", sortable: false },
-            { key: "value", header: "Amount", align: "right", sortable: false },
-            ...(compare
-              ? [{ key: "change", header: "Change vs comparison", align: "right" as const, sortable: false }]
-              : []),
-          ]}
-          rows={measures.map(({ key, label, better }) => ({
-            id: key,
-            cells: {
-              measure: { display: label },
-              value: { display: money(current?.[key] ?? null) },
-              change: changeCell(kpiDelta(current?.[key] ?? null, previous?.[key] ?? null, money, better)),
-            },
-          }))}
-        />
-        {difference === null ? (
-          <p className="text-sm text-muted-foreground">
-            Reconciliation unavailable because a published amount is missing.
+      )}
+      <Disclosure summary="Revenue and deductions">
+        <div className="flex min-w-0 flex-col gap-3">
+          <p className="max-w-prose text-sm text-muted-foreground">
+            Published summary amounts for the selected dates and sales channels. Discounts and refunds retain their
+            source signs. This is not a refund-event timeline.
           </p>
-        ) : difference !== "0" ? (
-          <p className="text-sm text-muted-foreground">
-            Unreconciled difference: {money(difference)}. Published net revenue differs from gross revenue plus signed
-            discounts and refunds. The source does not identify the remaining adjustments.
-          </p>
-        ) : null}
-      </div>
-    </Disclosure>
+          <DataTable
+            caption="Revenue and deductions"
+            paginate={false}
+            columns={[
+              { key: "measure", header: "Measure", sortable: false },
+              { key: "value", header: "Amount", align: "right", sortable: false },
+              ...(compare
+                ? [{ key: "change", header: "Change vs comparison", align: "right" as const, sortable: false }]
+                : []),
+            ]}
+            rows={measures.map(({ key, label, better }) => ({
+              id: key,
+              cells: {
+                measure: { display: label },
+                value: { display: money(current?.[key] ?? null) },
+                change: changeCell(kpiDelta(current?.[key] ?? null, previous?.[key] ?? null, money, better)),
+              },
+            }))}
+          />
+          {difference === null ? (
+            <p className="text-sm text-muted-foreground">
+              Reconciliation unavailable because a published amount is missing.
+            </p>
+          ) : null}
+        </div>
+      </Disclosure>
+    </>
   );
 }

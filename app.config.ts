@@ -363,7 +363,7 @@ export const appConfig = {
         "subscription-list": {
           emptyReason: "The list of individual subscriptions needs published subscription records.",
           relation: "obt_subscriptions",
-          fields: ["subscription_id", "subscription_status", "subscription_created_at"],
+          fields: ["subscription_id", "subscription_status", "subscription_created_at", "subscription_created_date"],
         },
       },
       icon: Repeat2,

@@ -54,6 +54,15 @@ export const US_STATES: Readonly<Record<string, string>> = {
   WV: "West Virginia",
   WI: "Wisconsin",
   WY: "Wyoming",
+  // Postal destinations without a state polygon still belong in the regional table.
+  AA: "Armed Forces Americas",
+  AE: "Armed Forces Europe",
+  AP: "Armed Forces Pacific",
+  AS: "American Samoa",
+  GU: "Guam",
+  MP: "Northern Mariana Islands",
+  PR: "Puerto Rico",
+  VI: "Virgin Islands",
 };
 export function normalizeCountry(value: string | null): string {
   const normalized = value?.trim().toUpperCase();
@@ -62,9 +71,10 @@ export function normalizeCountry(value: string | null): string {
 export function normalizeRegion(country: string | null, value: string | null): string {
   const raw = normalizeCountry(value);
   if (normalizeCountry(country) !== "US") return raw;
+  const alias = raw.replaceAll(".", "");
   return (
     Object.entries(US_STATES).find(
-      ([code, name]) => raw === code || raw === `US-${code}` || raw === name.toUpperCase(),
+      ([code, name]) => alias === code || alias === `US-${code}` || alias === name.toUpperCase(),
     )?.[0] ?? raw
   );
 }
@@ -79,7 +89,7 @@ export function parseShippingDestination(params: SearchParams): { country: strin
 export const COUNTRY_SQL =
   "COALESCE(NULLIF(NULLIF(UPPER(TRIM(order_shipping_country_code)), ''), '(UNKNOWN)'), '(unknown)')";
 // These literals come exclusively from the fixed reviewed crosswalk above, never browser input.
-export const REGION_SQL = `CASE WHEN ${COUNTRY_SQL} = 'US' THEN CASE UPPER(TRIM(order_shipping_state)) ${Object.entries(
+export const REGION_SQL = `CASE WHEN ${COUNTRY_SQL} = 'US' THEN CASE REPLACE(UPPER(TRIM(order_shipping_state)), '.', '') ${Object.entries(
   US_STATES,
 )
   .flatMap(([code, name]) => [code, `US-${code}`, name.toUpperCase()].map((alias) => `WHEN '${alias}' THEN '${code}'`))

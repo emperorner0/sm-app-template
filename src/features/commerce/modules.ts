@@ -295,7 +295,7 @@ export const modules = {
     title: "Recently created subscriptions",
     heading: "Recently created subscriptions",
     table: "obt_subscriptions",
-    date: "subscription_created_at",
+    date: "subscription_created_date",
     list: true,
     headers: ["Subscription", "Status", "Created (UTC)"],
   },

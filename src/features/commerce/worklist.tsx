@@ -40,11 +40,11 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "renewal-stock":
     "Next scheduled renewal per active subscription over the next 30 days. Compares matched variants across the store. Unmatched or unavailable stock is unknown. Orders, skips and replenishments can change this estimate.",
   "service-quality":
-    "Closed by close date, excluding spam. Median resolution requires ordered timestamps and an agent message marked public. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Single-message closures count one message total, even without an agent response. CSAT uses scored tickets.",
+    "Closed by close date, excluding spam. Estimated median resolution requires ordered timestamps and an agent message marked public. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Single-message closures count one message total, even without an agent response. CSAT uses scored tickets.",
   "closed-tickets":
     "Most recent closure of each closed ticket, grouped by its local close date, excluding spam. Compare with tickets opened during the same period.",
   "first-reply":
-    "Customer tickets by creation date, excluding spam. Time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
+    "Customer tickets by creation date, excluding spam. Estimated median time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
   "paid-attribution":
     "Top 100 paid placements by spend on touch dates. Matching names show campaign / ad group / ad IDs. Platform conversions can overlap. Brand, channel-only and non-DTC rows retain spend but receive no modeled credit. Recent days can gain credit as customers purchase. Compare placements within the same reporting basis.",
   "model-comparison":
@@ -52,14 +52,14 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "fulfillment-history": "Open orders as of the latest Shopify update in each day's snapshot.",
   "support-history": "Open tickets as of each help desk's latest update in each day's snapshot.",
   "shipping-speed":
-    "Orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Counts show timing coverage.",
+    "Estimated medians for orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Counts show timing coverage.",
   "fulfillment-age": "Every open record is included in the counts. Filter the worklist below to find any of them.",
   "service-age":
     "Every open ticket except spam is included in the counts. Filter the worklist below to find any of them.",
   fulfillment: `Outstanding Shopify orders, oldest first. Age runs from order creation. Filters and search apply to every open order, including those beyond the first ${LIST_ROWS} results.`,
   "customer-service": `Open tickets except spam, oldest first. Age runs from ticket creation. Filters and search apply to every open ticket, including those beyond the first ${LIST_ROWS} results.`,
   inventory: `Eligible stock positions by source and location, lowest available quantity first. Shows up to ${LIST_ROWS} results. Select a SKU to see its stock at every location. On hand, committed and incoming are blank where the source does not report them.`,
-  "subscription-list": `Up to ${LIST_ROWS} subscriptions created in the selected period, newest first.`,
+  "subscription-list": `Up to ${LIST_ROWS} subscriptions by published signup date, newest first. Timestamps are shown in UTC.`,
   attribution: "Every valid order counts once, including orders with missing or conflicting evidence.",
 };
 

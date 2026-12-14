@@ -10,6 +10,7 @@ it("uses each group's own order count for its ratio", () => {
         first: { netRevenue: "300", orders: 3 },
         repeat: { netRevenue: "240", orders: 2 },
       }}
+      totals={{ netRevenue: "510", orders: 7 }}
       previous={null}
       currency={null}
     />,
@@ -19,6 +20,10 @@ it("uses each group's own order count for its ratio", () => {
   const repeat = within(table).getByRole("row", { name: /Repeat-customer orders/ });
   expect(within(first).getAllByRole("cell")[3]).toHaveTextContent(formatMoney(100));
   expect(within(repeat).getAllByRole("cell")[3]).toHaveTextContent(formatMoney(120));
+  const balance = within(within(table).getByRole("row", { name: /Unclassified balance/ })).getAllByRole("cell");
+  expect(balance[1]).toHaveTextContent(formatMoney(-30));
+  expect(balance[2]).toHaveTextContent("2");
+  expect(balance[3]).toHaveTextContent(EMPTY_VALUE);
   expect(within(table).queryByRole("columnheader", { name: "Revenue change" })).not.toBeInTheDocument();
 });
 

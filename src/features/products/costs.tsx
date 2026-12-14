@@ -20,8 +20,13 @@ export function ProductCosts({ data, diagnostic }: { data: ProductCoverage; diag
             lines.
           </p>
           <p className="max-w-prose text-sm text-muted-foreground">
-            A published zero may be intentional or reflect an unconfigured cost. Presence alone does not establish cost
-            completeness.
+            {data.lines > 0n && (data.zero_cost_lines > 0n || data.missing_cost_lines > 0n) && (
+              <strong>
+                {formatPercent(Number(data.zero_cost_lines + data.missing_cost_lines) / Number(data.lines))} of lines
+                have missing or zero cost. Gross profit may be overstated.{" "}
+              </strong>
+            )}
+            Check cost coverage before comparing margins. A published zero can be intentional.
           </p>
         </>
       ) : (
