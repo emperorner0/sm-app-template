@@ -369,13 +369,32 @@ test("collapsed navigation keeps its labels available through tooltips", async (
   const sidebar = page.locator('[data-slot="sidebar"]').first();
   await page.getByRole("button", { name: "Toggle navigation" }).click();
   await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-  const admin = page.getByRole("link", { name: "Back to SourceMedium admin" });
+  const admin = page.locator("#report-top-bar").getByRole("link", { name: "Back to SourceMedium admin" });
   await expect(admin).toBeVisible();
   await expect(admin).toHaveAttribute("href", "https://urchin.sourcemedium.com/app");
+  const back = sidebar
+    .locator('[data-slot="sidebar-footer"]')
+    .getByRole("link", { name: "SourceMedium Admin", exact: true });
+  await expect(back).toBeInViewport();
+  await back.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Back to SourceMedium Admin");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toBeHidden();
   await page.getByRole("link", { name: target?.label ?? "", exact: true }).hover();
   await expect(page.getByRole("tooltip")).toHaveText(target?.label ?? "");
+  const reports = sidebar.locator('[data-slot="sidebar-content"]');
+  if (await reports.evaluate((el) => el.scrollHeight > el.clientHeight)) {
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => reports.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect(back).toBeInViewport({ ratio: 1 });
+  }
   await page.getByRole("button", { name: "Toggle navigation" }).click();
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
+  await expect(admin).toBeHidden();
+  await expect(back).toHaveAttribute("href", "https://urchin.sourcemedium.com/app");
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => back.locator("span").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(problems).toEqual([]);
 });
 

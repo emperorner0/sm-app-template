@@ -56,7 +56,7 @@ export function AppSidebar({
   sample = false,
   theme,
 }: {
-  adminUrl: string | null;
+  adminUrl: string;
   /** Report hrefs the selected store has no data for, from loadModuleAvailability. */
   missing?: Promise<Record<string, string>>;
   fixedStore?: boolean;
@@ -71,18 +71,6 @@ export function AppSidebar({
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-3 py-4 group-data-[collapsible=icon]:px-2">
         <AppName />
-        {adminUrl && (
-          <SidebarMenu className="md:hidden">
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild>
-                <a href={adminUrl} referrerPolicy="no-referrer">
-                  <ArrowLeft aria-hidden />
-                  Back to SourceMedium Admin
-                </a>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        )}
       </SidebarHeader>
       <SidebarContent className="md:gap-1">
         {missing ? (
@@ -133,6 +121,20 @@ export function AppSidebar({
             <span className="group-data-[collapsible=icon]:hidden">Built on SourceMedium</span>
           </a>
         )}
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              asChild
+              tooltip="Back to SourceMedium Admin"
+              className="h-10 bg-sidebar-accent font-medium text-sidebar-accent-foreground hover:bg-sidebar-primary hover:text-sidebar-primary-foreground"
+            >
+              <a href={adminUrl} referrerPolicy="no-referrer">
+                <ArrowLeft aria-hidden />
+                <span>SourceMedium Admin</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
   );

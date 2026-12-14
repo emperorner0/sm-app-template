@@ -153,8 +153,10 @@ test("the mobile drawer and header return to the same admin, and wider phones sh
   expect(await link.innerText()).toBe("Back to Admin");
   await header.getByRole("button", { name: "Toggle navigation" }).tap();
   const drawer = page.getByRole("dialog", { name: "Sidebar" });
-  const back = drawer.getByRole("link", { name: "Back to SourceMedium Admin" });
-  await expect(back).toBeVisible();
+  const back = drawer
+    .locator('[data-slot="sidebar-footer"]')
+    .getByRole("link", { name: "SourceMedium Admin", exact: true });
+  await expect(back).toBeInViewport({ ratio: 1 });
   await expect(back).toHaveAttribute("href", "https://urchin.sourcemedium.com/app");
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
