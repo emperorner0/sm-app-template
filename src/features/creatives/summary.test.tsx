@@ -88,9 +88,6 @@ describe("creative summary", () => {
       latest_date: range.to,
       previous_latest_date: first.range?.to ?? null,
       second_latest_date: second.range?.to ?? null,
-      earliest_date: range.from,
-      previous_earliest_date: first.range?.from ?? null,
-      second_earliest_date: second.range?.from ?? null,
     };
     render(<CreativeSummaryView summary={summary({ coverage })} plan={plan} range={range} currency="USD" />);
     const roas = screen
@@ -104,5 +101,20 @@ describe("creative summary", () => {
       .filter((item) => item.getAttribute("data-slot") === "kpi-delta");
     expect(changes.map((item) => item.textContent)).toEqual([`+50.00%vs ${first.short}`, `+200.00%vs ${second.short}`]);
     expect(screen.getByText("25% of spend")).toBeVisible();
+  });
+
+  it("reads a CTR change in percentage points: 2.00% to 2.50% is +0.50 pts", () => {
+    const plan = parseComparisonPlan({ compare: "previous" }, range, "2026-10-01");
+    const rate = (clicks: bigint) => group("100", 300, { clicks, impressions: 1200n });
+    const totals = {
+      current: rate(30n),
+      baselines: [rate(24n), rate(24n)] as [CreativeSummaryGroup, CreativeSummaryGroup],
+    };
+    const coverage = { latest_date: range.to, previous_latest_date: plan.slots[0].range?.to ?? null };
+    render(<CreativeSummaryView summary={summary({ totals, coverage })} plan={plan} range={range} currency="USD" />);
+    const ctr = screen.getByText("CTR", { selector: '[data-slot="kpi-label"]' }).closest('[data-slot="card"]');
+    if (!(ctr instanceof HTMLElement)) throw new Error("Missing CTR card");
+    expect(ctr.textContent).toContain("+0.50 pts (+25.00%)");
+    expect(ctr.textContent).not.toContain("+0.50% (");
   });
 });

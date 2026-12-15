@@ -47,14 +47,25 @@ it("keeps missing values null and disables comparisons when off", () => {
     previous_revenue: null,
     second_revenue: null,
   });
-  expect(periodChanges(range, null, rows[0]).show).toBe(false);
+  expect(periodChanges(range, null, rows[0], "position", "2026-10-01").show).toBe(false);
 });
 it("evaluates coverage per store, never borrowing another store's later date", () => {
-  const edges = { earliest_date: range.from, previous_earliest_date: baseline.from };
   expect(
-    periodChanges(range, baseline, { ...edges, latest_date: "2026-09-06", previous_latest_date: "2026-08-31" }).show,
+    periodChanges(
+      range,
+      baseline,
+      { latest_date: "2026-09-06", previous_latest_date: "2026-08-31" },
+      "position",
+      "2026-10-01",
+    ).show,
   ).toBe(false);
   expect(
-    periodChanges(range, baseline, { ...edges, latest_date: "2026-09-07", previous_latest_date: "2026-08-31" }).show,
+    periodChanges(
+      range,
+      baseline,
+      { latest_date: "2026-09-07", previous_latest_date: "2026-08-31" },
+      "position",
+      "2026-10-01",
+    ).show,
   ).toBe(true);
 });

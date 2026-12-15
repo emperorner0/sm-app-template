@@ -1,8 +1,8 @@
 import { KpiCard } from "@/components/patterns/kpi-card";
 import { kpiDelta, slotDeltas } from "@/components/patterns/kpi-delta";
-import { AD_POLARITY, adRatios, type AdPeriods } from "@/lib/ad-totals";
-import type { ComparisonPlan, PeriodChanges, Polarity } from "@/lib/comparison";
-import { formatMultiple, formatPercent, formatPoints } from "@/lib/format";
+import { AD_POLARITY, adChangeFormat, adRatios, type AdPeriods } from "@/lib/ad-totals";
+import type { ComparisonPlan, PeriodChanges } from "@/lib/comparison";
+import { formatMultiple, formatPercent } from "@/lib/format";
 
 /**
  * Spend, platform ROAS, cost per conversion and CTR, each against the
@@ -27,34 +27,34 @@ export function AdKpis({
   const baselines = [adRatios(totals.baselines[0]), adRatios(totals.baselines[1])] as const;
   const ratios = (slot: Slot) => (slot === null ? current : baselines[slot]);
   const deltas = <T extends string | number>(
+    measure: keyof typeof AD_POLARITY,
     value: (slot: Slot) => T | null,
     format: (value: T | null) => string,
-    better: Polarity,
-    formatChange = format,
   ) =>
-    slotDeltas(plan, changes, (label, slot) => kpiDelta(value(null), value(slot), format, better, label, formatChange));
+    slotDeltas(plan, changes, (label, slot) =>
+      kpiDelta(value(null), value(slot), format, AD_POLARITY[measure], label, adChangeFormat(measure, format)),
+    );
   return (
     <>
       <KpiCard
         label={spendLabel}
         value={money(totals.current.spend)}
-        deltas={deltas((slot) => sums(slot).spend, money, AD_POLARITY.spend)}
+        deltas={deltas("spend", (slot) => sums(slot).spend, money)}
       />
       <KpiCard
         label="Platform ROAS"
         value={formatMultiple(ratios(null).roas)}
-        deltas={deltas((slot) => ratios(slot).roas, formatMultiple, AD_POLARITY.roas)}
+        deltas={deltas("roas", (slot) => ratios(slot).roas, formatMultiple)}
       />
       <KpiCard
         label="Cost / conversion"
         value={money(ratios(null).cpo)}
-        deltas={deltas((slot) => ratios(slot).cpo, money, AD_POLARITY.cpo)}
+        deltas={deltas("cpo", (slot) => ratios(slot).cpo, money)}
       />
       <KpiCard
         label="CTR"
         value={formatPercent(ratios(null).ctr)}
-        // CTR is a rate, so its change is in percentage points; the relative change follows in brackets.
-        deltas={deltas((slot) => ratios(slot).ctr, formatPercent, AD_POLARITY.ctr, formatPoints)}
+        deltas={deltas("ctr", (slot) => ratios(slot).ctr, formatPercent)}
       />
     </>
   );

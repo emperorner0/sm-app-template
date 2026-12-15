@@ -205,9 +205,6 @@ export function toCreativeSummary(rows: SummaryRow[]): CreativeSummary {
           latest_date: total.latest_date,
           previous_latest_date: total.previous_latest_date,
           second_latest_date: total.second_latest_date,
-          earliest_date: total.earliest_date,
-          previous_earliest_date: total.previous_earliest_date,
-          second_earliest_date: total.second_earliest_date,
         }
       : null,
     formats: rows

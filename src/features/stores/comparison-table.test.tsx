@@ -28,9 +28,6 @@ function store(id: string, currency: string | null, latest = range.to): StoreCom
       latest_date: latest,
       previous_latest_date: baseline.to,
       second_latest_date: null,
-      earliest_date: range.from,
-      previous_earliest_date: baseline.from,
-      second_earliest_date: null,
     },
   };
 }
@@ -85,6 +82,8 @@ it("uses each store's local date for current-day completeness and omits comparis
   expect(rows[2]).toHaveTextContent("+23.46%");
   expect(rows[1]).toHaveTextContent("Hidden");
   expect(rows[1]).toHaveTextContent("Today may be incomplete");
+  // The note gives the shared coverage rule's reason, once, for the store whose today it is.
+  expect(screen.getAllByText(/selected period includes today/)).toHaveLength(1);
   rerender(<StoreComparisonTable {...props} plan={undefined} />);
   expect(screen.queryByRole("columnheader", { name: /Revenue change/ })).not.toBeInTheDocument();
   expect(screen.queryByText("Why some changes are hidden")).not.toBeInTheDocument();

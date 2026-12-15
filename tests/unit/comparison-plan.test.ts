@@ -193,9 +193,11 @@ describe("coverage by alignment", () => {
   it("allows unequal calendar periods but still requires the selected period's last days", () => {
     const march = { from: "2026-03-01", to: "2026-03-31" };
     const february = { from: "2026-02-01", to: "2026-02-28" };
-    expect(coverageIssue(march, february, "2026-03-31", "2026-02-28", "calendar")).toBeNull();
-    expect(coverageIssue(march, february, "2026-03-31", "2026-02-28", "position")).toMatch(/differ in length/);
-    expect(coverageIssue(march, february, "2026-03-30", "2026-02-28", "calendar")).toMatch(/last 1 day/);
+    expect(coverageIssue(march, february, "2026-03-31", "2026-02-28", "calendar", "2026-04-15")).toBeNull();
+    expect(coverageIssue(march, february, "2026-03-31", "2026-02-28", "position", "2026-04-15")).toMatch(
+      /differ in length/,
+    );
+    expect(coverageIssue(march, february, "2026-03-30", "2026-02-28", "calendar", "2026-04-15")).toMatch(/last 1 day/);
   });
 
   it("decides each slot independently from its own coverage columns", () => {
@@ -204,9 +206,6 @@ describe("coverage by alignment", () => {
       latest_date: "2026-09-30",
       previous_latest_date: "2026-08-31",
       second_latest_date: null,
-      earliest_date: "2026-09-01",
-      previous_earliest_date: "2026-08-01",
-      second_earliest_date: null,
     });
     expect(a).toEqual({ show: true, issue: null });
     // Last year's data has no rows at all: that slot stays hidden without hiding the first.
@@ -216,9 +215,6 @@ describe("coverage by alignment", () => {
       latest_date: "2026-09-29",
       previous_latest_date: "2026-08-30",
       second_latest_date: "2025-09-30",
-      earliest_date: "2026-09-01",
-      previous_earliest_date: "2026-08-01",
-      second_earliest_date: "2025-09-01",
     });
     expect(first.show).toBe(true);
     expect(missing.show).toBe(false);

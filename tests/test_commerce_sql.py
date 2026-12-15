@@ -266,42 +266,47 @@ class CommerceSql(unittest.TestCase):
                          [(date(2026, 11, 30), 1), (date(2026, 11, 1), 1)])
         self.assertEqual([r["opened_count"] for r in self.query("first-reply")], [2])
 
-    def test_shipping_medians_wait_for_orders_that_could_still_move_them(self):
-        def order(key, created, fulfilled=None, status="fulfilled", in_transit=None, delivered=None, store="a"):
+    def test_shipping_medians_count_waiting_orders_at_their_wait_so_far(self):
+        def order(key, created, fulfilled=None, status="fulfilled", in_transit=None, delivered=None, store="a", units=None):
             return dict(sm_store_id=store, order_id=key, order_created_at=created, first_fulfilled_at=fulfilled,
-                        order_fulfillment_status=status, first_in_transit_at=in_transit, first_delivered_at=delivered)
+                        order_fulfillment_status=status, first_in_transit_at=in_transit, first_delivered_at=delivered,
+                        fulfillable_quantity=units)
         def at(day, hour=15):
             return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
         hours = lambda start, n: start + timedelta(hours=n)
         self.insert("rpt_shopify_order_fulfillment", [
-            # Week of Nov 2. Open orders count at their age so far (621 h), far above the median, so it stands.
+            # Week of Nov 2. Orders still in the fulfillment queue count at their wait so far (621 h).
             order("10 h", at(3), hours(at(3), 10), in_transit=at(4), delivered=at(6)),
             order("20 h", at(3), hours(at(3), 20), in_transit=at(4), delivered=at(7)),
             order("30 h, still in transit", at(3), hours(at(3), 30), in_transit=at(4)),
-            order("waiting", at(4), status="unfulfilled"),
-            order("waiting, no status", at(4), status=None),
+            order("waiting", at(4), status="unfulfilled", units=2),
+            order("waiting, units unknown", at(4), status="unfulfilled"),
+            # Not in the queue: nothing is left to ship, so it never ships and has no duration.
+            order("nothing left to ship", at(4), status="unfulfilled", units=0),
+            order("also nothing left to ship", at(4), status="partial", units=0),
             order("fulfilled, time unknown", at(4)),
             order("shipped before created", at(4), at(4, 14), in_transit=at(5), delivered=at(5, 10)),
-            # Week of Nov 23. Two orders have waited 24 h, the median, so they could still move it.
+            # Week of Nov 23. Two orders have waited 24 h so far, so the median is at least 24 h.
             order("10 h, delivered in 12 h", at(24), hours(at(24), 10), in_transit=at(25), delivered=at(26, 3)),
             order("30 h, delivered in 50 h", at(24), hours(at(24), 30), in_transit=at(26), delivered=at(28, 17)),
             order("96 h, in transit 24 h", at(24), hours(at(24), 96), status="partial", in_transit=at(29, 12)),
-            order("waiting 24 h", at(29, 12), status="unfulfilled"),
-            order("also waiting 24 h", at(29, 12), status="partial"),
+            order("waiting 24 h", at(29, 12), status="unfulfilled", units=1),
+            order("also waiting 24 h", at(29, 12), status="partial", units=1),
             # Created before the range, it holds the store's latest time (Nov 30 12:00), which the ages run to.
             order("before the range", datetime(2026, 10, 20, 15, tzinfo=timezone.utc), datetime(2026, 10, 21, tzinfo=timezone.utc),
                   in_transit=datetime(2026, 10, 22, tzinfo=timezone.utc), delivered=at(30, 12)),
             # Another store's later data never ages this store's orders.
             order("other store", at(3), at(4), in_transit=at(4), delivered=datetime(2026, 12, 5, tzinfo=timezone.utc), store="b"),
         ])
+        # Counting the orders with nothing left to ship as waiting would move Nov 2's median to 621 h.
         self.assertEqual(self.query("shipping-speed"), [
-            {"created_week": date(2026, 11, 23), "eligible_orders": 5, "observed_ships": 3, "fulfill_hours": None,
-             "observed_deliveries": 2, "transit_hours": None},
-            {"created_week": date(2026, 11, 2), "eligible_orders": 7, "observed_ships": 3, "fulfill_hours": 30.0,
+            {"created_week": date(2026, 11, 23), "eligible_orders": 5, "observed_ships": 3, "fulfill_hours": 24.0,
+             "observed_deliveries": 2, "transit_hours": 24.0},
+            {"created_week": date(2026, 11, 2), "eligible_orders": 9, "observed_ships": 3, "fulfill_hours": 30.0,
              "observed_deliveries": 2, "transit_hours": 72.0},
         ])
 
-    def test_first_reply_median_waits_for_tickets_that_could_still_move_it(self):
+    def test_first_reply_median_counts_waiting_tickets_at_their_wait_so_far(self):
         def ticket(key, created, channel, status="open", store="a", **extra):
             return dict(sm_store_id=store, sm_ticket_key=key, source_system="gorgias", ticket_communication_channel=channel,
                         ticket_status=status, is_ticket_from_agent=False, ticket_created_at=created,
@@ -309,25 +314,28 @@ class CommerceSql(unittest.TestCase):
         def at(day, hour=15):
             return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
         self.insert("obt_customer_support_tickets", [
-            # Email: two tickets still wait (444 h so far), far above the median, so it stands.
+            # Email: two tickets still wait (444 h so far), above the replies' median.
             ticket("2 h", at(10), "email", "closed", ticket_updated_at=datetime(2026, 12, 1, 3, tzinfo=timezone.utc)),
             ticket("4 h", at(10), "email", "closed"),
             ticket("6 h", at(10), "email"),
             ticket("closed without a reply", at(10), "email", "Closed", ticket_closed_at=at(10, 20)),
             ticket("waiting", at(12), "email"),
             ticket("also waiting", at(12), "email", "pending"),
-            # Chat: one ticket has waited 12 h, the median, so it could still move it.
+            # Chat: a ticket from the last day has waited 12 h so far. The median still shows, as at least 12 h,
+            # where leaving the ticket out would make it 1 h and waiting for it would leave it blank.
             ticket("1 h", at(29), "chat"),
             ticket("30 h", at(29), "chat"),
             ticket("waiting 12 h", at(30), "chat"),
             ticket("other store", at(10), "email", store="b", ticket_updated_at=datetime(2026, 12, 10, tzinfo=timezone.utc)),
+            # A timestamp after now is bad data: it never moves the time the waits run to (chat would read 30 h).
+            ticket("dated in the future", at(10), "email", "closed", ticket_updated_at=datetime(2099, 1, 1, tzinfo=timezone.utc)),
         ])
         replies = [("2 h", at(10, 17)), ("4 h", at(10, 19)), ("6 h", at(10, 21)), ("1 h", at(29, 16)), ("30 h", at(30, 21))]
         self.insert("obt_customer_support_ticket_messages", [
             dict(sm_ticket_key=key, is_message_from_agent=True, is_message_public=True, message_sent_at=sent) for key, sent in replies])
         self.assertEqual(self.query("first-reply"), [
-            {"source_system": "gorgias", "channel": "email", "opened_count": 6, "replied_count": 3, "first_reply_hours": 6.0},
-            {"source_system": "gorgias", "channel": "chat", "opened_count": 3, "replied_count": 2, "first_reply_hours": None},
+            {"source_system": "gorgias", "channel": "email", "opened_count": 7, "replied_count": 3, "first_reply_hours": 6.0},
+            {"source_system": "gorgias", "channel": "chat", "opened_count": 3, "replied_count": 2, "first_reply_hours": 12.0},
         ])
 
     def test_closed_tickets_and_agent_handled_resolution(self):

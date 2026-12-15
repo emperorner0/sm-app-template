@@ -82,9 +82,6 @@ describe("overview, live", () => {
       latest_date: "2026-09-01",
       previous_latest_date: "2025-09-01",
       second_latest_date: null,
-      earliest_date: "2026-09-01",
-      previous_earliest_date: "2025-09-01",
-      second_earliest_date: null,
     });
     const bodies = fake.submitted();
     expect(bodies).toHaveLength(2);
@@ -179,18 +176,10 @@ describe("overview, live", () => {
         purchases: null,
         revenue: null,
         latestDate: null,
-        earliestDate: null,
       },
       error: null,
     });
-    expect(report.coverage).toEqual({
-      latest_date: null,
-      previous_latest_date: null,
-      second_latest_date: null,
-      earliest_date: null,
-      previous_earliest_date: null,
-      second_earliest_date: null,
-    });
+    expect(report.coverage).toEqual({ latest_date: null, previous_latest_date: null, second_latest_date: null });
   });
 
   it("queries one store and range, and decodes exact totals", async () => {

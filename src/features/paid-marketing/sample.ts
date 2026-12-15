@@ -6,7 +6,7 @@
 import { cache } from "react";
 import { decodeRows } from "@/lib/data/decode";
 import { fromUnits } from "@/lib/data/decimal";
-import { earliestDate, latestDate } from "@/lib/filters";
+import { latestDate } from "@/lib/filters";
 import { sampleNameMatches } from "@/lib/sample/ad-names";
 import { samplePaidSource, type PaidSourceRow } from "@/lib/sample/ad-delivery";
 import { matchesAdNames } from "@/lib/ad-name-filters";
@@ -87,9 +87,6 @@ export async function sampleSpendBreakdown(
       latest_date: latestDate(dates.spend),
       previous_latest_date: latestDate(dates.previous),
       second_latest_date: latestDate(dates.second),
-      earliest_date: earliestDate(dates.spend),
-      previous_earliest_date: earliestDate(dates.previous),
-      second_earliest_date: earliestDate(dates.second),
     }))
     .filter((row) => row.spend !== null);
   return {
@@ -120,7 +117,6 @@ export async function samplePaidSummary(
     wire[`${prefix}conversions`] = some ? String(rows.reduce((sum, row) => sum + row.conversions, 0)) : null;
     wire[`${prefix}revenue`] = some ? String(rows.reduce((sum, row) => sum + row.platformRevenue, 0)) : null;
     wire[`${prefix}latest_date`] = latestDate(new Set(rows.map((row) => row.date)));
-    wire[`${prefix}earliest_date`] = earliestDate(new Set(rows.map((row) => row.date)));
   });
   return toPaidSummary(decodeRows(PaidSummaryRow, [wire], AD_RELATION)[0]);
 }

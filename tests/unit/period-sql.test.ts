@@ -1,8 +1,10 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  GROUP_COVERAGE_COLUMNS,
+  COVERAGE_COLUMNS,
+  coverageRollup,
   PERIOD_COVERAGE,
   periodColumns,
+  periodCoverageFields,
   periodFields,
   periodParams,
   periodSql,
@@ -54,17 +56,21 @@ describe("period SQL", () => {
     expect(period.sum("ad_spend", "spend")).toMatch(
       /AS spend,\s+SUM\(IF\(@compare AND date BETWEEN .*\) AS previous_spend,\s+SUM\(IF\(@compare_b AND date BETWEEN @second_from AND @second_to, ad_spend, NULL\)\) AS second_spend$/,
     );
-    expect(period.coverage).toContain("MAX(IF(@compare AND date BETWEEN @baseline_from AND @baseline_to, date, NULL))");
-    expect(period.coverage).toContain("MAX(IF(@compare_b AND date BETWEEN @second_from AND @second_to, date, NULL))");
-    expect(period.coverage).toContain("MIN(IF(@compare AND date BETWEEN @baseline_from AND @baseline_to, date, NULL))");
-    // The coverage columns the grouping adds are replaced by the overall dates coverageIssue() reads.
-    for (const column of GROUP_COVERAGE_COLUMNS) {
-      expect(period.coverage).toContain(`AS ${column}`);
-      expect(PERIOD_COVERAGE).toContain(column);
-    }
-    expect(PERIOD_COVERAGE).toMatch(/^\* EXCEPT \(group_latest_date, [^)]*group_second_earliest_date\)/);
+    expect(period.latest).toContain("MAX(IF(@compare AND date BETWEEN @baseline_from AND @baseline_to, date, NULL))");
+    expect(period.latest).toContain("MAX(IF(@compare_b AND date BETWEEN @second_from AND @second_to, date, NULL))");
+    // Every fragment names the same coverage columns, which the row fields decode, in one order.
+    const aliases = (sql: string) => [...sql.matchAll(/ AS (\w+)/g)].map((match) => match[1]);
+    expect(COVERAGE_COLUMNS).toEqual(["latest_date", "previous_latest_date", "second_latest_date"]);
+    expect(Object.keys(periodCoverageFields)).toEqual(COVERAGE_COLUMNS);
+    expect(aliases(period.latestDates)).toEqual(COVERAGE_COLUMNS);
+    expect(aliases(period.latest)).toEqual(COVERAGE_COLUMNS.map((column) => `group_${column}`));
+    expect(aliases(coverageRollup())).toEqual(COVERAGE_COLUMNS);
+    expect(aliases(PERIOD_COVERAGE)).toEqual(COVERAGE_COLUMNS);
+    expect(coverageRollup("")).toBe(
+      "MAX(latest_date) AS latest_date,\n      MAX(previous_latest_date) AS previous_latest_date,\n      MAX(second_latest_date) AS second_latest_date",
+    );
     expect(PERIOD_COVERAGE).toMatch(
-      /AS latest_date,[\s\S]*AS previous_latest_date,[\s\S]*AS second_latest_date,[\s\S]*MIN\(group_earliest_date\) OVER \(\) AS earliest_date,[\s\S]*AS second_earliest_date$/,
+      /^\* EXCEPT \(group_latest_date, group_previous_latest_date, group_second_latest_date\),\s+MAX\(group_latest_date\) OVER \(\) AS latest_date,[\s\S]*MAX\(group_second_latest_date\) OVER \(\) AS second_latest_date$/,
     );
     expect(period.rows).not.toMatch(/BETWEEN @second_from AND @end_date|BETWEEN @baseline_from AND @end_date/);
   });

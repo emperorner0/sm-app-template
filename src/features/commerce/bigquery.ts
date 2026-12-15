@@ -68,14 +68,21 @@ function supportTickets(table: string) {
 )`;
 }
 /**
- * A median of durations that are still running. A record that has not finished counts at its age so far,
+ * A median of durations, some still running. A record that has not finished counts at its age so far,
  * measured to the latest time the records it reads show rather than the clock, so a cached result
- * stays true. That age is only a lower bound, so the median stands only when no record is still running
- * or the median is below the youngest running record's age: a running record can only grow, so it can
- * never move a median it is already above. Otherwise the median is unknown (NULL) until the rest finish.
+ * stays true. A running record can only grow, so while any runs the median is a lower bound: it can
+ * rise as they finish, never fall. Leaving them out instead would drop the slowest records.
  */
-function settledMedian(running: string, median: string, youngestRunning: string) {
-  return `IF(${running}=0 OR ${median}<${youngestRunning}, ROUND(${median},1), NULL)`;
+function runningMedian(hours: string) {
+  return `ROUND(APPROX_QUANTILES(${hours},100)[SAFE_OFFSET(50)],1)`;
+}
+/**
+ * The latest time the store's records show, which runningMedian() ages run to: the latest of `start` and
+ * `others` on any row, skipping a row dated after now, so one bad future timestamp never ages every record.
+ */
+function observedUntil(start: string, ...others: string[]) {
+  const latest = `GREATEST(${start}, ${others.map((column) => `IFNULL(${column}, ${start})`).join(", ")})`;
+  return `MAX(IF(${latest} <= CURRENT_TIMESTAMP(), ${latest}, NULL)) OVER ()`;
 }
 // A rollup keeps a real channel of the same name apart: the rollup's group key is NULL, never a channel.
 const allOtherChannels = "'All other channels'";
@@ -333,25 +340,23 @@ ORDER BY closed_count DESC,source_system,team,channel ${listLimit}`,
 SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS closed_count, ANY_VALUE(close_gaps.closed_without_close_time) AS closed_without_close_time
 FROM close_gaps LEFT JOIN tickets ON ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
 GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(close_gaps.closed_without_close_time)>0 ORDER BY day DESC`,
-    // settledMedian() explains the censoring rule. A ticket still waits for its first reply while it has
-    // none and is not closed; a ticket closed without one has no reply time, so it leaves the median.
+    // runningMedian() explains the rule. A ticket still waits for its first reply while it has none and
+    // is not closed; a ticket closed without one has no reply time, so it leaves the median.
     "first-reply": `WITH recent AS (
  SELECT sm_store_id,sm_ticket_key,source_system,ticket_created_at,ticket_created_at_local_datetime,ticket_communication_channel,ticket_status,is_ticket_from_agent,is_ticket_spam,
-  MAX(GREATEST(ticket_created_at, IFNULL(ticket_updated_at, ticket_created_at), IFNULL(ticket_closed_at, ticket_created_at), IFNULL(ticket_last_message_at, ticket_created_at))) OVER () AS observed_until
+  ${observedUntil("ticket_created_at", "ticket_updated_at", "ticket_closed_at", "ticket_last_message_at")} AS observed_until
  FROM ${table} WHERE sm_store_id = @store_id AND ${createdSince}
 ), opened AS (SELECT * FROM recent WHERE DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to AND is_ticket_from_agent IS FALSE AND ${notSpam}),
 replies AS (SELECT t.sm_store_id,t.sm_ticket_key,t.ticket_communication_channel,t.ticket_created_at,t.source_system,t.ticket_status,t.observed_until,MIN(m.message_sent_at) AS first_reply
 FROM opened t LEFT JOIN ${access.warehouse.table("obt_customer_support_ticket_messages")} m ON t.sm_store_id=m.sm_store_id AND t.sm_ticket_key=m.sm_ticket_key
  AND m.sm_store_id = @store_id AND m.is_message_from_agent AND m.is_message_public AND m.message_sent_at>=t.ticket_created_at GROUP BY 1,2,3,4,5,6,7),
-waits AS (SELECT *, first_reply IS NULL AND IFNULL(LOWER(ticket_status),'')!='closed' AS waiting,
+waits AS (SELECT *,
  CASE WHEN first_reply IS NOT NULL THEN TIMESTAMP_DIFF(first_reply,ticket_created_at,SECOND)/3600
   WHEN IFNULL(LOWER(ticket_status),'')!='closed' THEN TIMESTAMP_DIFF(observed_until,ticket_created_at,SECOND)/3600 END AS reply_hours
-FROM replies),
-desks AS (SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
- COUNTIF(waiting) AS waiting_count, APPROX_QUANTILES(reply_hours,100)[SAFE_OFFSET(50)] AS reply_median, MIN(IF(waiting,reply_hours,NULL)) AS waiting_least
-FROM waits GROUP BY source_system,channel)
-SELECT source_system,channel,opened_count,replied_count,${settledMedian("waiting_count", "reply_median", "waiting_least")} AS first_reply_hours
-FROM desks ORDER BY opened_count DESC,source_system,channel`,
+FROM replies)
+SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
+ ${runningMedian("reply_hours")} AS first_reply_hours
+FROM waits GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel`,
     "model-comparison": `WITH channels AS (
 SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
  SUM(first_touch_conversion_impact.marketing_channel) AS first_credit, SUM(last_touch_conversion_impact.marketing_channel) AS last_credit
@@ -373,37 +378,26 @@ FROM ${table} WHERE sm_store_id = @store_id AND snapshot_date BETWEEN @from AND 
 SELECT snapshot_date,IF(COUNT(DISTINCT source_system)=MAX(period_desks),SUM(open_count),NULL) AS open_count,
  CAST(MAX(observed_at) AS STRING) AS observed_utc,COUNT(DISTINCT source_system) AS observed_desks,MAX(period_desks) AS period_desks
 FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
-    // settledMedian() explains the censoring rule. An order is still waiting for its first shipment
-    // when it has no shipment time and is not marked fulfilled; a fulfilled order without one has an
-    // unknown duration, and a shipment before creation is invalid, so both leave the median.
+    // runningMedian() explains the rule. An order still waits for its first shipment while it has none
+    // and is open in the fulfillment queue; any other order without one (fulfilled with no time, or with
+    // nothing left to ship) has no duration, and a shipment before creation is invalid, so they leave it.
     "shipping-speed": `WITH store_orders AS (
- SELECT order_created_at, first_fulfilled_at, first_in_transit_at, first_delivered_at, order_fulfillment_status,
-  MAX(GREATEST(order_created_at, IFNULL(first_fulfilled_at, order_created_at), IFNULL(first_in_transit_at, order_created_at), IFNULL(first_delivered_at, order_created_at))) OVER () AS observed_until
+ SELECT order_created_at, first_fulfilled_at, first_in_transit_at, first_delivered_at, order_fulfillment_status, fulfillable_quantity,
+  ${observedUntil("order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at")} AS observed_until
  FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_id = @store_id
 ), timed AS (
  SELECT DATE_TRUNC(DATE(order_created_at,@zone), WEEK(MONDAY)) AS created_week,
   first_fulfilled_at>=order_created_at AS shipped,
-  first_fulfilled_at IS NULL AND IFNULL(order_fulfillment_status,'')!='fulfilled' AS ship_open,
   first_delivered_at>=first_in_transit_at AS delivered,
-  first_in_transit_at IS NOT NULL AND first_delivered_at IS NULL AS transit_open,
   CASE WHEN first_fulfilled_at>=order_created_at THEN TIMESTAMP_DIFF(first_fulfilled_at,order_created_at,MINUTE)/60
-   WHEN first_fulfilled_at IS NULL AND IFNULL(order_fulfillment_status,'')!='fulfilled' THEN TIMESTAMP_DIFF(observed_until,order_created_at,MINUTE)/60 END AS ship_hours,
+   WHEN first_fulfilled_at IS NULL AND ${openOrder} THEN TIMESTAMP_DIFF(observed_until,order_created_at,MINUTE)/60 END AS ship_hours,
   CASE WHEN first_delivered_at>=first_in_transit_at THEN TIMESTAMP_DIFF(first_delivered_at,first_in_transit_at,MINUTE)/60
    WHEN first_in_transit_at IS NOT NULL AND first_delivered_at IS NULL THEN TIMESTAMP_DIFF(observed_until,first_in_transit_at,MINUTE)/60 END AS transit_hours
  FROM store_orders WHERE DATE(order_created_at, @zone) BETWEEN @from AND @to
-), weeks AS (
- SELECT created_week, COUNT(*) AS eligible_orders,
-  COUNTIF(shipped) AS observed_ships, COUNTIF(ship_open) AS open_ships,
-  APPROX_QUANTILES(ship_hours,100)[SAFE_OFFSET(50)] AS ship_median, MIN(IF(ship_open,ship_hours,NULL)) AS ship_open_least,
-  COUNTIF(delivered) AS observed_deliveries, COUNTIF(transit_open) AS open_transits,
-  APPROX_QUANTILES(transit_hours,100)[SAFE_OFFSET(50)] AS transit_median, MIN(IF(transit_open,transit_hours,NULL)) AS transit_open_least
- FROM timed GROUP BY created_week
 )
-SELECT created_week, eligible_orders, observed_ships,
- ${settledMedian("open_ships", "ship_median", "ship_open_least")} AS fulfill_hours,
- observed_deliveries,
- ${settledMedian("open_transits", "transit_median", "transit_open_least")} AS transit_hours
-FROM weeks ORDER BY created_week DESC`,
+SELECT created_week, COUNT(*) AS eligible_orders, COUNTIF(shipped) AS observed_ships, ${runningMedian("ship_hours")} AS fulfill_hours,
+ COUNTIF(delivered) AS observed_deliveries, ${runningMedian("transit_hours")} AS transit_hours
+FROM timed GROUP BY created_week ORDER BY created_week DESC`,
     "fulfillment-age": queueAgeBands(table, "fulfillment"),
     "service-age": queueAgeBands(table, "customer-service"),
     "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND ${createdNear} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,

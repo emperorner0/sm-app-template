@@ -129,7 +129,7 @@ export async function queryProducts(
         ARRAY_AGG(${dimension.label} ORDER BY order_processed_at_local_datetime DESC, ${dimension.label} DESC LIMIT 1)[OFFSET(0)] AS label,
         MAX(${dimension.reference}) AS reference,
         ${measures.map(([name, column]) => period.sum(column, name)).join(",\n")},
-        ${period.coverage},
+        ${period.latest},
         -- The search: a title containing it, or an exact product, variant or SKU ID.
         LOGICAL_OR(@q = ''
           OR STRPOS(LOWER(IFNULL(product_title, '')), LOWER(@q)) > 0

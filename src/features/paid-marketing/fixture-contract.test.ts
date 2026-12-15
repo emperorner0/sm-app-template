@@ -60,9 +60,6 @@ describe("paid marketing fixture contract", () => {
         latest_date: "2026-09-14",
         previous_latest_date: "2026-08-14",
         second_latest_date: null,
-        earliest_date: "2026-09-01",
-        previous_earliest_date: "2026-08-01",
-        second_earliest_date: null,
       });
     }
     expect(await samplePaidSummary({ ...FILTERS, storeId: "missing-store" }, [baseline, null])).toEqual({

@@ -40,11 +40,6 @@ export function sampleGeography(filters: GeographyFilters, baselines: BaselineRa
       .map((row) => row.day)
       .sort()
       .at(-1) ?? null;
-  const earliest = (selected: typeof rows) =>
-    selected
-      .map((row) => row.day)
-      .sort()
-      .at(0) ?? null;
   const aggregate = (selected: typeof rows) => {
     const now = within(selected, filters.range);
     const before = within(selected, baseline);
@@ -62,9 +57,6 @@ export function sampleGeography(filters: GeographyFilters, baselines: BaselineRa
       latest_date: latest(now),
       previous_latest_date: latest(before),
       second_latest_date: latest(earlier),
-      earliest_date: earliest(now),
-      previous_earliest_date: earliest(before),
-      second_earliest_date: earliest(earlier),
     };
   };
   const locations = [...new Set(rows.map((row) => (filters.country ? row.region : row.country)))];

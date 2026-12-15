@@ -48,9 +48,6 @@ function ranking(compare = "previous", partial = false) {
       latest_date: partial ? "2026-11-05" : range.to,
       previous_latest_date: plan.slots[0].range?.to ?? null,
       second_latest_date: plan.slots[1].range?.to ?? null,
-      earliest_date: range.from,
-      previous_earliest_date: plan.slots[0].range?.from ?? null,
-      second_earliest_date: plan.slots[1].range?.from ?? null,
     })),
   };
   const { channel, names, breakdown } = paidMarketingOptions(params);

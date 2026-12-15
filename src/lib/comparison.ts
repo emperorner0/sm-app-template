@@ -349,66 +349,41 @@ function trailingDays(range: DateRange, latest: string | null): number {
   return latest === null ? rangeLength(range) : rangeLength({ from: latest, to: range.to }) - 1;
 }
 
-/** Days at the start of a period before its earliest date with rows: all of them when it has none. */
-function leadingDays(range: DateRange, earliest: string | null): number {
-  return earliest === null ? rangeLength(range) : rangeLength({ from: range.from, to: earliest }) - 1;
-}
-
-/** Each period's earliest date with rows, and the store's current date, when the caller knows them. */
-export type CoverageEdges = {
-  earliest?: string | null;
-  baselineEarliest?: string | null;
-  today?: string;
-};
-
 /**
  * Whether the two periods' totals can be compared. Data loads in date order,
  * so a day that has not loaded yet is missing from the end of the selected
  * period, where it would read as a decline, and a selection that reaches the
- * store's today ends with a day still in progress. A comparison that starts
- * before the data does (a store whose history begins inside it) is missing days
- * from its start, where they would read as growth. Gaps inside a period are
- * days without activity, so they do not hide changes. `latest` and
- * `baselineLatest` are each period's latest date with rows, and `edges` their
- * earliest, or null. Position-aligned periods must also have equal lengths;
- * calendar-aligned ones (a month against the previous month) may not. Returns
- * why changes are hidden, or null when they can show.
+ * store's `today` ends with a day still in progress. Earlier gaps are not
+ * unloaded days, so they do not hide changes. `latest` and `baselineLatest` are
+ * each period's latest date with rows, or null. Position-aligned periods must
+ * also have equal lengths; calendar-aligned ones (a month against the previous
+ * month) may not. Returns why changes are hidden, or null when they can show.
  */
 export function coverageIssue(
   range: DateRange,
   baseline: DateRange,
   latest: string | null,
   baselineLatest: string | null,
-  alignment: Alignment = "position",
-  edges: CoverageEdges = {},
+  alignment: Alignment,
+  today: string,
 ): string | null {
   const length = rangeLength(range);
   const baselineLength = rangeLength(baseline);
   if (alignment === "position" && length !== baselineLength)
     return `Changes are hidden because the periods differ in length: ${dayCount(length)} selected, ${dayCount(baselineLength)} compared.`;
-  if (edges.today !== undefined && range.to >= edges.today)
+  if (range.to >= today)
     return "Changes are hidden because the selected period includes today, which may be incomplete. They show once the period has ended in the store's time zone.";
   const missing = trailingDays(range, latest);
   const baselineMissing = trailingDays(baseline, baselineLatest);
-  if (missing > baselineMissing)
-    return `Changes are hidden because the selected period has no rows for its last ${dayCount(missing)}, ${baselineMissing ? `and the comparison for only its last ${dayCount(baselineMissing)}` : "while the comparison has rows through its end"}. Days missing at the end are often ones that have not loaded yet, not zeros.`;
-  // A comparison with no rows at all compares with nothing; only a late start is a partial period.
-  const baselineEarliest = edges.baselineEarliest ?? null;
-  if (baselineEarliest === null || edges.earliest === undefined) return null;
-  const late = leadingDays(baseline, baselineEarliest);
-  const selectedLate = leadingDays(range, edges.earliest);
-  if (late <= selectedLate) return null;
-  return `Changes are hidden because the comparison has no rows for its first ${dayCount(late)}, ${selectedLate ? `and the selected period for only its first ${dayCount(selectedLate)}` : "while the selected period has rows from its start"}. Days missing at the start are often before the data begins, not zeros.`;
+  if (missing <= baselineMissing) return null;
+  return `Changes are hidden because the selected period has no rows for its last ${dayCount(missing)}, ${baselineMissing ? `and the comparison for only its last ${dayCount(baselineMissing)}` : "while the comparison has rows through its end"}. Days missing at the end are often ones that have not loaded yet, not zeros.`;
 }
 
-/** Each period's earliest and latest date with rows, as period-sql's PERIOD_COVERAGE selects them. */
+/** Each period's latest date with rows, as period-sql's PERIOD_COVERAGE selects them. */
 export type PeriodCoverage = {
   latest_date: string | null;
   previous_latest_date: string | null;
   second_latest_date?: string | null;
-  earliest_date: string | null;
-  previous_earliest_date: string | null;
-  second_earliest_date?: string | null;
 };
 
 export type PeriodChanges = { show: boolean; issue: string | null };
@@ -423,15 +398,11 @@ export function periodChanges(
   range: DateRange,
   baseline: DateRange | null | undefined,
   coverage: PeriodCoverage | null | undefined,
-  alignment: Alignment = "position",
-  today?: string,
+  alignment: Alignment,
+  today: string,
 ): PeriodChanges {
   if (!baseline || !coverage) return { show: false, issue: null };
-  const issue = coverageIssue(range, baseline, coverage.latest_date, coverage.previous_latest_date, alignment, {
-    earliest: coverage.earliest_date,
-    baselineEarliest: coverage.previous_earliest_date,
-    today,
-  });
+  const issue = coverageIssue(range, baseline, coverage.latest_date, coverage.previous_latest_date, alignment, today);
   return { show: issue === null, issue };
 }
 
@@ -447,12 +418,7 @@ export function slotChanges(
       plan.range,
       b.range,
       coverage
-        ? {
-            latest_date: coverage.latest_date,
-            previous_latest_date: coverage.second_latest_date ?? null,
-            earliest_date: coverage.earliest_date,
-            previous_earliest_date: coverage.second_earliest_date ?? null,
-          }
+        ? { latest_date: coverage.latest_date, previous_latest_date: coverage.second_latest_date ?? null }
         : coverage,
       b.alignment,
       plan.today,

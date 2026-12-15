@@ -62,7 +62,7 @@ export async function queryPaidSummary(filters: PaidMarketingFilters, baselines:
     sql: `WITH grouped AS (
       SELECT
         ${AD_PERIOD_SUMS},
-        ${period.coverage}
+        ${period.latest}
       FROM ${warehouse.table(AD_RELATION)}
       WHERE sm_store_id = @store_id
         AND ${period.rows}
@@ -97,7 +97,7 @@ export async function querySpendBreakdown(
     sql: `WITH grouped AS (
       SELECT ${selection.key} AS dimension_key, MAX(${selection.label}) AS label,
         ${period.sum("ad_spend", "spend")},
-        ${period.coverage}
+        ${period.latest}
       FROM ${warehouse.table(AD_RELATION)}
       WHERE sm_store_id = @store_id
         AND ${period.rows}

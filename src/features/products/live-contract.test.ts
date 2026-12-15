@@ -10,7 +10,7 @@ const fields = [
     type: "NUMERIC",
   })),
   ...["product_key", "label", "reference"].map((name) => ({ name, type: "STRING" })),
-  ...periodColumns(["latest_date", "earliest_date"]).map((name) => ({ name, type: "DATE" })),
+  ...periodColumns(["latest_date"]).map((name) => ({ name, type: "DATE" })),
   { name: "matched_count", type: "INT64" },
 ];
 const row = {

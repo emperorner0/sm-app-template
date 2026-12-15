@@ -45,14 +45,7 @@ function makeCreative(overrides: Partial<Creative> = {}): Creative {
   };
 }
 
-const COVERAGE = {
-  latest_date: "2026-09-28",
-  previous_latest_date: null,
-  second_latest_date: null,
-  earliest_date: "2026-09-01",
-  previous_earliest_date: null,
-  second_earliest_date: null,
-};
+const COVERAGE = { latest_date: "2026-09-28", previous_latest_date: null, second_latest_date: null };
 
 describe("findSelectedCreative", () => {
   const offPage = makeCreative({ creativeId: "crv-9", title: "Off page" });

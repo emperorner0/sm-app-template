@@ -8,6 +8,7 @@ import type { Polarity } from "@/lib/comparison";
 import { decimalToNumber, ratio, toUnits } from "@/lib/data/decimal";
 import { bq, toChartNumber } from "@/lib/data/decode";
 import { periodFields, periodSql, type PeriodPrefix } from "@/lib/data/period-sql";
+import { formatPoints } from "@/lib/format";
 
 export type AdTotals = {
   /** NUMERIC, exact decimal text: SUM(ad_spend). */
@@ -92,3 +93,11 @@ export const AD_POLARITY = {
   cpo: "lower",
   ctr: "higher",
 } as const satisfies Record<string, Polarity>;
+
+/**
+ * How a change in an ad measure reads. CTR is a rate, so its change is in percentage points
+ * (2.00% to 2.50% is +0.50 pts), never a percent of a percent; others keep their own `format`.
+ */
+export function adChangeFormat<T>(measure: string, format: (value: T | null) => string): (value: T | null) => string {
+  return measure === "ctr" ? (value) => formatPoints(value === null ? null : Number(value)) : format;
+}

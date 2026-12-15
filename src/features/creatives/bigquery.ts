@@ -18,7 +18,7 @@ import type { Warehouse } from "@/lib/data/warehouse.server";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { z } from "zod";
 import { bq, decodeRows } from "@/lib/data/decode";
-import { PERIOD_COVERAGE, PERIOD_PREFIXES, periodParams, periodSql } from "@/lib/data/period-sql";
+import { coverageRollup, PERIOD_COVERAGE, PERIOD_PREFIXES, periodParams, periodSql } from "@/lib/data/period-sql";
 import { AD_PERIOD_SUMS } from "@/lib/ad-totals";
 import { GRAIN_SQL } from "@/lib/time-grain";
 import type { Creative, CreativeSummary, CreativesData, CreativesFilters } from "./queries";
@@ -258,7 +258,7 @@ export async function queryCreatives(filters: CreativesFilters, baselines: Basel
           ${latest(`COALESCE(${httpsUrl("ad_creative_facebook_url")}, ${httpsUrl("ad_creative_instagram_url")})`)} AS ad_url,
           MAX(ad_creative_call_to_action_type) AS call_to_action,
         ${AD_PERIOD_SUMS},
-        ${period.coverage}
+        ${period.latest}
         FROM ${table}
         WHERE sm_store_id = @store_id
           AND ${scopeRows(names)}
@@ -313,9 +313,6 @@ export async function queryCreatives(filters: CreativesFilters, baselines: Basel
           latest_date: first.latest_date,
           previous_latest_date: first.previous_latest_date,
           second_latest_date: first.second_latest_date,
-          earliest_date: first.earliest_date,
-          previous_earliest_date: first.previous_earliest_date,
-          second_earliest_date: first.second_earliest_date,
         }
       : null,
   };
@@ -347,7 +344,7 @@ export async function queryCreativeSummary(
           ad_creative_id AS creative_id,
           ${AD_PLATFORM_SQL} AS channel,
         ${AD_PERIOD_SUMS},
-        ${period.coverage}
+        ${period.latest}
         FROM ${table}
         WHERE sm_store_id = @store_id
           AND ${scopeRows(names)}
@@ -369,12 +366,7 @@ export async function queryCreativeSummary(
         SUM(revenue) AS revenue, SUM(previous_revenue) AS previous_revenue, SUM(second_revenue) AS second_revenue,
         COUNTIF(spend > 0) AS creatives, COUNTIF(previous_spend > 0) AS previous_creatives, COUNTIF(second_spend > 0) AS second_creatives,
         COUNTIF(launch_week IS NOT NULL AND spend > 0) AS new_creatives,
-        MAX(group_latest_date) AS latest_date,
-        MAX(group_previous_latest_date) AS previous_latest_date,
-        MAX(group_second_latest_date) AS second_latest_date,
-        MIN(group_earliest_date) AS earliest_date,
-        MIN(group_previous_earliest_date) AS previous_earliest_date,
-        MIN(group_second_earliest_date) AS second_earliest_date
+        ${coverageRollup()}
       FROM scoped
       GROUP BY GROUPING SETS ((has_creative), (has_creative, format), (has_creative, launch_week))
       ORDER BY kind, has_creative DESC, spend DESC NULLS LAST, format, launch_week`,

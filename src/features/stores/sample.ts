@@ -21,7 +21,6 @@ export function sampleStoreComparison(
       orders: rows.length ? String(rows.reduce((sum, row) => sum + row.order_count, 0)) : null,
       spend: rows.length ? fromUnits(rows.reduce((sum, row) => sum + row.ad_spend_cents, 0n) * 10_000_000n) : null,
       latest: rows.at(-1)?.date ?? null,
-      earliest: rows[0]?.date ?? null,
     };
   }
   return decodeRows(
@@ -44,9 +43,6 @@ export function sampleStoreComparison(
         latest_date: current.latest,
         previous_latest_date: previous.latest,
         second_latest_date: second.latest,
-        earliest_date: current.earliest,
-        previous_earliest_date: previous.earliest,
-        second_earliest_date: second.earliest,
       };
     }),
     STORES_RELATION,

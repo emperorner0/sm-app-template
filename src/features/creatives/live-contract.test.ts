@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { expectEveryQueryScopedTo, goLive, rowsResponse } from "../../../tests/helpers/live";
 import type { BaselineRanges } from "@/lib/comparison";
 import { AD_PLATFORM_SQL as PLATFORM } from "@/lib/data/channel-sql";
-import { PERIOD_PREFIXES as PERIODS, periodColumns } from "@/lib/data/period-sql";
+import { PERIOD_PREFIXES as PERIODS } from "@/lib/data/period-sql";
 
 const FIELDS = [
   ...[
@@ -25,7 +25,7 @@ const FIELDS = [
     { name: `${prefix}clicks`, type: "INTEGER" },
     ...["conversions", "revenue", "roas", "cpo", "ctr"].map((name) => ({ name: `${prefix}${name}`, type: "FLOAT" })),
   ]),
-  ...periodColumns(["latest_date", "earliest_date"]).map((name) => ({ name, type: "DATE" })),
+  ...["latest_date", "previous_latest_date", "second_latest_date"].map((name) => ({ name, type: "DATE" })),
 ];
 const ROW = {
   creative_id: "cr1",
@@ -163,9 +163,6 @@ describe("creatives, live", () => {
       latest_date: "2026-09-02",
       previous_latest_date: "2026-08-31",
       second_latest_date: null,
-      earliest_date: null,
-      previous_earliest_date: null,
-      second_earliest_date: null,
     });
     expect(data.truncated).toBe(false);
 
@@ -425,7 +422,7 @@ describe("creatives, live", () => {
         { name: `${prefix}creatives`, type: "INTEGER" },
       ]),
       { name: "new_creatives", type: "INTEGER" },
-      ...periodColumns(["latest_date", "earliest_date"]).map((name) => ({ name, type: "DATE" })),
+      ...["latest_date", "previous_latest_date", "second_latest_date"].map((name) => ({ name, type: "DATE" })),
     ];
     const fake = await goLive({
       submit: () =>

@@ -44,10 +44,7 @@ export function StoreComparisonTable({
         const incomplete = localToday !== null && range.to >= localToday;
         const previous = summary?.[slotColumn(slot, "revenue")];
         const change = compareValues(summary?.revenue ?? null, previous ?? null);
-        const issue =
-          compared && incomplete
-            ? "Today may be incomplete. Changes are hidden until the selected period has ended in this store's local time."
-            : coverage.issue;
+        const { issue } = coverage;
         if (issue) notes.push({ id: store.id, label: store.label, issue });
         const status = !summary?.latest_date
           ? "No rows in selected period"
