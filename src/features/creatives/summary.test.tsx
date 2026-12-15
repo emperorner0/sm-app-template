@@ -43,6 +43,14 @@ describe("creative summary", () => {
     });
   });
 
+  it("has no cost per conversion without spend or without conversions, so neither ranks as the cheapest", () => {
+    expect(adRatios(group("0", 0, { conversions: 4 })).cpo).toBeNull();
+    expect(adRatios(group("-5", 0, { conversions: 4 })).cpo).toBeNull();
+    expect(adRatios(group("100", 0, { conversions: 0 })).cpo).toBeNull();
+    expect(adRatios(group("100", 0, { conversions: -2 })).cpo).toBeNull();
+    expect(adRatios(group("100", 0, { conversions: 0.5 })).cpo).toBe(200);
+  });
+
   it("keeps unlinked spend visible even when no creative can be ranked", () => {
     render(
       <CreativeSummaryView summary={summary({ totals: null, uncoveredSpend: "120" })} range={range} currency="USD" />,
@@ -80,6 +88,9 @@ describe("creative summary", () => {
       latest_date: range.to,
       previous_latest_date: first.range?.to ?? null,
       second_latest_date: second.range?.to ?? null,
+      earliest_date: range.from,
+      previous_earliest_date: first.range?.from ?? null,
+      second_earliest_date: second.range?.from ?? null,
     };
     render(<CreativeSummaryView summary={summary({ coverage })} plan={plan} range={range} currency="USD" />);
     const roas = screen

@@ -129,7 +129,7 @@ export async function queryProducts(
         ARRAY_AGG(${dimension.label} ORDER BY order_processed_at_local_datetime DESC, ${dimension.label} DESC LIMIT 1)[OFFSET(0)] AS label,
         MAX(${dimension.reference}) AS reference,
         ${measures.map(([name, column]) => period.sum(column, name)).join(",\n")},
-        ${period.latest},
+        ${period.coverage},
         -- The search: a title containing it, or an exact product, variant or SKU ID.
         LOGICAL_OR(@q = ''
           OR STRPOS(LOWER(IFNULL(product_title, '')), LOWER(@q)) > 0
@@ -143,7 +143,6 @@ export async function queryProducts(
     )
     SELECT ${PERIOD_COVERAGE},
       ${measures.flatMap(([name]) => [`SUM(${name}) OVER () AS total_${name}`, `SUM(previous_${name}) OVER () AS total_previous_${name}`, `SUM(second_${name}) OVER () AS total_second_${name}`]).join(",\n")},
-      MIN(${sort}) OVER () AS minimum_value,
       COUNTIF(${eligible}) OVER () AS matched_count
     FROM grouped ${filters.entity ? "WHERE product_key = @entity" : ""}
     -- Rank only eligible rows after computing full totals and coverage.

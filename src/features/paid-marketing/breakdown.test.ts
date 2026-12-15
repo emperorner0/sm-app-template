@@ -4,6 +4,7 @@ import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import { sampleSpendBreakdown } from "./sample";
 import { sumDecimals } from "@/lib/data/decimal";
 import { AD_PLATFORM_SQL } from "@/lib/data/channel-sql";
+import { periodColumns } from "@/lib/data/period-sql";
 
 const filters = { storeId: "sample-store-a", range: { from: "2026-09-01", to: "2026-09-07" }, channel: null };
 const baseline = { from: "2025-09-01", to: "2025-09-07" };
@@ -14,7 +15,7 @@ const fields = [
     name,
     type: "NUMERIC",
   })),
-  ...["latest_date", "previous_latest_date", "second_latest_date"].map((name) => ({ name, type: "DATE" })),
+  ...periodColumns(["latest_date", "earliest_date"]).map((name) => ({ name, type: "DATE" })),
 ];
 
 it("reconciles sample spend and platform-filtered campaign shares without changing the denominator", async () => {

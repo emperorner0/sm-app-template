@@ -16,13 +16,19 @@ const data = (days: OverviewDay[]): OverviewData => ({
   purchases: null,
   revenue: null,
   latestDate: days.at(-1)?.date ?? null,
+  earliestDate: days[0]?.date ?? null,
 });
 const filters = { storeId: "sample-store-a", range: { from: "2026-09-01", to: "2026-09-04" } };
 const period = { mode: "previous" as const, range: { from: "2026-08-28", to: "2026-08-31" } };
 const report = (current: OverviewDay[], previous: OverviewDay[]): OverviewSlice => ({
   current: data(current),
   comparison: { data: data(previous), error: null },
-  coverage: { latest_date: "2026-09-04", previous_latest_date: "2026-08-31" },
+  coverage: {
+    latest_date: "2026-09-04",
+    previous_latest_date: "2026-08-31",
+    earliest_date: "2026-09-01",
+    previous_earliest_date: "2026-08-28",
+  },
 });
 
 it("ranks signed daily contributions by exact magnitude, including changes below float precision", () => {
@@ -61,7 +67,15 @@ it("does not summarize disabled, failed or incomparable periods", () => {
   expect(largestRevenueChanges({ ...value, coverage: null }, filters, period)).toEqual([]);
   expect(
     largestRevenueChanges(
-      { ...value, coverage: { latest_date: "2026-09-03", previous_latest_date: "2026-08-31" } },
+      {
+        ...value,
+        coverage: {
+          latest_date: "2026-09-03",
+          previous_latest_date: "2026-08-31",
+          earliest_date: "2026-09-01",
+          previous_earliest_date: "2026-08-28",
+        },
+      },
       filters,
       period,
     ),

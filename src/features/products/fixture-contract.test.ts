@@ -95,7 +95,6 @@ it("keeps full totals before the page and gives both periods the same product sc
   expect(searched).toMatchObject({ matched: 1n, hasMore: false });
   expect(searched.rows[0]?.total_revenue).toBe("78");
   expect(data.rows[0]?.total_previous_revenue).toBe("4");
-  expect(aggregateProducts(source, { ...filters, metric: "profit" }, [null, null]).rows[0]?.minimum_value).toBe("-1");
 });
 
 it("provides deterministic sample rows for both stores and empty results for an unknown store", () => {

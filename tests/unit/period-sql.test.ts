@@ -1,5 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { PERIOD_COVERAGE, periodColumns, periodFields, periodParams, periodSql } from "@/lib/data/period-sql";
+import {
+  GROUP_COVERAGE_COLUMNS,
+  PERIOD_COVERAGE,
+  periodColumns,
+  periodFields,
+  periodParams,
+  periodSql,
+} from "@/lib/data/period-sql";
 
 describe("period SQL", () => {
   const range = { from: "2026-09-01", to: "2026-09-07" };
@@ -47,15 +54,18 @@ describe("period SQL", () => {
     expect(period.sum("ad_spend", "spend")).toMatch(
       /AS spend,\s+SUM\(IF\(@compare AND date BETWEEN .*\) AS previous_spend,\s+SUM\(IF\(@compare_b AND date BETWEEN @second_from AND @second_to, ad_spend, NULL\)\) AS second_spend$/,
     );
-    expect(period.latest).toContain("MAX(IF(@compare AND date BETWEEN @baseline_from AND @baseline_to, date, NULL))");
-    expect(period.latest).toContain("MAX(IF(@compare_b AND date BETWEEN @second_from AND @second_to, date, NULL))");
+    expect(period.coverage).toContain("MAX(IF(@compare AND date BETWEEN @baseline_from AND @baseline_to, date, NULL))");
+    expect(period.coverage).toContain("MAX(IF(@compare_b AND date BETWEEN @second_from AND @second_to, date, NULL))");
+    expect(period.coverage).toContain("MIN(IF(@compare AND date BETWEEN @baseline_from AND @baseline_to, date, NULL))");
     // The coverage columns the grouping adds are replaced by the overall dates coverageIssue() reads.
-    for (const column of ["group_latest_date", "group_previous_latest_date", "group_second_latest_date"])
-      expect(period.latest).toContain(column);
+    for (const column of GROUP_COVERAGE_COLUMNS) {
+      expect(period.coverage).toContain(`AS ${column}`);
+      expect(PERIOD_COVERAGE).toContain(column);
+    }
+    expect(PERIOD_COVERAGE).toMatch(/^\* EXCEPT \(group_latest_date, [^)]*group_second_earliest_date\)/);
     expect(PERIOD_COVERAGE).toMatch(
-      /EXCEPT \(group_latest_date, group_previous_latest_date, group_second_latest_date\)/,
+      /AS latest_date,[\s\S]*AS previous_latest_date,[\s\S]*AS second_latest_date,[\s\S]*MIN\(group_earliest_date\) OVER \(\) AS earliest_date,[\s\S]*AS second_earliest_date$/,
     );
-    expect(PERIOD_COVERAGE).toMatch(/AS latest_date,[\s\S]*AS previous_latest_date,[\s\S]*AS second_latest_date$/);
     expect(period.rows).not.toMatch(/BETWEEN @second_from AND @end_date|BETWEEN @baseline_from AND @end_date/);
   });
 

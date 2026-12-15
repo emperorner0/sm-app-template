@@ -98,5 +98,6 @@ export function toOverviewData(rows: OverviewRowData[]): OverviewData {
         }
       : null,
     latestDate: first?.latest_date ?? null,
+    earliestDate: first?.date ?? null,
   };
 }

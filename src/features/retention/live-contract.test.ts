@@ -39,6 +39,22 @@ it("reads one unsegmented slice per channel/age and filters out incomplete calen
     parameterValue: { value: "2025-10-01" },
   });
 });
+it("lists the channels of the unsegmented cohorts it reads, with no separate scan for them", async () => {
+  const fake = await goLive({
+    submit: () =>
+      rowsResponse(fields, [
+        { ...row, channel: "online_dtc" },
+        { ...row, channel: "amazon" },
+        { ...row, channel: "online_dtc", month_age: "1" },
+        { ...row, channel: "(none)", cohort_month: "2026-02-01" },
+      ]),
+  });
+  const { getRetentionChannels } = await import("./queries");
+  expect(await getRetentionChannels(filters.storeId, filters.asOf)).toEqual(["(none)", "amazon", "online_dtc"]);
+  const names = fake.submitted().map((query) => query.labels.sm_query);
+  expect(names).toEqual(["retention_cohorts"]);
+  expect(fake.submitted(0).query).toContain("acquisition_order_filter_dimension = 'no_filters'");
+});
 it("rejects truncated cohort data", async () => {
   await goLive({
     submit: () =>

@@ -109,10 +109,17 @@ export function formatPercent(value: number | null): string {
   return value === null || !Number.isFinite(value) ? EMPTY_VALUE : percent.format(value);
 }
 
+/** A difference between two rates, in percentage points: 0.005 (2.50% less 2.00%) is "0.50 pts". */
+export function formatPoints(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? EMPTY_VALUE : `${twoDecimals.format(value * 100)} pts`;
+}
+
 /** A share of a whole, to the whole percent: "52%", or "under 1%" rather than a rounded zero. */
 export function formatShare(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return EMPTY_VALUE;
-  return value > 0 && value < 0.005 ? `under ${wholePercent.format(0.01)}` : wholePercent.format(value);
+  if (value > 0 && value < 0.005) return `under ${wholePercent.format(0.01)}`;
+  if (value < 0 && value > -0.005) return `above ${wholePercent.format(-0.01)}`;
+  return wholePercent.format(value);
 }
 
 /** Input is already a percentage, preserving exact decimal comparison results. */

@@ -61,8 +61,8 @@ export function periodSql(day: string) {
     /** `column` summed in each period, as `name`, `previous_name` and `second_name`. */
     sum: (column: string, name: string) =>
       `SUM(IF(${selected}, ${column}, NULL)) AS ${name},\n        SUM(IF(${compared}, ${column}, NULL)) AS previous_${name},\n        SUM(IF(${second}, ${column}, NULL)) AS second_${name}`,
-    /** Each group's latest date with rows in each period; select PERIOD_COVERAGE above the grouping. */
-    latest: `MAX(IF(${selected}, ${day}, NULL)) AS group_latest_date,\n        MAX(IF(${compared}, ${day}, NULL)) AS group_previous_latest_date,\n        MAX(IF(${second}, ${day}, NULL)) AS group_second_latest_date`,
+    /** Each group's earliest and latest date with rows in each period; select PERIOD_COVERAGE above the grouping. */
+    coverage: `MAX(IF(${selected}, ${day}, NULL)) AS group_latest_date,\n        MAX(IF(${compared}, ${day}, NULL)) AS group_previous_latest_date,\n        MAX(IF(${second}, ${day}, NULL)) AS group_second_latest_date,\n        MIN(IF(${selected}, ${day}, NULL)) AS group_earliest_date,\n        MIN(IF(${compared}, ${day}, NULL)) AS group_previous_earliest_date,\n        MIN(IF(${second}, ${day}, NULL)) AS group_second_earliest_date`,
   };
 }
 
@@ -101,15 +101,31 @@ export function periodFields<const N extends string, D, const P extends string =
   >;
 }
 
-/** Above the grouping: its columns, plus each period's latest date across all groups. */
-export const PERIOD_COVERAGE = `* EXCEPT (group_latest_date, group_previous_latest_date, group_second_latest_date),
+/** The per-group columns periodSql().coverage writes, which PERIOD_COVERAGE replaces with overall dates. */
+export const GROUP_COVERAGE_COLUMNS = [
+  "group_latest_date",
+  "group_previous_latest_date",
+  "group_second_latest_date",
+  "group_earliest_date",
+  "group_previous_earliest_date",
+  "group_second_earliest_date",
+] as const;
+
+/** Above the grouping: its columns, plus each period's earliest and latest date across all groups. */
+export const PERIOD_COVERAGE = `* EXCEPT (${GROUP_COVERAGE_COLUMNS.join(", ")}),
       MAX(group_latest_date) OVER () AS latest_date,
       MAX(group_previous_latest_date) OVER () AS previous_latest_date,
-      MAX(group_second_latest_date) OVER () AS second_latest_date`;
+      MAX(group_second_latest_date) OVER () AS second_latest_date,
+      MIN(group_earliest_date) OVER () AS earliest_date,
+      MIN(group_previous_earliest_date) OVER () AS previous_earliest_date,
+      MIN(group_second_earliest_date) OVER () AS second_earliest_date`;
 
 /** Row fields that PERIOD_COVERAGE adds, for coverageIssue(). */
 export const periodCoverageFields = {
   latest_date: bq.date().nullable(),
   previous_latest_date: bq.date().nullable(),
   second_latest_date: bq.date().nullable(),
+  earliest_date: bq.date().nullable(),
+  previous_earliest_date: bq.date().nullable(),
+  second_earliest_date: bq.date().nullable(),
 };

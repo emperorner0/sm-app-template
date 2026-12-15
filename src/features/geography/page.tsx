@@ -412,6 +412,11 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
                               advertising reach. Dates without matching orders remain gaps, not zeros.
                             </p>
                             <p>
+                              Net revenue is each order&apos;s own: its refunds count on the order&apos;s date, not the
+                              dates refunds were issued. Overview counts refunds on the day they are issued, so its net
+                              revenue for the same dates can differ.
+                            </p>
+                            <p>
                               All groups, including unknown, unmapped and any remainder,{" "}
                               {reconciled ? "reconcile to the independent total" : "have an unreconciled difference"}.
                               Table pagination does not change totals.{" "}

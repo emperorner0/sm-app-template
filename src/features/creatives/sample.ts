@@ -303,7 +303,7 @@ function creativeDelivery(storeId: string, range: DateRange, creatives: readonly
   });
 }
 
-type Sums = Day & { latest: string };
+type Sums = Day & { latest: string; earliest: string };
 type Periods = [Sums | null, Sums | null, Sums | null];
 /** One live `grouped` row: a creative on its platform, or (creative null) a platform's delivery with no creative. */
 type Grouped<C extends SampleCreative | null = SampleCreative | null> = {
@@ -343,6 +343,7 @@ function grouped(
         conversions: (before?.conversions ?? 0) + row.day.conversions,
         revenue: (before?.revenue ?? 0) + row.day.revenue,
         latest: before && before.latest > row.date ? before.latest : row.date,
+        earliest: before && before.earliest < row.date ? before.earliest : row.date,
       };
       sums.set(group, periods);
     }
@@ -379,7 +380,7 @@ function wireRatios(sums: Sums | null, prefix: PeriodPrefix) {
   const spend = sums ? Number(sums.spendCents) / 100 : 0;
   return {
     [`${prefix}roas`]: sums ? ratio(sums.revenue, spend) : null,
-    [`${prefix}cpo`]: sums ? ratio(spend, sums.conversions) : null,
+    [`${prefix}cpo`]: sums && spend > 0 && sums.conversions > 0 ? ratio(spend, sums.conversions) : null,
     [`${prefix}ctr`]: sums ? ratio(Number(sums.clicks), Number(sums.impressions)) : null,
   };
 }
@@ -390,7 +391,19 @@ function coverage(groups: Grouped[]) {
       const date = group.periods[slot]?.latest ?? null;
       return date !== null && (max === null || date > max) ? date : max;
     }, null);
-  return { latest_date: latest(0), previous_latest_date: latest(1), second_latest_date: latest(2) };
+  const earliest = (slot: 0 | 1 | 2) =>
+    groups.reduce<string | null>((min, group) => {
+      const date = group.periods[slot]?.earliest ?? null;
+      return date !== null && (min === null || date < min) ? date : min;
+    }, null);
+  return {
+    latest_date: latest(0),
+    previous_latest_date: latest(1),
+    second_latest_date: latest(2),
+    earliest_date: earliest(0),
+    previous_earliest_date: earliest(1),
+    second_earliest_date: earliest(2),
+  };
 }
 
 function sortValue(row: Record<string, string | null>, sort: CreativeSort): number | null {
@@ -491,8 +504,9 @@ export async function sampleCreativeSummary(
               conversions: acc.conversions + sums.conversions,
               revenue: acc.revenue + sums.revenue,
               latest: sums.latest > acc.latest ? sums.latest : acc.latest,
+              earliest: !acc.earliest || sums.earliest < acc.earliest ? sums.earliest : acc.earliest,
             }),
-            { spendCents: 0n, impressions: 0n, clicks: 0n, conversions: 0, revenue: 0, latest: "" },
+            { spendCents: 0n, impressions: 0n, clicks: 0n, conversions: 0, revenue: 0, latest: "", earliest: "" },
           )
         : null;
     };

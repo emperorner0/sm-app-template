@@ -49,10 +49,13 @@ const ORDER_BY: Record<CreativeSort, string> = {
 
 const period = periodSql("date");
 
-/** Ratios of each period's sums, never an average of daily ratios. */
+/**
+ * Ratios of each period's sums, never an average of daily ratios. Cost per order needs spend and
+ * orders: without spend it is unknown, not free, so it sorts last instead of first.
+ */
 const PERIOD_RATIOS = PERIOD_PREFIXES.map(
   (prefix) => `SAFE_DIVIDE(${prefix}revenue, ${prefix}spend) AS ${prefix}roas,
-      SAFE_DIVIDE(${prefix}spend, ${prefix}conversions) AS ${prefix}cpo,
+      IF(${prefix}spend > 0 AND ${prefix}conversions > 0, ${prefix}spend / ${prefix}conversions, NULL) AS ${prefix}cpo,
       SAFE_DIVIDE(${prefix}clicks, ${prefix}impressions) AS ${prefix}ctr`,
 ).join(",\n      ");
 
@@ -255,7 +258,7 @@ export async function queryCreatives(filters: CreativesFilters, baselines: Basel
           ${latest(`COALESCE(${httpsUrl("ad_creative_facebook_url")}, ${httpsUrl("ad_creative_instagram_url")})`)} AS ad_url,
           MAX(ad_creative_call_to_action_type) AS call_to_action,
         ${AD_PERIOD_SUMS},
-        ${period.latest}
+        ${period.coverage}
         FROM ${table}
         WHERE sm_store_id = @store_id
           AND ${scopeRows(names)}
@@ -310,6 +313,9 @@ export async function queryCreatives(filters: CreativesFilters, baselines: Basel
           latest_date: first.latest_date,
           previous_latest_date: first.previous_latest_date,
           second_latest_date: first.second_latest_date,
+          earliest_date: first.earliest_date,
+          previous_earliest_date: first.previous_earliest_date,
+          second_earliest_date: first.second_earliest_date,
         }
       : null,
   };
@@ -341,7 +347,7 @@ export async function queryCreativeSummary(
           ad_creative_id AS creative_id,
           ${AD_PLATFORM_SQL} AS channel,
         ${AD_PERIOD_SUMS},
-        ${period.latest}
+        ${period.coverage}
         FROM ${table}
         WHERE sm_store_id = @store_id
           AND ${scopeRows(names)}
@@ -365,7 +371,10 @@ export async function queryCreativeSummary(
         COUNTIF(launch_week IS NOT NULL AND spend > 0) AS new_creatives,
         MAX(group_latest_date) AS latest_date,
         MAX(group_previous_latest_date) AS previous_latest_date,
-        MAX(group_second_latest_date) AS second_latest_date
+        MAX(group_second_latest_date) AS second_latest_date,
+        MIN(group_earliest_date) AS earliest_date,
+        MIN(group_previous_earliest_date) AS previous_earliest_date,
+        MIN(group_second_earliest_date) AS second_earliest_date
       FROM scoped
       GROUP BY GROUPING SETS ((has_creative), (has_creative, format), (has_creative, launch_week))
       ORDER BY kind, has_creative DESC, spend DESC NULLS LAST, format, launch_week`,

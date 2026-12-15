@@ -19,7 +19,8 @@ import type { KpiDelta } from "./kpi-card";
  * One change for a KPI card or a table cell. `better` comes from the measure's
  * own definition: it decides the color, so a rise in refunds never reads as
  * good. `label` names the baseline the row compares with ("vs previous 28
- * days"); slotDeltas() builds it from each plan slot.
+ * days"); slotDeltas() builds it from each plan slot. `formatChange` formats the
+ * difference when its unit is not the value's: a rate changes in points.
  */
 export function kpiDelta<T extends MetricValue>(
   current: T | null,
@@ -27,11 +28,12 @@ export function kpiDelta<T extends MetricValue>(
   format: (value: T | null) => string,
   better: Polarity,
   label = "vs comparison",
+  formatChange: (value: T | null) => string = format,
 ): KpiDelta & Pick<MetricChange<T>, "difference" | "percent"> {
   const change = compareValues(current, baseline);
   let display = baseline === null ? "No comparison value" : "No current value";
   if (change.difference !== null) {
-    const amount = `${change.direction === "up" ? "+" : ""}${format(change.difference)}`;
+    const amount = `${change.direction === "up" ? "+" : ""}${formatChange(change.difference)}`;
     const relative =
       change.percent !== null
         ? formatChangePercent(change.percent)

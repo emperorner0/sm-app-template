@@ -432,6 +432,7 @@ export function CommerceVisuals({
           tableView={children}
           title="Time to fulfill and deliver"
           description="Estimated median hours for each order creation week. The table shows how many shipments had each timestamp."
+          definition="Orders still waiting count at their wait so far. A week shows Unknown while one of them could still change its median."
           dated
           axis="Order creation week"
           rows={rows}

@@ -58,6 +58,8 @@ export type OverviewData = {
   purchases: PurchaseMix | null;
   /** Latest date with rows in this query, from MAX(date). Null when the range is empty. */
   latestDate: string | null;
+  /** Earliest date with rows in this query (the rows come in date order). Null when the range is empty. */
+  earliestDate: string | null;
 };
 
 export async function getOverview(filters: OverviewFilters): Promise<OverviewData> {
@@ -98,11 +100,19 @@ export type OverviewSlice = {
 
 export function overviewSlice(report: OverviewReport, slot: 0 | 1): OverviewSlice {
   const comparison = report.baselines[slot];
-  const latest = slot === 0 ? report.coverage.previous_latest_date : (report.coverage.second_latest_date ?? null);
+  const { coverage } = report;
   return {
     current: report.current,
     comparison,
-    coverage: comparison?.data ? { latest_date: report.coverage.latest_date, previous_latest_date: latest } : null,
+    coverage: comparison?.data
+      ? {
+          latest_date: coverage.latest_date,
+          previous_latest_date: slot === 0 ? coverage.previous_latest_date : (coverage.second_latest_date ?? null),
+          earliest_date: coverage.earliest_date,
+          previous_earliest_date:
+            slot === 0 ? coverage.previous_earliest_date : (coverage.second_earliest_date ?? null),
+        }
+      : null,
   };
 }
 
@@ -127,6 +137,9 @@ export async function getOverviewReport(filters: OverviewFilters, baselines: Bas
       latest_date: current.latestDate,
       previous_latest_date: first?.data?.latestDate ?? null,
       second_latest_date: second?.data?.latestDate ?? null,
+      earliest_date: current.earliestDate,
+      previous_earliest_date: first?.data?.earliestDate ?? null,
+      second_earliest_date: second?.data?.earliestDate ?? null,
     },
   };
 }

@@ -15,7 +15,7 @@ const fields = [
   { name: "sm_store_id", type: "STRING" },
   ...periodColumns(["revenue", "spend"]).map((name) => ({ name, type: "NUMERIC" })),
   ...periodColumns(["orders"]).map((name) => ({ name, type: "FLOAT64" })),
-  ...periodColumns(["latest_date"]).map((name) => ({ name, type: "DATE" })),
+  ...periodColumns(["latest_date", "earliest_date"]).map((name) => ({ name, type: "DATE" })),
 ];
 const range = { from: "2026-09-01", to: "2026-09-07" };
 const baseline = { from: "2026-08-25", to: "2026-08-31" };

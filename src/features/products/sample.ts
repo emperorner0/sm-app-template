@@ -1,7 +1,7 @@
 import { matchesSalesChannel } from "@/lib/filters";
 import { decodeRows } from "@/lib/data/decode";
 import { fromUnits, sumDecimals, toUnits } from "@/lib/data/decimal";
-import { datesInRange, latestDate, type ReportFilters, type DateRange } from "@/lib/filters";
+import { datesInRange, earliestDate, latestDate, type ReportFilters, type DateRange } from "@/lib/filters";
 import { seededRandom, randomInt } from "@/lib/sample/random";
 import { SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
 import { countedSales, sampleSummarySource } from "@/lib/sample/executive-summary";
@@ -204,15 +204,16 @@ export function aggregateProducts(
       ) as Record<ProductMeasure | `previous_${ProductMeasure}` | `second_${ProductMeasure}`, string | null>),
     };
   });
-  const latest = (range: DateRange | null) =>
-    latestDate([...groups.values()].flat().flatMap((row) => (inRange(row.date, range) ? [row.date] : [])));
+  const dates = (range: DateRange | null) =>
+    [...groups.values()].flat().flatMap((row) => (inRange(row.date, range) ? [row.date] : []));
   const coverage = {
-    latest_date: latest(filters.range),
-    previous_latest_date: latest(baseline),
-    second_latest_date: latest(second),
+    latest_date: latestDate(dates(filters.range)),
+    previous_latest_date: latestDate(dates(baseline)),
+    second_latest_date: latestDate(dates(second)),
+    earliest_date: earliestDate(dates(filters.range)),
+    previous_earliest_date: earliestDate(dates(baseline)),
+    second_earliest_date: earliestDate(dates(second)),
   };
-  const amounts = rows.flatMap((row) => (row[filters.metric] === null ? [] : [toUnits(row[filters.metric] as string)]));
-  const minimum = amounts.length ? fromUnits(amounts.reduce((a, b) => (a < b ? a : b))) : null;
   const totals = Object.fromEntries(
     periodColumns(PRODUCT_MEASURES).map((column) => [`total_${column}`, sumDecimals(rows.map((row) => row[column]))]),
   );
@@ -245,7 +246,7 @@ export function aggregateProducts(
       ProductRow,
       ranked
         .slice(offset, offset + limit)
-        .map(({ row }) => ({ ...row, ...totals, ...coverage, minimum_value: minimum, matched_count: String(matched) })),
+        .map(({ row }) => ({ ...row, ...totals, ...coverage, matched_count: String(matched) })),
       PRODUCTS_RELATION,
     ),
     matched,

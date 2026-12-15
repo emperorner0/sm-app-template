@@ -100,6 +100,9 @@ describe("creatives fixture contract", () => {
       latest_date: null,
       previous_latest_date: null,
       second_latest_date: null,
+      earliest_date: null,
+      previous_earliest_date: null,
+      second_earliest_date: null,
     };
     const urlFor = (image: string | null, allowSamplePaths = false) =>
       toCreative(CreativeRow.parse({ ...base, image_url: image }), FILTERS.range, "unknown", [], {
@@ -181,6 +184,9 @@ describe("creative comparisons, launches and summary", () => {
       latest_date: RANGE.to,
       previous_latest_date: PREVIOUS.to,
       second_latest_date: null,
+      earliest_date: RANGE.from,
+      previous_earliest_date: PREVIOUS.from,
+      second_earliest_date: null,
     });
   });
 

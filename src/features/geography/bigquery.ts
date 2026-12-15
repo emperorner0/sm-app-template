@@ -22,9 +22,12 @@ export async function queryGeography(filters: GeographyFilters, baselines: Basel
     ${period.sum("order_net_revenue", "revenue")},
     MAX(IF(${period.selected}, date, NULL)) AS latest_date,
     MAX(IF(${period.compared}, date, NULL)) AS previous_latest_date,
-    MAX(IF(${period.second}, date, NULL)) AS second_latest_date`;
+    MAX(IF(${period.second}, date, NULL)) AS second_latest_date,
+    MIN(IF(${period.selected}, date, NULL)) AS earliest_date,
+    MIN(IF(${period.compared}, date, NULL)) AS previous_earliest_date,
+    MIN(IF(${period.second}, date, NULL)) AS second_earliest_date`;
   const columns =
-    "records, orders, revenue, previous_records, previous_orders, previous_revenue, second_records, second_orders, second_revenue, latest_date, previous_latest_date, second_latest_date";
+    "records, orders, revenue, previous_records, previous_orders, previous_revenue, second_records, second_orders, second_revenue, latest_date, previous_latest_date, second_latest_date, earliest_date, previous_earliest_date, second_earliest_date";
   const result = await warehouse.query({
     name: "geography",
     cache: CACHE_POLICY.aggregate,
@@ -46,7 +49,7 @@ export async function queryGeography(filters: GeographyFilters, baselines: Basel
     daily AS (SELECT date, ${aggregates} FROM scoped WHERE ${period.selected} GROUP BY date)
     SELECT 'total' AS kind, '' AS location, CAST(NULL AS DATE) AS date, ${columns} FROM totals
     UNION ALL SELECT 'group', location, CAST(NULL AS DATE), ${columns} FROM ranked WHERE position <= ${MAX_GROUPS}
-    UNION ALL SELECT 'remainder', '(other)', CAST(NULL AS DATE), SUM(records), SUM(orders), SUM(revenue), SUM(previous_records), SUM(previous_orders), SUM(previous_revenue), SUM(second_records), SUM(second_orders), SUM(second_revenue), MAX(latest_date), MAX(previous_latest_date), MAX(second_latest_date) FROM ranked WHERE position > ${MAX_GROUPS} HAVING COUNT(*) > 0
+    UNION ALL SELECT 'remainder', '(other)', CAST(NULL AS DATE), SUM(records), SUM(orders), SUM(revenue), SUM(previous_records), SUM(previous_orders), SUM(previous_revenue), SUM(second_records), SUM(second_orders), SUM(second_revenue), MAX(latest_date), MAX(previous_latest_date), MAX(second_latest_date), MIN(earliest_date), MIN(previous_earliest_date), MIN(second_earliest_date) FROM ranked WHERE position > ${MAX_GROUPS} HAVING COUNT(*) > 0
     UNION ALL SELECT 'trend', '', date, ${columns} FROM daily
     ORDER BY kind, revenue DESC NULLS LAST, location, date`,
     params: [

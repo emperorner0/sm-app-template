@@ -36,8 +36,11 @@ export function StoreComparisonTable({
     const notes: { id: string; label: string; issue: string }[] = [];
     const rows = data
       .map(({ store, currency, summary }) => {
-        const coverage = plan ? slotChanges(plan, summary)[slot] : { show: false, issue: null };
         const localToday = store.timeZone ? calendarDate(now, store.timeZone) : null;
+        // Each store's day ends in its own time zone, so its changes wait for its own today.
+        const coverage = plan
+          ? slotChanges({ ...plan, today: localToday ?? plan.today }, summary)[slot]
+          : { show: false, issue: null };
         const incomplete = localToday !== null && range.to >= localToday;
         const previous = summary?.[slotColumn(slot, "revenue")];
         const change = compareValues(summary?.revenue ?? null, previous ?? null);

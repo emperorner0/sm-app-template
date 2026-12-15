@@ -150,6 +150,6 @@ export async function getOrderChannels(
 
 export async function getOrderAttribution(storeId: string, ref: OrderRef): Promise<OrderAttribution> {
   const access = await requireViewer({ storeId });
-  if (access.mode === "live") return queryOrderAttribution(storeId, ref.key);
+  if (access.mode === "live") return queryOrderAttribution(storeId, ref);
   return sampleOrderAttribution(storeId, ref);
 }

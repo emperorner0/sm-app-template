@@ -53,6 +53,13 @@ export function latestDate(dates: Iterable<string>): string | null {
   return latest;
 }
 
+/** The earliest of some calendar dates, or null for none. */
+export function earliestDate(dates: Iterable<string>): string | null {
+  let earliest: string | null = null;
+  for (const date of dates) if (earliest === null || date < earliest) earliest = date;
+  return earliest;
+}
+
 export function datesInRange(range: DateRange): string[] {
   const dates: string[] = [];
   for (let date = range.from; date <= range.to; date = addDays(date, 1)) dates.push(date);

@@ -6,10 +6,10 @@ export type CommerceRows = { rows: string[][]; truncated: boolean };
 
 /**
  * Each commerce section: its relation, the date column the selected range filters (empty for a
- * section that reads the current state), and its columns. `cached` marks an aggregate of the
- * selected range that the query cache may serve (docs/data.md#the-query-cache): its key holds the
- * range, so its SQL never reads the clock. Record lists, live state and anything counted back from
- * today read the warehouse on every request. `daily` marks a section with at most one row per day
+ * section that reads the current state), and its columns. `cached` marks an aggregate that the
+ * query cache may serve (docs/data.md#the-query-cache): its key holds the range and any `@today`
+ * it counts back from, so its SQL never reads the clock. Record lists, live state and anything
+ * that reads the clock read the warehouse on every request. `daily` marks a section with at most one row per day
  * of the range. `list` marks a section that shows at most LIST_ROWS records in its own order and
  * says when there are more.
  */
@@ -36,6 +36,7 @@ export const modules = {
     table: "rpt_subscription_signup_cohort_retention",
     date: "",
     scope: "cohorts",
+    cached: true,
     headers: [
       "Signup month",
       "Cohort size",
@@ -101,6 +102,7 @@ export const modules = {
     table: "obt_subscription_charges",
     date: "",
     scope: "cohorts",
+    cached: true,
     headers: ["First payment month", "Eligible subscribers", "Paid renewal within 90 days", "Renewal (%)"],
   },
   "cohort-value": {
@@ -109,6 +111,7 @@ export const modules = {
     table: "obt_subscription_charges",
     date: "",
     scope: "cohorts",
+    cached: true,
     list: true,
     headers: ["Signup month", "Currency", "Cohort size", "90-day net revenue per subscriber"],
   },

@@ -16,6 +16,9 @@ const total = {
   second_latest_date: null,
   latest_date: null,
   previous_latest_date: null,
+  earliest_date: null,
+  previous_earliest_date: null,
+  second_earliest_date: null,
 };
 const fields = Object.keys(total).map((name) => ({ name, type: "STRING" }));
 const filters = {

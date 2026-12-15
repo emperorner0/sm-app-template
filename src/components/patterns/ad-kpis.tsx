@@ -2,7 +2,7 @@ import { KpiCard } from "@/components/patterns/kpi-card";
 import { kpiDelta, slotDeltas } from "@/components/patterns/kpi-delta";
 import { AD_POLARITY, adRatios, type AdPeriods } from "@/lib/ad-totals";
 import type { ComparisonPlan, PeriodChanges, Polarity } from "@/lib/comparison";
-import { formatMultiple, formatPercent } from "@/lib/format";
+import { formatMultiple, formatPercent, formatPoints } from "@/lib/format";
 
 /**
  * Spend, platform ROAS, cost per conversion and CTR, each against the
@@ -30,7 +30,9 @@ export function AdKpis({
     value: (slot: Slot) => T | null,
     format: (value: T | null) => string,
     better: Polarity,
-  ) => slotDeltas(plan, changes, (label, slot) => kpiDelta(value(null), value(slot), format, better, label));
+    formatChange = format,
+  ) =>
+    slotDeltas(plan, changes, (label, slot) => kpiDelta(value(null), value(slot), format, better, label, formatChange));
   return (
     <>
       <KpiCard
@@ -51,7 +53,8 @@ export function AdKpis({
       <KpiCard
         label="CTR"
         value={formatPercent(ratios(null).ctr)}
-        deltas={deltas((slot) => ratios(slot).ctr, formatPercent, AD_POLARITY.ctr)}
+        // CTR is a rate, so its change is in percentage points; the relative change follows in brackets.
+        deltas={deltas((slot) => ratios(slot).ctr, formatPercent, AD_POLARITY.ctr, formatPoints)}
       />
     </>
   );

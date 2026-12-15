@@ -91,6 +91,8 @@ it.skipIf(!project)(
         "--parameter=zone:STRING:America/New_York",
         "--parameter=from:DATE:2020-01-01",
         "--parameter=to:DATE:2020-01-31",
+        // The store's today; cached cohort sections count through the day before it.
+        `--parameter=today:DATE:${new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())}`,
       ],
       {
         input: source + "\n" + statements.join("\nUNION ALL\n"),

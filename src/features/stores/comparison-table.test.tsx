@@ -28,6 +28,9 @@ function store(id: string, currency: string | null, latest = range.to): StoreCom
       latest_date: latest,
       previous_latest_date: baseline.to,
       second_latest_date: null,
+      earliest_date: range.from,
+      previous_earliest_date: baseline.from,
+      second_earliest_date: null,
     },
   };
 }

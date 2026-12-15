@@ -203,7 +203,7 @@ describe("paid marketing, live", () => {
       ...periodColumns(["spend"]).map((name) => ({ name, type: "NUMERIC" })),
       ...periodColumns(["impressions", "clicks"]).map((name) => ({ name, type: "INTEGER" })),
       ...periodColumns(["conversions", "revenue"]).map((name) => ({ name, type: "FLOAT" })),
-      ...["latest_date", "previous_latest_date", "second_latest_date"].map((name) => ({ name, type: "DATE" })),
+      ...periodColumns(["latest_date", "earliest_date"]).map((name) => ({ name, type: "DATE" })),
     ];
     const row = {
       spend: "123456789012345678.123456789",
@@ -235,6 +235,9 @@ describe("paid marketing, live", () => {
       latest_date: "2026-09-02",
       previous_latest_date: "2026-08-02",
       second_latest_date: null,
+      earliest_date: null,
+      previous_earliest_date: null,
+      second_earliest_date: null,
     });
     const query = fake.calls.find((call) => call.kind === "submit" && queryName(call) === "paid_summary")
       ?.body as SubmittedQuery;
@@ -274,7 +277,7 @@ describe("paid marketing, live", () => {
       ...periodColumns(["spend"]),
       "total_spend",
       "minimum_spend",
-      ...periodColumns(["latest_date"]),
+      ...periodColumns(["latest_date", "earliest_date"]),
     ].map((name) => ({ name, type: name.endsWith("date") ? "DATE" : name.endsWith("spend") ? "NUMERIC" : "STRING" }));
     const row = (key: string, spend: string | null) => ({
       dimension_key: key,

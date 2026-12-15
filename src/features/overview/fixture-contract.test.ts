@@ -58,6 +58,7 @@ describe("overview fixture contract", () => {
         purchases: null,
         revenue: null,
         latestDate: null,
+        earliestDate: null,
       });
     },
   );
@@ -173,6 +174,7 @@ describe("overview fixture contract", () => {
       purchases: null,
       revenue: null,
       latestDate: null,
+      earliestDate: null,
     });
   });
 

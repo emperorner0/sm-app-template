@@ -171,16 +171,31 @@ it("explicit processed uses canonical fallback; created never prunes on processe
 it("attribution is lazy, verifies order membership, and selects no raw signals or revenue", async () => {
   const fake = await goLive({ submit: () => rowsResponse([], []) });
   const { queryOrderAttribution } = await import("./bigquery");
-  expect(await queryOrderAttribution("store-1", "private-order")).toMatchObject({ winnerCount: 0n, signals: [] });
+  const ref = { key: "private-order", processedLocal: "2026-10-04T13:22:11" };
+  expect(await queryOrderAttribution("store-1", ref)).toMatchObject({ winnerCount: 0n, signals: [] });
   const body = fake.submitted(0);
   expect(body.query.match(/sm_store_id = @store_id/g)).toHaveLength(2);
   expect(body.query).toContain("EXISTS (SELECT 1 FROM");
+  expect(body.query).toContain("order_processed_at_local_datetime = @processed_at AND sm_order_key = @order_key");
+  // The signals' UTC partition holds the listed local time within a day either side.
+  expect(body.query).toContain(
+    "AND (order_processed_at IS NULL OR order_processed_at BETWEEN TIMESTAMP_SUB(TIMESTAMP(@processed_at), INTERVAL 1 DAY) AND TIMESTAMP_ADD(TIMESTAMP(@processed_at), INTERVAL 1 DAY))",
+  );
+  expect(body.queryParameters).toContainEqual({
+    name: "processed_at",
+    parameterType: { type: "DATETIME" },
+    parameterValue: { value: ref.processedLocal },
+  });
   expect(body.query).toContain("COUNTIF(sm_utm_final_source_priority = 1) OVER ()");
   expect(body.query).toContain("LIMIT 101");
   expect(body.query).not.toMatch(/raw_|gclid|fbclid|survey_answer|order_net_revenue/);
+  // A created time says nothing about when the order was processed, so it leaves the signals unbounded.
+  await queryOrderAttribution("store-1", { ...ref, dateBasis: "created" });
+  expect(fake.submitted(1).query).not.toContain("order_processed_at BETWEEN");
+  expect(fake.submitted(1).query).toContain("order_created_at_local_datetime = @processed_at");
   vi.stubEnv("APP_STORE_ID", "other");
   // A fresh request is needed because authorization is request-scoped.
   const { requestHeaders } = await import("../../../tests/helpers/live");
   requestHeaders.current = new Headers(requestHeaders.current);
-  await expect(queryOrderAttribution("store-1", "private-order")).rejects.toThrow("This store is not available");
+  await expect(queryOrderAttribution("store-1", ref)).rejects.toThrow("This store is not available");
 });

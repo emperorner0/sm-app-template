@@ -11,7 +11,7 @@ export const MAX_CAMPAIGNS = 200;
 export const MAX_BREAKDOWN = 10;
 /** Platform-by-day series rows: the longest allowed range times up to 25 ad platforms. Past this bound is an error. */
 export const MAX_SERIES_ROWS = appConfig.dateRange.maxDays * 25;
-/** The scope's sums in each period: one row, with every period's latest date. */
+/** The scope's sums in each period: one row, with every period's earliest and latest date. */
 export const PaidSummaryRow = z.object({ ...adTotalsFields, ...periodCoverageFields });
 
 /** No selected-period delivery leaves the totals empty, so the page shows no KPI row. */
@@ -23,6 +23,9 @@ export function toPaidSummary(row: z.output<typeof PaidSummaryRow> | undefined):
       latest_date: row.latest_date,
       previous_latest_date: row.previous_latest_date,
       second_latest_date: row.second_latest_date,
+      earliest_date: row.earliest_date,
+      previous_earliest_date: row.previous_earliest_date,
+      second_earliest_date: row.second_earliest_date,
     },
   };
 }

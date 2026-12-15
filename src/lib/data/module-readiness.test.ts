@@ -315,6 +315,39 @@ it("checks each unobserved relation on its own, cached as an observation, so a f
   expect(ready.missing["/fulfillment"]).toBeTruthy();
 });
 
+it("checks a partitioned relation's recent partitions first, and all its history only when they have no rows", async () => {
+  const partitioned = "rpt_subscriptions_performance_daily";
+  guard.mockResolvedValue(live());
+  metadata.mockResolvedValue({ sources: [] });
+  const columns = [...allColumns, { table_name: partitioned, column_name: "date", partition_type: "DATE" }];
+  const checks = () =>
+    query.mock.calls
+      .map(([request]) => request as { name: string; sql: string; cache?: unknown })
+      .filter((request) => request.sql.includes(table(partitioned)) && request.name !== "module_columns");
+  const answer = (recentRows: boolean) =>
+    query.mockImplementation(async (request: { name: string; sql: string }) => {
+      if (request.name === "module_columns") return { rows: columns };
+      if (request.name === "module_store_recent_coverage") return { rows: recentRows ? [{ present: 1 }] : [] };
+      return { rows: [] };
+    });
+  answer(true);
+  query.mockClear();
+  const active = await loadModuleAvailability("store");
+  expect(checks().map((check) => check.name)).toEqual(["module_store_recent_coverage"]);
+  expect(checks()[0]?.sql).toContain(
+    `WHERE sm_store_id = @store_id AND date >= DATE_SUB(CURRENT_DATE(), INTERVAL 92 DAY) LIMIT 1`,
+  );
+  expect(checks()[0]?.cache).toBe(CACHE_POLICY.observation);
+  expect(active.missing["/subscriptions#subscriptions"]).toBeUndefined();
+  // No recent rows say nothing about older ones, so the whole history decides.
+  answer(false);
+  query.mockClear();
+  const dormant = await loadModuleAvailability("store");
+  expect(checks().map((check) => check.name)).toEqual(["module_store_recent_coverage", "module_store_coverage"]);
+  expect(checks()[1]?.sql).not.toContain("CURRENT_DATE");
+  expect(dormant.missing["/subscriptions#subscriptions"]).toBeTruthy();
+});
+
 it("hides data only on a confirmed miss", async () => {
   const ready = {
     missing: { "/fulfillment": "No fulfillment data.", "/inventory": "Not published." },

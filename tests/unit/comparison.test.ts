@@ -5,11 +5,12 @@ import {
   coverageIssue,
   parseComparisonPlan,
   periodChanges,
+  slotChanges,
   type ComparisonMode,
 } from "@/lib/comparison";
 import { rangeLength, type DateRange } from "@/lib/filters";
 import { changeCell, kpiDelta } from "@/components/patterns/kpi-delta";
-import { formatCount, formatMoney } from "@/lib/format";
+import { formatCount, formatMoney, formatPercent, formatPoints } from "@/lib/format";
 
 /** A range with no calendar intent, compared the way any custom range is. */
 const comparisonRange = (range: DateRange, mode: ComparisonMode) => baselineFor(range, "custom", mode).range;
@@ -107,6 +108,15 @@ describe("metric changes", () => {
     expect(kpiDelta(0n, 0n, formatCount, "higher").short).toBeUndefined();
     expect(kpiDelta("10", "0", formatMoney, "higher").display).toBe("+10.00 (zero baseline)");
     expect(kpiDelta("10", "0", formatMoney, "higher").short).toBeUndefined();
+    // A rate changes in percentage points, and its relative change and baseline keep their own units.
+    expect(kpiDelta(0.025, 0.02, formatPercent, "higher", "vs comparison", formatPoints)).toMatchObject({
+      display: "+0.50 pts (+25.00%)",
+      short: "+25.00%",
+      comparedTo: "2.00%",
+    });
+    expect(kpiDelta(0.015, 0.02, formatPercent, "higher", "vs comparison", formatPoints).display).toBe(
+      "-0.50 pts (-25.00%)",
+    );
     expect(kpiDelta("-5", "-10", formatMoney, "higher").display).toBe("+5.00 (negative baseline)");
     expect(kpiDelta(10n, null, formatCount, "higher")).toMatchObject({ display: "No comparison value", tone: null });
   });
@@ -151,6 +161,47 @@ describe("comparison coverage", () => {
     expect(coverageIssue(range, baseline, "2026-10-09", null)).toBeNull();
   });
 
+  it("hides changes when the comparison starts later than the selected period, as before the data begins", () => {
+    // A store whose history begins on 25 August: the comparison has 11 of its 28 days.
+    const edges = { earliest: "2026-09-12", baselineEarliest: "2026-08-25" };
+    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", edges)).toBe(
+      "Changes are hidden because the comparison has no rows for its first 10 days, while the selected period has rows from its start. Days missing at the start are often before the data begins, not zeros.",
+    );
+    expect(
+      coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", { ...edges, earliest: "2026-09-14" }),
+    ).toContain("and the selected period for only its first 2 days");
+    // The same late start in both periods, or a later one in the selection, is not a missing history.
+    expect(
+      coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", { ...edges, earliest: "2026-09-22" }),
+    ).toBeNull();
+    // A comparison with no rows at all is unchanged: it compares with nothing.
+    expect(
+      coverageIssue(range, baseline, "2026-10-09", null, "position", { ...edges, baselineEarliest: null }),
+    ).toBeNull();
+  });
+
+  it("hides changes while the selected period reaches today, whose rows are still arriving", () => {
+    const edges = { earliest: range.from, baselineEarliest: baseline.from };
+    expect(
+      coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", { ...edges, today: "2026-10-09" }),
+    ).toBe(
+      "Changes are hidden because the selected period includes today, which may be incomplete. They show once the period has ended in the store's time zone.",
+    );
+    expect(
+      coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", { ...edges, today: "2026-10-10" }),
+    ).toBeNull();
+    // A plan carries the store's today: a single day selected on that day hides its change.
+    const plan = parseComparisonPlan({}, { from: "2026-10-09", to: "2026-10-09" }, "2026-10-09");
+    const [first] = slotChanges(plan, {
+      latest_date: "2026-10-09",
+      previous_latest_date: "2026-10-02",
+      earliest_date: "2026-10-09",
+      previous_earliest_date: "2026-10-02",
+    });
+    expect(first.show).toBe(false);
+    expect(first.issue).toMatch(/includes today/);
+  });
+
   it("hides changes across a leap day, where the periods differ in length", () => {
     expect(
       coverageIssue(
@@ -166,13 +217,18 @@ describe("comparison coverage", () => {
 describe("period changes", () => {
   const range = { from: "2026-09-12", to: "2026-10-09" };
   const baseline = { from: "2026-08-15", to: "2026-09-11" };
+  const edges = { earliest_date: range.from, previous_earliest_date: baseline.from };
 
   it("show only with a comparison period, its data, and full coverage", () => {
-    expect(periodChanges(range, baseline, { latest_date: "2026-10-09", previous_latest_date: "2026-09-11" })).toEqual({
+    expect(
+      periodChanges(range, baseline, { ...edges, latest_date: "2026-10-09", previous_latest_date: "2026-09-11" }),
+    ).toEqual({
       show: true,
       issue: null,
     });
-    expect(periodChanges(range, null, { latest_date: "2026-10-09", previous_latest_date: "2026-09-11" })).toEqual({
+    expect(
+      periodChanges(range, null, { ...edges, latest_date: "2026-10-09", previous_latest_date: "2026-09-11" }),
+    ).toEqual({
       show: false,
       issue: null,
     });
@@ -182,7 +238,11 @@ describe("period changes", () => {
   });
 
   it("hide with coverageIssue's reason when the selected period's last days are missing", () => {
-    const changes = periodChanges(range, baseline, { latest_date: "2026-10-08", previous_latest_date: "2026-09-11" });
+    const changes = periodChanges(range, baseline, {
+      ...edges,
+      latest_date: "2026-10-08",
+      previous_latest_date: "2026-09-11",
+    });
     expect(changes.show).toBe(false);
     expect(changes.issue).toBe(coverageIssue(range, baseline, "2026-10-08", "2026-09-11"));
   });

@@ -10,6 +10,7 @@ import {
   formatLabel,
   formatMeasure,
   formatPercent,
+  formatPoints,
   formatShare,
   moneyAxis,
   formatWallTime,
@@ -54,6 +55,9 @@ describe("server formatting", () => {
   it("formats ratios as percents", () => {
     expect(formatPercent(0.0126)).toBe("1.26%");
     expect(formatPercent(null)).toBe("—");
+    expect(formatPoints(0.005)).toBe("0.50 pts");
+    expect(formatPoints(-0.0125)).toBe("-1.25 pts");
+    expect(formatPoints(null)).toBe("—");
   });
 
   it("formats shares to the whole percent, never rounding a positive share to zero", () => {
@@ -61,6 +65,8 @@ describe("server formatting", () => {
     expect(formatShare(0.004)).toBe("under 1%");
     expect(formatShare(0.005)).toBe("1%");
     expect(formatShare(0)).toBe("0%");
+    expect(formatShare(-0.004)).toBe("above -1%");
+    expect(formatShare(-0.12)).toBe("-12%");
     expect(formatShare(null)).toBe("—");
     expect(formatShare(Number.NaN)).toBe("—");
   });

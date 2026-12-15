@@ -13,7 +13,12 @@ it("reconciles same-source groups and preserves the existing comparison coverage
   const report = {
     current,
     comparison: { data: previous, error: null },
-    coverage: { latest_date: filters.range.to, previous_latest_date: comparison.range.to },
+    coverage: {
+      latest_date: filters.range.to,
+      previous_latest_date: comparison.range.to,
+      earliest_date: filters.range.from,
+      previous_earliest_date: comparison.range.from,
+    },
   };
   expect(revenueContributions(report, filters, comparison)?.rows.length).toBeGreaterThan(0);
   expect(
@@ -50,7 +55,12 @@ it("keeps a lost channel's change visible and links only channels with current r
       },
       error: null,
     },
-    coverage: { latest_date: filters.range.to, previous_latest_date: baseline.range.to },
+    coverage: {
+      latest_date: filters.range.to,
+      previous_latest_date: baseline.range.to,
+      earliest_date: filters.range.from,
+      previous_earliest_date: baseline.range.from,
+    },
   };
   const rows = revenueContributions(report, filters, baseline)?.rows;
   expect(rows).toEqual(

@@ -46,6 +46,7 @@ TABLES = {
     "sm_transformed_v2.obt_customer_support_tickets": """sm_store_id VARCHAR, sm_ticket_key VARCHAR,
         ticket_id VARCHAR, ticket_subject VARCHAR, ticket_url VARCHAR, source_system VARCHAR, ticket_status VARCHAR, is_ticket_spam BOOLEAN, is_ticket_one_touch BOOLEAN,
         is_ticket_from_agent BOOLEAN, ticket_created_at TIMESTAMPTZ, ticket_closed_at TIMESTAMPTZ,
+        ticket_updated_at TIMESTAMPTZ, ticket_last_message_at TIMESTAMPTZ,
         ticket_created_at_local_datetime TIMESTAMP, ticket_closed_at_local_datetime TIMESTAMP,
         ticket_assignee_team_name VARCHAR, ticket_assignee_full_name VARCHAR, ticket_priority VARCHAR,
         ticket_communication_channel VARCHAR, ticket_csat_score BIGINT""",
@@ -177,7 +178,7 @@ class CommerceSql(unittest.TestCase):
                             list(row.values()))
 
     def query(self, key, **params):
-        values = {"store_id": "a", "zone": "America/New_York", **PERIOD, **FILTER_DEFAULTS, **params}
+        values = {"store_id": "a", "zone": "America/New_York", "today": TODAY, **PERIOD, **FILTER_DEFAULTS, **params}
         result = self.db.execute(duckdb_sql(key, values))
         return [dict(zip([column[0] for column in result.description], row)) for row in result.fetchall()]
 
@@ -244,10 +245,90 @@ class CommerceSql(unittest.TestCase):
 
     def test_only_undated_closures_preserve_the_gap_count(self):
         self.insert("obt_customer_support_tickets", [dict(sm_ticket_key="undated", ticket_status="closed",
+                    ticket_created_at=datetime(2026, 11, 10, 5, tzinfo=timezone.utc),
                     ticket_created_at_local_datetime=datetime(2026, 11, 10))])
         for key in ("closed-tickets", "service-quality"):
             row, = self.query(key)
             self.assertEqual((row["closed_count"], row["closed_without_close_time"]), (0, 1))
+
+    def test_ticket_creation_bounds_keep_every_local_day_of_the_range(self):
+        # The partition bound reads a day either side of the range, so local dates at its edges still count.
+        def ticket(key, created_utc):
+            return dict(sm_ticket_key=key, ticket_status="open", is_ticket_from_agent=False, ticket_created_at=created_utc,
+                        ticket_created_at_local_datetime=(created_utc - timedelta(hours=5)).replace(tzinfo=None))
+        self.insert("obt_customer_support_tickets", [
+            ticket("first local day", datetime(2026, 11, 1, 5, tzinfo=timezone.utc)),
+            ticket("last local day", datetime(2026, 12, 1, 3, tzinfo=timezone.utc)),
+            ticket("day before", datetime(2026, 11, 1, 2, tzinfo=timezone.utc)),
+            ticket("day after", datetime(2026, 12, 1, 6, tzinfo=timezone.utc)),
+        ])
+        self.assertEqual([(r["day"], r["tickets_received"]) for r in self.query("ticket-arrivals")],
+                         [(date(2026, 11, 30), 1), (date(2026, 11, 1), 1)])
+        self.assertEqual([r["opened_count"] for r in self.query("first-reply")], [2])
+
+    def test_shipping_medians_wait_for_orders_that_could_still_move_them(self):
+        def order(key, created, fulfilled=None, status="fulfilled", in_transit=None, delivered=None, store="a"):
+            return dict(sm_store_id=store, order_id=key, order_created_at=created, first_fulfilled_at=fulfilled,
+                        order_fulfillment_status=status, first_in_transit_at=in_transit, first_delivered_at=delivered)
+        def at(day, hour=15):
+            return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
+        hours = lambda start, n: start + timedelta(hours=n)
+        self.insert("rpt_shopify_order_fulfillment", [
+            # Week of Nov 2. Open orders count at their age so far (621 h), far above the median, so it stands.
+            order("10 h", at(3), hours(at(3), 10), in_transit=at(4), delivered=at(6)),
+            order("20 h", at(3), hours(at(3), 20), in_transit=at(4), delivered=at(7)),
+            order("30 h, still in transit", at(3), hours(at(3), 30), in_transit=at(4)),
+            order("waiting", at(4), status="unfulfilled"),
+            order("waiting, no status", at(4), status=None),
+            order("fulfilled, time unknown", at(4)),
+            order("shipped before created", at(4), at(4, 14), in_transit=at(5), delivered=at(5, 10)),
+            # Week of Nov 23. Two orders have waited 24 h, the median, so they could still move it.
+            order("10 h, delivered in 12 h", at(24), hours(at(24), 10), in_transit=at(25), delivered=at(26, 3)),
+            order("30 h, delivered in 50 h", at(24), hours(at(24), 30), in_transit=at(26), delivered=at(28, 17)),
+            order("96 h, in transit 24 h", at(24), hours(at(24), 96), status="partial", in_transit=at(29, 12)),
+            order("waiting 24 h", at(29, 12), status="unfulfilled"),
+            order("also waiting 24 h", at(29, 12), status="partial"),
+            # Created before the range, it holds the store's latest time (Nov 30 12:00), which the ages run to.
+            order("before the range", datetime(2026, 10, 20, 15, tzinfo=timezone.utc), datetime(2026, 10, 21, tzinfo=timezone.utc),
+                  in_transit=datetime(2026, 10, 22, tzinfo=timezone.utc), delivered=at(30, 12)),
+            # Another store's later data never ages this store's orders.
+            order("other store", at(3), at(4), in_transit=at(4), delivered=datetime(2026, 12, 5, tzinfo=timezone.utc), store="b"),
+        ])
+        self.assertEqual(self.query("shipping-speed"), [
+            {"created_week": date(2026, 11, 23), "eligible_orders": 5, "observed_ships": 3, "fulfill_hours": None,
+             "observed_deliveries": 2, "transit_hours": None},
+            {"created_week": date(2026, 11, 2), "eligible_orders": 7, "observed_ships": 3, "fulfill_hours": 30.0,
+             "observed_deliveries": 2, "transit_hours": 72.0},
+        ])
+
+    def test_first_reply_median_waits_for_tickets_that_could_still_move_it(self):
+        def ticket(key, created, channel, status="open", store="a", **extra):
+            return dict(sm_store_id=store, sm_ticket_key=key, source_system="gorgias", ticket_communication_channel=channel,
+                        ticket_status=status, is_ticket_from_agent=False, ticket_created_at=created,
+                        ticket_created_at_local_datetime=(created - timedelta(hours=5)).replace(tzinfo=None), **extra)
+        def at(day, hour=15):
+            return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
+        self.insert("obt_customer_support_tickets", [
+            # Email: two tickets still wait (444 h so far), far above the median, so it stands.
+            ticket("2 h", at(10), "email", "closed", ticket_updated_at=datetime(2026, 12, 1, 3, tzinfo=timezone.utc)),
+            ticket("4 h", at(10), "email", "closed"),
+            ticket("6 h", at(10), "email"),
+            ticket("closed without a reply", at(10), "email", "Closed", ticket_closed_at=at(10, 20)),
+            ticket("waiting", at(12), "email"),
+            ticket("also waiting", at(12), "email", "pending"),
+            # Chat: one ticket has waited 12 h, the median, so it could still move it.
+            ticket("1 h", at(29), "chat"),
+            ticket("30 h", at(29), "chat"),
+            ticket("waiting 12 h", at(30), "chat"),
+            ticket("other store", at(10), "email", store="b", ticket_updated_at=datetime(2026, 12, 10, tzinfo=timezone.utc)),
+        ])
+        replies = [("2 h", at(10, 17)), ("4 h", at(10, 19)), ("6 h", at(10, 21)), ("1 h", at(29, 16)), ("30 h", at(30, 21))]
+        self.insert("obt_customer_support_ticket_messages", [
+            dict(sm_ticket_key=key, is_message_from_agent=True, is_message_public=True, message_sent_at=sent) for key, sent in replies])
+        self.assertEqual(self.query("first-reply"), [
+            {"source_system": "gorgias", "channel": "email", "opened_count": 6, "replied_count": 3, "first_reply_hours": 6.0},
+            {"source_system": "gorgias", "channel": "chat", "opened_count": 3, "replied_count": 2, "first_reply_hours": None},
+        ])
 
     def test_closed_tickets_and_agent_handled_resolution(self):
         def ticket(key, status, created, closed=None, **extra):
@@ -395,6 +476,16 @@ class CommerceSql(unittest.TestCase):
         self.assertEqual([(r["product"], r["variant"], r["available_units"]) for r in self.query("renewal-stock")], [
             ("Unmatched subscription product", None, None), ("D", "SUB-4", None), ("A", "Natural", 56)])
         self.assertEqual(self.query("renewal-stock")[-1]["stock_sku"], "SKU-1")
+
+    def test_cohort_months_count_once_the_store_has_finished_them(self):
+        # The store's Dec 1 can still be Nov 30 in a subscription calendar behind it, so November counts from Dec 2.
+        self.insert("rpt_subscription_signup_cohort_retention", [
+            dict(cohort_month=date(2026, 10, 1), months_since_signup=0, cohort_size=10, retained_subscribers=10),
+            dict(cohort_month=date(2026, 10, 1), months_since_signup=1, cohort_size=10, retained_subscribers=6),
+        ])
+        for today, retained in ((TODAY, None), (TODAY + timedelta(days=1), 60.0)):
+            [row] = self.query("subscriber-cohorts", today=today)
+            self.assertEqual((row["signup_month"], row["people"], row["month_1"]), (date(2026, 10, 1), 10, retained))
 
     def test_first_renewal_is_a_later_day(self):
         def paid(subscriber, sequence, at):

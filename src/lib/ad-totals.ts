@@ -52,12 +52,16 @@ export function adTotals(row: AdTotalsRow, prefix: PeriodPrefix): AdTotals {
   };
 }
 
-/** Platform ROAS, cost per conversion and CTR of one period's sums; a missing or zero input leaves the ratio missing. */
+/**
+ * Platform ROAS, cost per conversion and CTR of one period's sums; a missing or zero input leaves the
+ * ratio missing. Cost per conversion needs spend and conversions: delivery without spend has no cost to
+ * divide, so it is missing rather than free (the creatives query computes it the same way).
+ */
 export function adRatios(totals: AdTotals) {
   const spend = decimalToNumber(totals.spend);
   return {
     roas: ratio(totals.revenue, spend),
-    cpo: ratio(spend, totals.conversions),
+    cpo: spend !== null && spend > 0 && (totals.conversions ?? 0) > 0 ? ratio(spend, totals.conversions) : null,
     ctr: ratio(
       totals.clicks === null ? null : toChartNumber(totals.clicks),
       totals.impressions === null ? null : toChartNumber(totals.impressions),

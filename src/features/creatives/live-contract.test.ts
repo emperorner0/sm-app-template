@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { expectEveryQueryScopedTo, goLive, rowsResponse } from "../../../tests/helpers/live";
 import type { BaselineRanges } from "@/lib/comparison";
 import { AD_PLATFORM_SQL as PLATFORM } from "@/lib/data/channel-sql";
-import { PERIOD_PREFIXES as PERIODS } from "@/lib/data/period-sql";
+import { PERIOD_PREFIXES as PERIODS, periodColumns } from "@/lib/data/period-sql";
 
 const FIELDS = [
   ...[
@@ -25,7 +25,7 @@ const FIELDS = [
     { name: `${prefix}clicks`, type: "INTEGER" },
     ...["conversions", "revenue", "roas", "cpo", "ctr"].map((name) => ({ name: `${prefix}${name}`, type: "FLOAT" })),
   ]),
-  ...["latest_date", "previous_latest_date", "second_latest_date"].map((name) => ({ name, type: "DATE" })),
+  ...periodColumns(["latest_date", "earliest_date"]).map((name) => ({ name, type: "DATE" })),
 ];
 const ROW = {
   creative_id: "cr1",
@@ -163,6 +163,9 @@ describe("creatives, live", () => {
       latest_date: "2026-09-02",
       previous_latest_date: "2026-08-31",
       second_latest_date: null,
+      earliest_date: null,
+      previous_earliest_date: null,
+      second_earliest_date: null,
     });
     expect(data.truncated).toBe(false);
 
@@ -180,7 +183,10 @@ describe("creatives, live", () => {
       "SUM(IF(@compare AND date BETWEEN @baseline_from AND @baseline_to, ad_spend, NULL)) AS previous_spend",
     );
     expect(submit.query).toContain("SAFE_DIVIDE(revenue, spend) AS roas");
-    expect(submit.query).toContain("SAFE_DIVIDE(previous_spend, previous_conversions) AS previous_cpo");
+    // No spend or no conversions has no cost per order, so neither a free order nor a refund ranks as the cheapest.
+    expect(submit.query).toContain(
+      "IF(previous_spend > 0 AND previous_conversions > 0, previous_spend / previous_conversions, NULL) AS previous_cpo",
+    );
     // The ranking reads the original image only; its display-size copy comes from the inventory.
     expect(submit.query).not.toContain("display_image_url");
     for (const column of [
@@ -419,7 +425,7 @@ describe("creatives, live", () => {
         { name: `${prefix}creatives`, type: "INTEGER" },
       ]),
       { name: "new_creatives", type: "INTEGER" },
-      ...["latest_date", "previous_latest_date", "second_latest_date"].map((name) => ({ name, type: "DATE" })),
+      ...periodColumns(["latest_date", "earliest_date"]).map((name) => ({ name, type: "DATE" })),
     ];
     const fake = await goLive({
       submit: () =>
