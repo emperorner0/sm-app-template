@@ -15,7 +15,15 @@ import {
   formatPercent,
   formatUtcObservation,
 } from "@/lib/format";
-import { LIST_ROWS, modules, waitingTime, type CommerceModule } from "./modules";
+import {
+  LIST_ROWS,
+  modules,
+  REPLIED_WITHIN,
+  SHIPPED_WITHIN,
+  TARGET_HOURS,
+  waitingTime,
+  type CommerceModule,
+} from "./modules";
 
 const descriptions: Partial<Record<CommerceModule, string>> = {
   subscriptions:
@@ -43,16 +51,14 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
     "Closed by close date, excluding spam. Estimated median resolution counts tickets with a public agent reply between creation and close. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Single-message closures count one message total, even without an agent response. CSAT uses scored tickets.",
   "closed-tickets":
     "Most recent closure of each closed ticket, grouped by its local close date, excluding spam. Compare with tickets opened during the same period.",
-  "first-reply":
-    "Customer tickets by creation date, excluding spam. Estimated median time to the first agent message marked public at or after creation. Tickets still waiting count at their wait so far, so while any wait the median is a lower bound that can still rise. Tickets closed without a reply are left out. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
+  "first-reply": `Customer tickets by creation date, excluding spam. Estimated median time to the first agent message marked public at or after creation. Tickets still waiting count at their wait so far, so while any wait the median is a lower bound that can still rise. Tickets closed without a reply are left out. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk. First replies within ${TARGET_HOURS.reply} hours counts only tickets created at least ${TARGET_HOURS.reply} hours before the latest update, so each outcome is final; a ticket still waiting counts as late.`,
   "paid-attribution":
     "Top 100 paid placements by spend on touch dates. Matching names show campaign / ad group / ad IDs. Platform conversions can overlap. Brand, channel-only and non-DTC rows retain spend but receive no modeled credit. Recent days can gain credit as customers purchase. Compare placements within the same reporting basis.",
   "model-comparison":
     "All published journeys, including purchases outside the valid online cohort. Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Each model assigns its own eligible credit.",
   "fulfillment-history": "Open orders as of the latest Shopify update in each day's snapshot.",
   "support-history": "Open tickets as of each help desk's latest update in each day's snapshot.",
-  "shipping-speed":
-    "Estimated medians for orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Orders still waiting count at their wait so far, so a week with any still waiting shows a lower bound that can still rise. Fulfilled orders without a fulfillment time, and orders with nothing left to ship, are left out. Counts show timing coverage.",
+  "shipping-speed": `Estimated medians for orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Orders still waiting count at their wait so far, so a week with any still waiting shows a lower bound that can still rise. Fulfilled orders without a fulfillment time, and orders with nothing left to ship, are left out. Counts show timing coverage. Shipped within ${TARGET_HOURS.ship} hours counts only orders created at least ${TARGET_HOURS.ship} hours before the latest update, so each outcome is final; an order still waiting counts as late.`,
   "fulfillment-age": "Every open record is included in the counts. Filter the worklist below to find any of them.",
   "service-age":
     "Every open ticket except spam is included in the counts. Filter the worklist below to find any of them.",
@@ -103,6 +109,7 @@ const quantityColumns = new Set([
   "Tickets opened",
   "Recorded responses",
   "Median first reply (hours)",
+  REPLIED_WITHIN,
   "Open records",
   "Observed help desks",
   "Help desks in period",
@@ -116,6 +123,7 @@ const quantityColumns = new Set([
   "Median hours to first shipment",
   "Observed first-shipment deliveries",
   "Median transit hours, first shipment",
+  SHIPPED_WITHIN,
 ]);
 // Rounded to one decimal in SQL, so they print one.
 const oneDecimalColumns = new Set([
@@ -123,6 +131,8 @@ const oneDecimalColumns = new Set([
   "Renewal (%)",
   "Single-message closures (%)",
   "CSAT response rate (%)",
+  REPLIED_WITHIN,
+  SHIPPED_WITHIN,
 ]);
 const categoryColumns = new Set(["Billing type", "Billing status", "Channel", "Status", "Priority"]);
 // Quantities a source may not report: blank rather than unknown.
@@ -267,6 +277,8 @@ export function CommerceWorklist({
       let raw = row[i] ?? "Unknown";
       if (section === "stock-cover" && header === "Days of cover" && raw === "Unknown" && row[3] === "0")
         raw = row[4] && row[4] !== "0" ? "Sold only through other sources" : "No recent sales";
+      // Before any record reaches its target, a share has nothing to count yet; it is not unknown.
+      if ((header === SHIPPED_WITHIN || header === REPLIED_WITHIN) && raw === "Unknown") raw = "None due yet";
       // A scheduled charge has not failed, so it has no failure reason or retry.
       if (
         section === "billing-queue" &&
@@ -359,7 +371,12 @@ export function CommerceWorklist({
       "Average CSAT",
       "CSAT responses",
     ],
-    "shipping-speed": ["Order creation week", "Median hours to first shipment", "Median transit hours, first shipment"],
+    "shipping-speed": [
+      "Order creation week",
+      "Median hours to first shipment",
+      SHIPPED_WITHIN,
+      "Median transit hours, first shipment",
+    ],
   };
   const priority = leadingColumns[section] ?? [];
   const ordered = [

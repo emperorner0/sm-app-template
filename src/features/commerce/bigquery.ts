@@ -7,7 +7,7 @@ import { CACHE_POLICY } from "@/lib/data/query-cache";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { rangeLength, type ReportFilters } from "@/lib/filters";
 import type { QueryParameter } from "@/lib/data/bigquery-rest.server";
-import { LIST_ROWS, modules, type CommerceModule, type CommerceRows } from "./modules";
+import { LIST_ROWS, modules, TARGET_HOURS, type CommerceModule, type CommerceRows } from "./modules";
 import {
   AGE_BANDS,
   AGE_UNKNOWN,
@@ -86,6 +86,17 @@ function observedUntil(start: string, ...others: string[]) {
   const seen = (column: string) => `${column} < TIMESTAMP(DATE_ADD(@today, INTERVAL 1 DAY), @zone)`;
   const latest = [start, ...others.map((column) => `IF(${seen(column)}, ${column}, ${start})`)].join(", ");
   return `MAX(IF(${seen(start)}, GREATEST(${latest}), NULL)) OVER ()`;
+}
+/**
+ * The percentage of records that finished within `target` hours, out of those whose target has passed by
+ * observedUntil(). Each counted record's outcome is final, so unlike runningMedian() the share does not
+ * move as records finish. A record started less than `target` hours before the cutoff is left out, finished
+ * or not: counting its fast neighbours alone would overstate the share. So is any record without `hours`,
+ * which runningMedian() leaves out. A running record's age can equal the target, so `finished` decides.
+ */
+function shareWithin(target: number, start: string, hours: string, finished: string) {
+  const due = `${start} <= TIMESTAMP_SUB(observed_until, INTERVAL ${target} HOUR)`;
+  return `ROUND(100 * SAFE_DIVIDE(COUNTIF(${due} AND ${finished} AND ${hours} <= ${target}), COUNTIF(${due} AND ${hours} IS NOT NULL)), 1)`;
 }
 /** Hours a still-running record has run, from `start` to observedUntil(); none for one that starts after it. */
 function hoursSoFar(start: string, unit: "SECOND" | "MINUTE") {
@@ -364,7 +375,8 @@ waits AS (SELECT *,
   WHEN IFNULL(LOWER(ticket_status),'')!='closed' THEN ${hoursSoFar("ticket_created_at", "SECOND")} END AS reply_hours
 FROM replies)
 SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
- ${runningMedian("reply_hours")} AS first_reply_hours
+ ${runningMedian("reply_hours")} AS first_reply_hours,
+ ${shareWithin(TARGET_HOURS.reply, "ticket_created_at", "reply_hours", "first_reply IS NOT NULL")} AS replied_within_target_pct
 FROM waits GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel`,
     "model-comparison": `WITH channels AS (
 SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
@@ -395,7 +407,7 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
   ${observedUntil("order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at")} AS observed_until
  FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_id = @store_id
 ), timed AS (
- SELECT DATE_TRUNC(DATE(order_created_at,@zone), WEEK(MONDAY)) AS created_week,
+ SELECT DATE_TRUNC(DATE(order_created_at,@zone), WEEK(MONDAY)) AS created_week, order_created_at, observed_until,
   first_fulfilled_at>=order_created_at AS shipped,
   first_delivered_at>=first_in_transit_at AS delivered,
   CASE WHEN first_fulfilled_at>=order_created_at THEN TIMESTAMP_DIFF(first_fulfilled_at,order_created_at,MINUTE)/60
@@ -405,7 +417,8 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
  FROM store_orders WHERE DATE(order_created_at, @zone) BETWEEN @from AND @to
 )
 SELECT created_week, COUNT(*) AS eligible_orders, COUNTIF(shipped) AS observed_ships, ${runningMedian("ship_hours")} AS fulfill_hours,
- COUNTIF(delivered) AS observed_deliveries, ${runningMedian("transit_hours")} AS transit_hours
+ COUNTIF(delivered) AS observed_deliveries, ${runningMedian("transit_hours")} AS transit_hours,
+ ${shareWithin(TARGET_HOURS.ship, "order_created_at", "ship_hours", "shipped")} AS shipped_within_target_pct
 FROM timed GROUP BY created_week ORDER BY created_week DESC`,
     "fulfillment-age": queueAgeBands(table, "fulfillment"),
     "service-age": queueAgeBands(table, "customer-service"),

@@ -436,8 +436,8 @@ export function sampleCommerceRows(
       const opened = days.reduce((sum, d) => sum + arrivals(storeId, d), 0),
         email = Math.floor(opened * 0.65);
       return [
-        ["Gorgias", "email", String(email), String(Math.floor(email * 0.9)), "2.4"],
-        ["Gorgias", "chat", String(opened - email), String(Math.floor((opened - email) * 0.95)), "0.2"],
+        ["Gorgias", "email", String(email), String(Math.floor(email * 0.9)), "2.4", "93.5"],
+        ["Gorgias", "chat", String(opened - email), String(Math.floor((opened - email) * 0.95)), "0.2", "98.8"],
       ];
     }
     case "journeys": {
@@ -523,6 +523,7 @@ export function sampleCommerceRows(
           shipped ? (10 + timing() * 6).toFixed(1) : "Unknown",
           String(delivered),
           delivered ? (34 + timing() * 12).toFixed(1) : "Unknown",
+          shipped ? (90 + timing() * 8).toFixed(1) : "Unknown",
         ];
       });
     }

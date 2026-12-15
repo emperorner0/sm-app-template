@@ -301,9 +301,9 @@ class CommerceSql(unittest.TestCase):
         # Counting the orders with nothing left to ship as waiting would move Nov 2's median to 621 h.
         self.assertEqual(self.query("shipping-speed"), [
             {"created_week": date(2026, 11, 23), "eligible_orders": 5, "observed_ships": 3, "fulfill_hours": 24.0,
-             "observed_deliveries": 2, "transit_hours": 24.0},
+             "observed_deliveries": 2, "transit_hours": 24.0, "shipped_within_target_pct": 66.7},
             {"created_week": date(2026, 11, 2), "eligible_orders": 9, "observed_ships": 3, "fulfill_hours": 30.0,
-             "observed_deliveries": 2, "transit_hours": 72.0},
+             "observed_deliveries": 2, "transit_hours": 72.0, "shipped_within_target_pct": 60.0},
         ])
 
     def test_first_reply_median_counts_waiting_tickets_at_their_wait_so_far(self):
@@ -334,9 +334,33 @@ class CommerceSql(unittest.TestCase):
         self.insert("obt_customer_support_ticket_messages", [
             dict(sm_ticket_key=key, is_message_from_agent=True, is_message_public=True, message_sent_at=sent) for key, sent in replies])
         self.assertEqual(self.query("first-reply"), [
-            {"source_system": "gorgias", "channel": "email", "opened_count": 7, "replied_count": 3, "first_reply_hours": 6.0},
-            {"source_system": "gorgias", "channel": "chat", "opened_count": 3, "replied_count": 2, "first_reply_hours": 12.0},
+            {"source_system": "gorgias", "channel": "email", "opened_count": 7, "replied_count": 3, "first_reply_hours": 6.0,
+             "replied_within_target_pct": 60.0},
+            # Within 24 h: the 1 h reply of the 1 h and 30 h ones. The ticket created 12 h ago is not due yet.
+            {"source_system": "gorgias", "channel": "chat", "opened_count": 3, "replied_count": 2, "first_reply_hours": 12.0,
+             "replied_within_target_pct": 50.0},
         ])
+
+    def test_share_within_target_counts_only_records_whose_target_has_passed(self):
+        def order(key, created, fulfilled=None, status="fulfilled"):
+            return dict(order_id=key, order_created_at=created, first_fulfilled_at=fulfilled, order_fulfillment_status=status,
+                        fulfillable_quantity=None if fulfilled else 1)
+        def at(day, hour=15):
+            return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
+        hours = lambda start, n: start + timedelta(hours=n)
+        # The newest order sets the cutoff, Nov 30 15:00, so orders created by Nov 28 15:00 are due.
+        self.insert("rpt_shopify_order_fulfillment", [
+            order("47 h", at(24), hours(at(24), 47)),
+            order("49 h", at(24), hours(at(24), 49)),
+            order("waiting 5 days", at(25), status="unfulfilled"),
+            # Waiting exactly 48 h is late: it has not shipped, whatever its age so far.
+            order("waiting exactly 48 h", at(28), status="unfulfilled"),
+            # Not due: counting this fast shipment without its slower neighbours would read 40%.
+            order("1 h, created a day ago", at(29), hours(at(29), 1)),
+            order("waiting, newest", at(30), status="unfulfilled"),
+        ])
+        self.assertEqual([(r["created_week"], r["shipped_within_target_pct"]) for r in self.query("shipping-speed")],
+                         [(date(2026, 11, 30), None), (date(2026, 11, 23), 25.0)])
 
     def test_running_ages_skip_future_times_column_by_column_and_never_go_negative(self):
         def at(day, hour=15):
