@@ -1,6 +1,11 @@
 /** How many rows a list section shows. Its query reads one more, so a longer list comes back marked partial. */
 export const LIST_ROWS = 100;
 
+/** Service targets in elapsed hours from creation. Each names the column that counts records finished within it. */
+export const TARGET_HOURS = { ship: 48, reply: 24 } as const;
+export const SHIPPED_WITHIN = `Shipped within ${TARGET_HOURS.ship} hours (%)` as const;
+export const REPLIED_WITHIN = `First replies within ${TARGET_HOURS.reply} hours (%)` as const;
+
 /** A section's rows as strings, and whether a list section had more than it shows. */
 export type CommerceRows = { rows: string[][]; truncated: boolean };
 
@@ -199,7 +204,14 @@ export const modules = {
     table: "obt_customer_support_tickets",
     date: "ticket_created_at_local_datetime",
     cached: true,
-    headers: ["Help desk", "Channel", "Tickets opened", "Recorded responses", "Median first reply (hours)"],
+    headers: [
+      "Help desk",
+      "Channel",
+      "Tickets opened",
+      "Recorded responses",
+      "Median first reply (hours)",
+      REPLIED_WITHIN,
+    ],
   },
   journeys: {
     title: "Online purchase journeys",
@@ -274,6 +286,7 @@ export const modules = {
       "Median hours to first shipment",
       "Observed first-shipment deliveries",
       "Median transit hours, first shipment",
+      SHIPPED_WITHIN,
     ],
   },
   "fulfillment-age": {

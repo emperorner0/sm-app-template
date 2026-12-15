@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { REPLIED_WITHIN, SHIPPED_WITHIN } from "./modules";
 import { CommerceWorklist, matchingRecords } from "./worklist";
 
 const header = (name: string) => screen.queryByRole("columnheader", { name: new RegExp("^" + name) });
@@ -32,6 +33,37 @@ it("totals each billing status before its 50-row list, per currency", () => {
 it("prints one-decimal percentages with one decimal", () => {
   render(<CommerceWorklist section="first-renewal" rows={[["2026-01-01", "120", "95", "79.2"]]} />);
   expect(screen.getByRole("cell", { name: "79.2" })).toBeVisible();
+});
+
+it("shows each share within target beside its median, with one decimal, and none before any is due", () => {
+  const { container, unmount } = render(
+    <CommerceWorklist
+      section="shipping-speed"
+      rows={[
+        ["2026-11-30", "4", "1", "20.0", "0", "Unknown", "Unknown"],
+        ["2026-11-23", "5", "3", "24.0", "2", "24.0", "90"],
+      ]}
+    />,
+  );
+  const headings = [...container.querySelectorAll("thead th")].map((cell) => cell.textContent ?? "");
+  expect(headings.findIndex((text) => text.startsWith(SHIPPED_WITHIN))).toBe(
+    headings.findIndex((text) => text.startsWith("Median hours to first shipment")) + 1,
+  );
+  expect(screen.getByRole("cell", { name: "90.0" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "None due yet" })).toBeVisible();
+  unmount();
+  render(
+    <CommerceWorklist
+      section="first-reply"
+      rows={[
+        ["gorgias", "email", "7", "3", "6.0", "60"],
+        ["gorgias", "chat", "1", "0", "2.0", "Unknown"],
+      ]}
+    />,
+  );
+  expect(header(REPLIED_WITHIN.replace(/[()]/g, "\\$&"))).toBeVisible();
+  expect(screen.getByRole("cell", { name: "60.0" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "None due yet" })).toBeVisible();
 });
 
 it("names variants without eligible stock and variants sold only through other sources", () => {
