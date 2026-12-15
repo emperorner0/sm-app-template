@@ -5,6 +5,7 @@ import {
   minDecimal,
   nonnegativeShare,
   ratio,
+  shareOfPositiveTotal,
   sumDecimals,
   toUnits,
 } from "@/lib/data/decimal";
@@ -23,6 +24,13 @@ describe("NUMERIC money", () => {
     ] as const) {
       expect(nonnegativeShare("1", total, minimum)).toBeNull();
     }
+  });
+  it("shares a positive total, including negative members, and nothing else", () => {
+    expect(shareOfPositiveTotal("2", "10")).toBe(0.2);
+    expect(shareOfPositiveTotal("-1", "10")).toBe(-0.1);
+    expect(shareOfPositiveTotal("11", "10")).toBe(1.1);
+    for (const total of ["0", "-1", null] as const) expect(shareOfPositiveTotal("1", total)).toBeNull();
+    expect(shareOfPositiveTotal(null, "10")).toBeNull();
   });
   it("finds the exact minimum, ignoring nulls", () => {
     expect(minDecimal(["10.5", null, "-0.000000001", "3"])).toBe("-0.000000001");

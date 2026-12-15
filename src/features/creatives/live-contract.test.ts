@@ -180,7 +180,10 @@ describe("creatives, live", () => {
       "SUM(IF(@compare AND date BETWEEN @baseline_from AND @baseline_to, ad_spend, NULL)) AS previous_spend",
     );
     expect(submit.query).toContain("SAFE_DIVIDE(revenue, spend) AS roas");
-    expect(submit.query).toContain("SAFE_DIVIDE(previous_spend, previous_conversions) AS previous_cpo");
+    // No spend or no conversions has no cost per order, so neither a free order nor a refund ranks as the cheapest.
+    expect(submit.query).toContain(
+      "IF(previous_spend > 0 AND previous_conversions > 0, previous_spend / previous_conversions, NULL) AS previous_cpo",
+    );
     // The ranking reads the original image only; its display-size copy comes from the inventory.
     expect(submit.query).not.toContain("display_image_url");
     for (const column of [

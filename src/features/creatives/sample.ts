@@ -379,7 +379,7 @@ function wireRatios(sums: Sums | null, prefix: PeriodPrefix) {
   const spend = sums ? Number(sums.spendCents) / 100 : 0;
   return {
     [`${prefix}roas`]: sums ? ratio(sums.revenue, spend) : null,
-    [`${prefix}cpo`]: sums ? ratio(spend, sums.conversions) : null,
+    [`${prefix}cpo`]: sums && spend > 0 && sums.conversions > 0 ? ratio(spend, sums.conversions) : null,
     [`${prefix}ctr`]: sums ? ratio(Number(sums.clicks), Number(sums.impressions)) : null,
   };
 }

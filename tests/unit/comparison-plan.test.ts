@@ -98,6 +98,25 @@ describe("baselines by intent", () => {
     expect(baselineFor({ from: "0001-01-01", to: "0001-01-01" }, "single_day", "weekday").range).toBeNull();
     expect(baselineFor({ from: "2026-10-23", to: "2026-10-23" }, "single_day", "off").range).toBeNull();
   });
+
+  it("compares a full month, quarter or year with that whole period last year, February 29 included", () => {
+    const year = (from: string, to: string, intent: Parameters<typeof baselineFor>[1]) =>
+      baselineFor({ from, to }, intent, "year").range;
+    // A full February in a common year compares with all of the leap February before it.
+    expect(year("2025-02-01", "2025-02-28", "full_month")).toEqual({ from: "2024-02-01", to: "2024-02-29" });
+    // A leap February compares with the 28 days the common year has.
+    expect(year("2024-02-01", "2024-02-29", "full_month")).toEqual({ from: "2023-02-01", to: "2023-02-28" });
+    expect(year("2025-01-01", "2025-03-31", "full_quarter")).toEqual({ from: "2024-01-01", to: "2024-03-31" });
+    expect(year("2025-01-01", "2025-12-31", "full_year")).toEqual({ from: "2024-01-01", to: "2024-12-31" });
+    // To-date and other ranges keep the same calendar dates: February 1-28 last year.
+    expect(year("2025-02-01", "2025-02-28", "month_to_date")).toEqual({ from: "2024-02-01", to: "2024-02-28" });
+    expect(year("2025-02-01", "2025-02-28", "custom")).toEqual({ from: "2024-02-01", to: "2024-02-28" });
+    // Picked as fixed dates, February reads as a full month and gets the whole leap month. (Without
+    // them, its 28 days are the default Last 28 days preset, a rolling range.)
+    const february = { from: "2025-02-01", to: "2025-02-28" };
+    const plan = parseComparisonPlan({ compare: "year", ...february }, february, today);
+    expect(plan.slots[0].range).toEqual({ from: "2024-02-01", to: "2024-02-29" });
+  });
 });
 
 describe("comparison plan", () => {
@@ -174,9 +193,11 @@ describe("coverage by alignment", () => {
   it("allows unequal calendar periods but still requires the selected period's last days", () => {
     const march = { from: "2026-03-01", to: "2026-03-31" };
     const february = { from: "2026-02-01", to: "2026-02-28" };
-    expect(coverageIssue(march, february, "2026-03-31", "2026-02-28", "calendar")).toBeNull();
-    expect(coverageIssue(march, february, "2026-03-31", "2026-02-28", "position")).toMatch(/differ in length/);
-    expect(coverageIssue(march, february, "2026-03-30", "2026-02-28", "calendar")).toMatch(/last 1 day/);
+    expect(coverageIssue(march, february, "2026-03-31", "2026-02-28", "calendar", "2026-04-15")).toBeNull();
+    expect(coverageIssue(march, february, "2026-03-31", "2026-02-28", "position", "2026-04-15")).toMatch(
+      /differ in length/,
+    );
+    expect(coverageIssue(march, february, "2026-03-30", "2026-02-28", "calendar", "2026-04-15")).toMatch(/last 1 day/);
   });
 
   it("decides each slot independently from its own coverage columns", () => {

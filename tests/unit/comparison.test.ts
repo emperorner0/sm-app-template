@@ -5,11 +5,12 @@ import {
   coverageIssue,
   parseComparisonPlan,
   periodChanges,
+  slotChanges,
   type ComparisonMode,
 } from "@/lib/comparison";
 import { rangeLength, type DateRange } from "@/lib/filters";
 import { changeCell, kpiDelta } from "@/components/patterns/kpi-delta";
-import { formatCount, formatMoney } from "@/lib/format";
+import { formatCount, formatMoney, formatPercent, formatPoints } from "@/lib/format";
 
 /** A range with no calendar intent, compared the way any custom range is. */
 const comparisonRange = (range: DateRange, mode: ComparisonMode) => baselineFor(range, "custom", mode).range;
@@ -107,6 +108,15 @@ describe("metric changes", () => {
     expect(kpiDelta(0n, 0n, formatCount, "higher").short).toBeUndefined();
     expect(kpiDelta("10", "0", formatMoney, "higher").display).toBe("+10.00 (zero baseline)");
     expect(kpiDelta("10", "0", formatMoney, "higher").short).toBeUndefined();
+    // A rate changes in percentage points, and its relative change and baseline keep their own units.
+    expect(kpiDelta(0.025, 0.02, formatPercent, "higher", "vs comparison", formatPoints)).toMatchObject({
+      display: "+0.50 pts (+25.00%)",
+      short: "+25.00%",
+      comparedTo: "2.00%",
+    });
+    expect(kpiDelta(0.015, 0.02, formatPercent, "higher", "vs comparison", formatPoints).display).toBe(
+      "-0.50 pts (-25.00%)",
+    );
     expect(kpiDelta("-5", "-10", formatMoney, "higher").display).toBe("+5.00 (negative baseline)");
     expect(kpiDelta(10n, null, formatCount, "higher")).toMatchObject({ display: "No comparison value", tone: null });
   });
@@ -131,24 +141,38 @@ describe("metric changes", () => {
 describe("comparison coverage", () => {
   const range = { from: "2026-09-12", to: "2026-10-09" };
   const baseline = { from: "2026-08-15", to: "2026-09-11" };
+  /** A day after the selected period ends, so only the loaded days decide. */
+  const today = "2026-10-20";
 
   it("hides period changes when the latest days have not loaded yet", () => {
     // The live case: a missing 9 October read as a 4% decline instead of under 1%.
-    expect(coverageIssue(range, baseline, "2026-10-08", "2026-09-11")).toBe(
+    expect(coverageIssue(range, baseline, "2026-10-08", "2026-09-11", "position", today)).toBe(
       "Changes are hidden because the selected period has no rows for its last 1 day, while the comparison has rows through its end. Days missing at the end are often ones that have not loaded yet, not zeros.",
     );
-    expect(coverageIssue(range, baseline, "2026-10-06", "2026-09-10")).toContain(
+    expect(coverageIssue(range, baseline, "2026-10-06", "2026-09-10", "position", today)).toContain(
       "no rows for its last 3 days, and the comparison for only its last 1 day",
     );
-    expect(coverageIssue(range, baseline, null, "2026-09-11")).toContain("its last 28 days");
+    expect(coverageIssue(range, baseline, null, "2026-09-11", "position", today)).toContain("its last 28 days");
   });
 
   it("shows changes when gaps are not at the selected period's end, as in sparse data", () => {
     // Gaps before the end are not days that have yet to load, so sparse data keeps its changes.
-    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-11")).toBeNull();
-    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-01")).toBeNull();
-    expect(coverageIssue(range, baseline, "2026-10-08", "2026-09-10")).toBeNull();
-    expect(coverageIssue(range, baseline, "2026-10-09", null)).toBeNull();
+    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", today)).toBeNull();
+    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-01", "position", today)).toBeNull();
+    expect(coverageIssue(range, baseline, "2026-10-08", "2026-09-10", "position", today)).toBeNull();
+    expect(coverageIssue(range, baseline, "2026-10-09", null, "position", today)).toBeNull();
+  });
+
+  it("hides changes while the selected period reaches today, whose rows are still arriving", () => {
+    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", "2026-10-09")).toBe(
+      "Changes are hidden because the selected period includes today, which may be incomplete. They show once the period has ended in the store's time zone.",
+    );
+    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", "2026-10-10")).toBeNull();
+    // A plan carries the store's today: a single day selected on that day hides its change.
+    const plan = parseComparisonPlan({}, { from: "2026-10-09", to: "2026-10-09" }, "2026-10-09");
+    const [first] = slotChanges(plan, { latest_date: "2026-10-09", previous_latest_date: "2026-10-02" });
+    expect(first.show).toBe(false);
+    expect(first.issue).toMatch(/includes today/);
   });
 
   it("hides changes across a leap day, where the periods differ in length", () => {
@@ -158,6 +182,8 @@ describe("comparison coverage", () => {
         { from: "2027-02-01", to: "2027-02-28" },
         "2028-02-29",
         "2027-02-28",
+        "position",
+        "2028-03-10",
       ),
     ).toBe("Changes are hidden because the periods differ in length: 29 days selected, 28 days compared.");
   });
@@ -166,24 +192,41 @@ describe("comparison coverage", () => {
 describe("period changes", () => {
   const range = { from: "2026-09-12", to: "2026-10-09" };
   const baseline = { from: "2026-08-15", to: "2026-09-11" };
+  const today = "2026-10-20";
 
   it("show only with a comparison period, its data, and full coverage", () => {
-    expect(periodChanges(range, baseline, { latest_date: "2026-10-09", previous_latest_date: "2026-09-11" })).toEqual({
+    expect(
+      periodChanges(
+        range,
+        baseline,
+        { latest_date: "2026-10-09", previous_latest_date: "2026-09-11" },
+        "position",
+        today,
+      ),
+    ).toEqual({
       show: true,
       issue: null,
     });
-    expect(periodChanges(range, null, { latest_date: "2026-10-09", previous_latest_date: "2026-09-11" })).toEqual({
+    expect(
+      periodChanges(range, null, { latest_date: "2026-10-09", previous_latest_date: "2026-09-11" }, "position", today),
+    ).toEqual({
       show: false,
       issue: null,
     });
     // The comparison query failed or returned no rows.
-    expect(periodChanges(range, baseline, null)).toEqual({ show: false, issue: null });
-    expect(periodChanges(range, baseline, undefined)).toEqual({ show: false, issue: null });
+    expect(periodChanges(range, baseline, null, "position", today)).toEqual({ show: false, issue: null });
+    expect(periodChanges(range, baseline, undefined, "position", today)).toEqual({ show: false, issue: null });
   });
 
   it("hide with coverageIssue's reason when the selected period's last days are missing", () => {
-    const changes = periodChanges(range, baseline, { latest_date: "2026-10-08", previous_latest_date: "2026-09-11" });
+    const changes = periodChanges(
+      range,
+      baseline,
+      { latest_date: "2026-10-08", previous_latest_date: "2026-09-11" },
+      "position",
+      today,
+    );
     expect(changes.show).toBe(false);
-    expect(changes.issue).toBe(coverageIssue(range, baseline, "2026-10-08", "2026-09-11"));
+    expect(changes.issue).toBe(coverageIssue(range, baseline, "2026-10-08", "2026-09-11", "position", today));
   });
 });

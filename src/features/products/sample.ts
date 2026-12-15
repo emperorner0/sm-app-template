@@ -211,8 +211,6 @@ export function aggregateProducts(
     previous_latest_date: latest(baseline),
     second_latest_date: latest(second),
   };
-  const amounts = rows.flatMap((row) => (row[filters.metric] === null ? [] : [toUnits(row[filters.metric] as string)]));
-  const minimum = amounts.length ? fromUnits(amounts.reduce((a, b) => (a < b ? a : b))) : null;
   const totals = Object.fromEntries(
     periodColumns(PRODUCT_MEASURES).map((column) => [`total_${column}`, sumDecimals(rows.map((row) => row[column]))]),
   );
@@ -245,7 +243,7 @@ export function aggregateProducts(
       ProductRow,
       ranked
         .slice(offset, offset + limit)
-        .map(({ row }) => ({ ...row, ...totals, ...coverage, minimum_value: minimum, matched_count: String(matched) })),
+        .map(({ row }) => ({ ...row, ...totals, ...coverage, matched_count: String(matched) })),
       PRODUCTS_RELATION,
     ),
     matched,

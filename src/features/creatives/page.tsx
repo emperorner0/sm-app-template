@@ -1,6 +1,7 @@
 import { assetHref } from "./assets";
 import { AssetGallery } from "./asset-gallery";
-import { creativeBindings, creativeBinding } from "./metrics";
+import { creativeBindings, creativeBinding, type CreativeMeasure } from "./metrics";
+import { creativeChange } from "./change";
 import { MetricDefinition } from "@/components/patterns/metric-definition";
 import { Check, Plus } from "lucide-react";
 import { LinkPending } from "@/components/shell/pending";
@@ -51,10 +52,9 @@ import {
 import { Disclosure } from "@/components/ui/disclosure";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { ActiveBaseline } from "@/components/patterns/baseline-switch";
-import { changeCell, kpiDelta } from "@/components/patterns/kpi-delta";
+import { changeCell } from "@/components/patterns/kpi-delta";
 import type { KpiDelta } from "@/components/patterns/kpi-card";
-import { planRanges, slotChanges, type ComparisonPlan, type Polarity } from "@/lib/comparison";
-import { CREATIVE_POLARITY } from "./metrics";
+import { planRanges, slotChanges, type ComparisonPlan } from "@/lib/comparison";
 import { CreativeBreakdowns, CreativeSummaryView } from "./summary";
 import {
   COMPARISON_HEADING,
@@ -72,7 +72,6 @@ import {
   getCreatives,
   getCreativeNames,
   type Creative,
-  type CreativeMeasures,
   type CreativesData,
   type CreativesFilters,
 } from "./queries";
@@ -555,27 +554,6 @@ async function ComparisonNavigation({
   );
 }
 
-type Measure = keyof Omit<CreativeMeasures, "impressions" | "clicks">;
-
-/** One creative's change on one measure against the slot's period, or nothing when the slot shows no changes. */
-function creativeChange<M extends Measure>(
-  creative: Creative,
-  slot: 0 | 1 | null,
-  measure: M,
-  format: (value: Creative[M]) => string,
-) {
-  if (slot === null) return undefined;
-  const better: Polarity = CREATIVE_POLARITY[measure];
-  type Value = NonNullable<Creative[M]>;
-  // Each measure is one type in every period; TypeScript cannot narrow an indexed access to it.
-  return kpiDelta<Value>(
-    creative[measure] as Value | null,
-    creative.baselines[slot][measure] as Value | null,
-    format,
-    better,
-  );
-}
-
 /** A card's change line; a compared creative with no comparison value (a new one) shows a dash, keeping rows aligned. */
 function cardChange(delta: KpiDelta | undefined) {
   if (!delta) return undefined;
@@ -716,7 +694,7 @@ function CreativesView({
           preservePageOnDataChange
           rows={data.creatives.map((c, index) => {
             const action = assetAction(params, c);
-            const change = <M extends Measure>(measure: M, format: (value: Creative[M]) => string) => {
+            const change = <M extends CreativeMeasure>(measure: M, format: (value: Creative[M]) => string) => {
               const delta = creativeChange(c, shown, measure, format);
               return delta ? changeCell(delta) : { display: "" };
             };
@@ -762,7 +740,11 @@ function CreativesView({
       : data.creatives;
     const cards = creatives.map((creative, index) => {
       const action = assetAction(params, creative);
-      const metric = <M extends Measure>(label: string, measure: M, format: (value: Creative[M]) => string) => ({
+      const metric = <M extends CreativeMeasure>(
+        label: string,
+        measure: M,
+        format: (value: Creative[M]) => string,
+      ) => ({
         label,
         display: format(creative[measure]),
         change: cardChange(creativeChange(creative, shown, measure, format)),

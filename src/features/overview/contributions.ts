@@ -1,19 +1,13 @@
-import { compareValues, periodChanges, type Comparison } from "@/lib/comparison";
+import { compareValues } from "@/lib/comparison";
 import { fromUnits, sumDecimals, toUnits } from "@/lib/data/decimal";
 import { channelName } from "@/lib/filters";
-import type { OverviewFilters, OverviewSlice, RevenueContribution } from "./queries";
+import type { OverviewSlice, RevenueContribution } from "./queries";
 
 /** Same summary population as the independent totals. A missing group has no recorded rows. */
-export function revenueContributions(report: OverviewSlice, filters: OverviewFilters, comparison?: Comparison) {
+export function revenueContributions(report: OverviewSlice) {
   const current = report.current.contributions;
   const previous = report.comparison?.data?.contributions;
-  if (
-    !comparison ||
-    !periodChanges(filters.range, comparison.range, report.coverage, comparison.alignment).show ||
-    !current ||
-    !previous
-  )
-    return null;
+  if (!report.changes.show || !current || !previous) return null;
   const key = (row: RevenueContribution) => JSON.stringify([row.channel]);
   const before = new Map(previous.map((row) => [key(row), row]));
   const now = new Map(current.map((row) => [key(row), row]));

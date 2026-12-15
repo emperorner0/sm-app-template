@@ -5,12 +5,10 @@ import { goLive, rowsResponse } from "../../../tests/helpers/live";
 import type { ProductFilters } from "./queries";
 
 const fields = [
-  ...[...periodColumns(PRODUCT_MEASURES), ...periodColumns(PRODUCT_MEASURES, "total_"), "minimum_value"].map(
-    (name) => ({
-      name,
-      type: "NUMERIC",
-    }),
-  ),
+  ...[...periodColumns(PRODUCT_MEASURES), ...periodColumns(PRODUCT_MEASURES, "total_")].map((name) => ({
+    name,
+    type: "NUMERIC",
+  })),
   ...["product_key", "label", "reference"].map((name) => ({ name, type: "STRING" })),
   ...periodColumns(["latest_date"]).map((name) => ({ name, type: "DATE" })),
   { name: "matched_count", type: "INT64" },

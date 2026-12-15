@@ -303,8 +303,8 @@ function OverviewView({
    */
   const slotView = (slot: 0 | 1) => {
     const baseline = plan?.slots[slot];
-    const slice = overviewSlice(report, slot);
-    const contributions = revenueContributions(slice, filters, baseline);
+    const slice = overviewSlice(report, slot, plan);
+    const contributions = revenueContributions(slice);
     const compared = slice.comparison?.data ?? null;
     const range = baseline?.range;
     const showDelta = changes?.[slot]?.show ?? false;

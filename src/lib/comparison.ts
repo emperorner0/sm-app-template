@@ -68,6 +68,8 @@ export type BaselineRanges = [DateRange | null, DateRange | null];
 export type ComparisonPlan = {
   range: DateRange;
   intent: RangeIntent;
+  /** The store's current date, so a selection that reaches it reads as a partial last day. */
+  today: string;
   slots: [Baseline, Baseline];
   /** The slot whose overlay and change columns show; KPI cards always show both. */
   active: 0 | 1;
@@ -105,6 +107,12 @@ const FULL_PERIOD = {
   quarter: "full_quarter",
   year: "full_year",
 } as const satisfies Record<DatePeriod, RangeIntent>;
+/** The calendar period a full month, quarter or year is, so last year's is that whole period. */
+const CALENDAR_PERIOD: Partial<Record<RangeIntent, DatePeriod>> = {
+  full_month: "month",
+  full_quarter: "quarter",
+  full_year: "year",
+};
 const PERIOD_TO_DATE = {
   week: "week_to_date",
   month: "month_to_date",
@@ -187,7 +195,11 @@ export function baselineFor(range: DateRange, intent: RangeIntent, mode: Compari
     if (intent === "single_day" && range.from.slice(5) === "02-29")
       return make(label, "calendar", null, "There is no February 29 in the previous year.");
     if (range.from < "0002-01-01") return make(label, "calendar", null, "There is no earlier year to compare with.");
-    return make(label, "calendar", { from: lastYear(range.from), to: lastYear(range.to) });
+    // A full month, quarter or year compares with that whole period a year earlier, through its own last
+    // day: February 2025 with February 1-29, 2024. To-date and other ranges keep the same calendar dates.
+    const period = CALENDAR_PERIOD[intent];
+    const from = lastYear(range.from);
+    return make(label, "calendar", { from, to: period ? PERIOD_END[period](from) : lastYear(range.to) });
   }
   // mode === "previous"
   switch (intent) {
@@ -271,7 +283,7 @@ export function parseComparisonPlan(params: SearchParams, range: DateRange, toda
   if (a.range && b.range && sameRange(a.range, b.range))
     b = { ...b, range: null, note: "This matches the first comparison, so it is shown once.", repeatsFirst: true };
   const active = activeBaseline(parseChoice(params, BASELINE_PARAM, BASELINE_VALUES, "a"), [!!a.range, !!b.range]);
-  return { range, intent, slots: [a, b], active };
+  return { range, intent, today, slots: [a, b], active };
 }
 
 /** The URL parameter naming which slot charts and tables show, and its value for each slot. */
@@ -340,10 +352,11 @@ function trailingDays(range: DateRange, latest: string | null): number {
 /**
  * Whether the two periods' totals can be compared. Data loads in date order,
  * so a day that has not loaded yet is missing from the end of the selected
- * period, where it would read as a decline. Earlier gaps are not unloaded
- * days, so they do not hide changes. `latest` and `baselineLatest` are each
- * period's latest date with rows, or null. Position-aligned periods must also
- * have equal lengths; calendar-aligned ones (a month against the previous
+ * period, where it would read as a decline, and a selection that reaches the
+ * store's `today` ends with a day still in progress. Earlier gaps are not
+ * unloaded days, so they do not hide changes. `latest` and `baselineLatest` are
+ * each period's latest date with rows, or null. Position-aligned periods must
+ * also have equal lengths; calendar-aligned ones (a month against the previous
  * month) may not. Returns why changes are hidden, or null when they can show.
  */
 export function coverageIssue(
@@ -351,12 +364,15 @@ export function coverageIssue(
   baseline: DateRange,
   latest: string | null,
   baselineLatest: string | null,
-  alignment: Alignment = "position",
+  alignment: Alignment,
+  today: string,
 ): string | null {
   const length = rangeLength(range);
   const baselineLength = rangeLength(baseline);
   if (alignment === "position" && length !== baselineLength)
     return `Changes are hidden because the periods differ in length: ${dayCount(length)} selected, ${dayCount(baselineLength)} compared.`;
+  if (range.to >= today)
+    return "Changes are hidden because the selected period includes today, which may be incomplete. They show once the period has ended in the store's time zone.";
   const missing = trailingDays(range, latest);
   const baselineMissing = trailingDays(baseline, baselineLatest);
   if (missing <= baselineMissing) return null;
@@ -376,15 +392,17 @@ export type PeriodChanges = { show: boolean; issue: string | null };
  * Whether a view shows period changes (KPI deltas, change columns): only with a
  * comparison period, its data (`coverage` is absent when that failed or has no
  * rows), and coverage that allows them. `issue` says why changes are hidden.
+ * `today` is the store's current date (ComparisonPlan.today).
  */
 export function periodChanges(
   range: DateRange,
   baseline: DateRange | null | undefined,
   coverage: PeriodCoverage | null | undefined,
-  alignment: Alignment = "position",
+  alignment: Alignment,
+  today: string,
 ): PeriodChanges {
   if (!baseline || !coverage) return { show: false, issue: null };
-  const issue = coverageIssue(range, baseline, coverage.latest_date, coverage.previous_latest_date, alignment);
+  const issue = coverageIssue(range, baseline, coverage.latest_date, coverage.previous_latest_date, alignment, today);
   return { show: issue === null, issue };
 }
 
@@ -395,7 +413,7 @@ export function slotChanges(
 ): [PeriodChanges, PeriodChanges] {
   const [a, b] = plan.slots;
   return [
-    periodChanges(plan.range, a.range, coverage, a.alignment),
+    periodChanges(plan.range, a.range, coverage, a.alignment, plan.today),
     periodChanges(
       plan.range,
       b.range,
@@ -403,6 +421,7 @@ export function slotChanges(
         ? { latest_date: coverage.latest_date, previous_latest_date: coverage.second_latest_date ?? null }
         : coverage,
       b.alignment,
+      plan.today,
     ),
   ];
 }

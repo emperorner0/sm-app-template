@@ -43,6 +43,11 @@ export function periodSql(day: string) {
   const selected = `${day} BETWEEN @start_date AND @end_date`;
   const compared = `@compare AND ${day} BETWEEN @baseline_from AND @baseline_to`;
   const second = `@compare_b AND ${day} BETWEEN @second_from AND @second_to`;
+  const windows = { "": selected, previous_: compared, second_: second } satisfies Record<PeriodPrefix, string>;
+  const latest = (prefix: string) =>
+    PERIOD_PREFIXES.map((period) => `MAX(IF(${windows[period]}, ${day}, NULL)) AS ${prefix}${period}latest_date`).join(
+      ",\n        ",
+    );
   return {
     /** The selected-period predicate alone, for a count or sum written by hand. */
     selected,
@@ -61,8 +66,13 @@ export function periodSql(day: string) {
     /** `column` summed in each period, as `name`, `previous_name` and `second_name`. */
     sum: (column: string, name: string) =>
       `SUM(IF(${selected}, ${column}, NULL)) AS ${name},\n        SUM(IF(${compared}, ${column}, NULL)) AS previous_${name},\n        SUM(IF(${second}, ${column}, NULL)) AS second_${name}`,
-    /** Each group's latest date with rows in each period; select PERIOD_COVERAGE above the grouping. */
-    latest: `MAX(IF(${selected}, ${day}, NULL)) AS group_latest_date,\n        MAX(IF(${compared}, ${day}, NULL)) AS group_previous_latest_date,\n        MAX(IF(${second}, ${day}, NULL)) AS group_second_latest_date`,
+    /**
+     * Each group's latest date with rows in each period, as `group_` columns; above the
+     * grouping, select PERIOD_COVERAGE or coverageRollup() for the dates across groups.
+     */
+    latest: latest("group_"),
+    /** The same dates under the names coverageIssue() reads, for a query whose rows are not combined again. */
+    latestDates: latest(""),
   };
 }
 
@@ -101,15 +111,20 @@ export function periodFields<const N extends string, D, const P extends string =
   >;
 }
 
-/** Above the grouping: its columns, plus each period's latest date across all groups. */
-export const PERIOD_COVERAGE = `* EXCEPT (group_latest_date, group_previous_latest_date, group_second_latest_date),
-      MAX(group_latest_date) OVER () AS latest_date,
-      MAX(group_previous_latest_date) OVER () AS previous_latest_date,
-      MAX(group_second_latest_date) OVER () AS second_latest_date`;
+/** Each period's latest date with rows: the columns periodSql().latestDates writes and coverageIssue() reads. */
+export const COVERAGE_COLUMNS = periodColumns(["latest_date"]);
 
-/** Row fields that PERIOD_COVERAGE adds, for coverageIssue(). */
-export const periodCoverageFields = {
-  latest_date: bq.date().nullable(),
-  previous_latest_date: bq.date().nullable(),
-  second_latest_date: bq.date().nullable(),
-};
+/**
+ * Each period's latest date across rows that carry one: the `group_` columns periodSql().latest
+ * writes (`from`), or the plain ones from .latestDates (`from` ""). `over` makes it a window, such as " OVER ()".
+ */
+export function coverageRollup(from: "group_" | "" = "group_", over = ""): string {
+  return COVERAGE_COLUMNS.map((column) => `MAX(${from}${column})${over} AS ${column}`).join(",\n      ");
+}
+
+/** Above the grouping: its columns, plus each period's latest date across all groups. */
+export const PERIOD_COVERAGE = `* EXCEPT (${COVERAGE_COLUMNS.map((column) => `group_${column}`).join(", ")}),
+      ${coverageRollup("group_", " OVER ()")}`;
+
+/** Row fields for the coverage columns, for coverageIssue(). */
+export const periodCoverageFields = periodFields(["latest_date"], bq.date().nullable());

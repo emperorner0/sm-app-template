@@ -8,7 +8,13 @@ import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import type { TimeGrain } from "@/lib/time-grain";
 import type { DateRange, ReportFilters } from "@/lib/filters";
-import type { PeriodCoverage, BaselineRanges } from "@/lib/comparison";
+import {
+  slotChanges,
+  type BaselineRanges,
+  type ComparisonPlan,
+  type PeriodChanges,
+  type PeriodCoverage,
+} from "@/lib/comparison";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { queryOverview, queryOverviewChannels } from "./bigquery";
 import { sampleOverview } from "./sample";
@@ -87,22 +93,22 @@ export type OverviewReport = {
 
 /**
  * One slot's view of the report, in the shape the highlights and chart
- * overlay read: the current period against that one baseline. `coverage`
- * is null when the slot has no data, so periodChanges() hides its changes.
+ * overlay read: the current period against that one baseline, and whether
+ * its changes show, decided once by slotChanges() as the KPI cards decide
+ * theirs. Changes are hidden when the slot has no data.
  */
 export type OverviewSlice = {
   current: OverviewData;
   comparison: OverviewBaseline | null;
-  coverage: PeriodCoverage | null;
+  changes: PeriodChanges;
 };
 
-export function overviewSlice(report: OverviewReport, slot: 0 | 1): OverviewSlice {
+export function overviewSlice(report: OverviewReport, slot: 0 | 1, plan: ComparisonPlan | undefined): OverviewSlice {
   const comparison = report.baselines[slot];
-  const latest = slot === 0 ? report.coverage.previous_latest_date : (report.coverage.second_latest_date ?? null);
   return {
     current: report.current,
     comparison,
-    coverage: comparison?.data ? { latest_date: report.coverage.latest_date, previous_latest_date: latest } : null,
+    changes: plan && comparison?.data ? slotChanges(plan, report.coverage)[slot] : { show: false, issue: null },
   };
 }
 

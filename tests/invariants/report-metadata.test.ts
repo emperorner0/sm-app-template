@@ -33,7 +33,7 @@ const schema = [
     data_type: "STRING",
   })),
 ];
-/** A catalog payload as the catalog read selects it: every column present, optional ones null. */
+/** A catalog metric with every column present, optional ones null; the read selects its values as one JSON array, in this order. */
 const publishedMetric = (metric_name: string) => ({
   metric_name,
   metric_label: null,
@@ -69,7 +69,9 @@ it("runs a probe, the catalog and the store's observations once per request, the
       const sql = (call.body as { query: string }).query;
       if (sql.includes("INFORMATION_SCHEMA")) return rowsResponse(schemaFields, schema);
       if (sql.includes("dim_semantic_metric_catalog`"))
-        return rowsResponse(payloadFields, [{ payload: JSON.stringify(publishedMetric("order_net_revenue")) }]);
+        return rowsResponse(payloadFields, [
+          { payload: JSON.stringify(Object.values(publishedMetric("order_net_revenue"))) },
+        ]);
       return rowsResponse(payloadFields, [{ payload: JSON.stringify(observation) }]);
     },
   });
@@ -93,8 +95,11 @@ it("runs a probe, the catalog and the store's observations once per request, the
   const catalogSql = sqls.find((sql) => sql.includes("dim_semantic_metric_catalog`"));
   const sourcesSql = sqls.find((sql) => sql.includes("JSON_QUERY_ARRAY(@sources)"));
   if (!catalogSql || !sourcesSql) throw new Error("Expected a catalog read and an observations read");
-  expect(catalogSql).toContain("CAST(NULL AS STRING) AS value_format");
-  expect(catalogSql).toContain("CAST(NULL AS STRING) AS metric_category");
+  // Absent optional columns hold their place in each row's array as NULL.
+  expect(catalogSql).toContain(
+    "JSON_ARRAY(metric_name, CAST(NULL AS STRING), CAST(NULL AS STRING), calculation, CAST(NULL AS STRING)",
+  );
+  expect(catalogSql.match(/CAST\(NULL AS STRING\)/g)).toHaveLength(14);
   expect(catalogSql).not.toContain("WHERE sm_store_id");
   expect(sourcesSql).toContain("WHERE sm_store_id = @store_id");
   expect(sourcesSql).not.toContain("column_sample_");

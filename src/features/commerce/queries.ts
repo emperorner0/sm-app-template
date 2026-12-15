@@ -18,7 +18,7 @@ export async function getCommerceRows(
   const applied = worklist ?? NO_WORKLIST_FILTERS;
   // Sample lists stay within a list's length (sample.test.ts), so they are never partial.
   if (access.mode === "sample") return { rows: sampleCommerceRows(module, filters, today, applied), truncated: false };
-  return queryCommerceRows(module, filters, timeZone, applied);
+  return queryCommerceRows(module, filters, timeZone, today, applied);
 }
 
 /** The team, channel, priority or location values a worklist's filters offer for the store. */

@@ -27,7 +27,7 @@ import { RankedBreakdown } from "@/components/patterns/ranked-breakdown";
 import { ChannelRosterFilter } from "@/components/patterns/channel-filter";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { planRanges, slotChanges } from "@/lib/comparison";
-import { nonnegativeShare } from "@/lib/data/decimal";
+import { shareOfPositiveTotal } from "@/lib/data/decimal";
 import { formatCount, formatMeasure, formatMoneyIn, moneyAxis } from "@/lib/format";
 import { reportSalesChannel, withParams, type SearchParams } from "@/lib/filters";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -144,7 +144,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   <Link
                     prefetch={false}
                     className={buttonVariants({ variant: "outline", size: "sm" })}
-                    href={withParams("/products/export", applied, { page: null })}
+                    href={withParams("/products/export", applied, { ...dates.fixed, page: null })}
                   >
                     <Download aria-hidden /> Download CSV
                   </Link>
@@ -313,11 +313,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                           share:
                             options.ranking === "prior"
                               ? null
-                              : nonnegativeShare(
-                                  row[options.metric],
-                                  row[`total_${options.metric}`],
-                                  row.minimum_value,
-                                ),
+                              : shareOfPositiveTotal(row[options.metric], row[`total_${options.metric}`]),
                         }))}
                       />
                     );
@@ -415,8 +411,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                             orders processed in this range, not the dates refunds were issued.
                           </p>
                           <p>
-                            Shares and headline totals include all matching products. Shares are unavailable for zero
-                            totals or negative values.
+                            Shares and headline totals include all matching products. A product with a negative value
+                            has a negative share. Shares are unavailable when the total is zero or negative.
                           </p>
                           {options.ranking !== "value" && (
                             <p>

@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { largestRevenueChanges } from "./revenue-changes";
-import type { OverviewData, OverviewDay, OverviewSlice } from "./queries";
+import { overviewSlice, type OverviewData, type OverviewDay, type OverviewReport, type OverviewSlice } from "./queries";
+import { parseComparisonPlan } from "@/lib/comparison";
 
 const day = (date: string, netRevenue: string | null): OverviewDay => ({
   date,
@@ -22,7 +23,7 @@ const period = { mode: "previous" as const, range: { from: "2026-08-28", to: "20
 const report = (current: OverviewDay[], previous: OverviewDay[]): OverviewSlice => ({
   current: data(current),
   comparison: { data: data(previous), error: null },
-  coverage: { latest_date: "2026-09-04", previous_latest_date: "2026-08-31" },
+  changes: { show: true, issue: null },
 });
 
 it("ranks signed daily contributions by exact magnitude, including changes below float precision", () => {
@@ -58,12 +59,19 @@ it("keeps alignment across absent rows and excludes missing measures rather than
 it("does not summarize disabled, failed or incomparable periods", () => {
   const value = report([day("2026-09-04", "4")], [day("2026-08-31", "3")]);
   expect(largestRevenueChanges(value, filters)).toEqual([]);
-  expect(largestRevenueChanges({ ...value, coverage: null }, filters, period)).toEqual([]);
-  expect(
-    largestRevenueChanges(
-      { ...value, coverage: { latest_date: "2026-09-03", previous_latest_date: "2026-08-31" } },
-      filters,
-      period,
-    ),
-  ).toEqual([]);
+  expect(largestRevenueChanges({ ...value, changes: { show: false, issue: "hidden" } }, filters, period)).toEqual([]);
+});
+
+it("follows the slot's coverage decision, so a selection that reaches today shows no changes", () => {
+  const current = [day("2026-09-01", "1"), day("2026-09-04", "4")];
+  const previous = [day("2026-08-28", "2"), day("2026-08-31", "3")];
+  const report: OverviewReport = {
+    current: data(current),
+    baselines: [{ data: data(previous), error: null }, null],
+    coverage: { latest_date: "2026-09-04", previous_latest_date: "2026-08-31", second_latest_date: null },
+  };
+  const ended = parseComparisonPlan({ compare: "previous" }, filters.range, "2026-09-10");
+  expect(largestRevenueChanges(overviewSlice(report, 0, ended), filters, ended.slots[0])).not.toEqual([]);
+  const today = parseComparisonPlan({ compare: "previous" }, filters.range, "2026-09-04");
+  expect(largestRevenueChanges(overviewSlice(report, 0, today), filters, today.slots[0])).toEqual([]);
 });

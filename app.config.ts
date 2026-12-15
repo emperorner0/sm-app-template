@@ -268,7 +268,7 @@ export const appConfig = {
         },
         "subscriber-cohorts": {
           relation: "rpt_subscription_signup_cohort_retention",
-          fields: ["cohort_month", "months_since_signup", "reporting_timezone", "cohort_size", "retained_subscribers"],
+          fields: ["cohort_month", "months_since_signup", "cohort_size", "retained_subscribers"],
           emptyReason: "This section needs signup cohort history for this store.",
         },
         "cancel-reasons": {
@@ -330,7 +330,6 @@ export const appConfig = {
             "charge_net_amount",
             "charge_processed_at",
             "charge_process_date",
-            "reporting_timezone",
             "charge_id",
             "charge_sequence",
           ],
@@ -349,7 +348,7 @@ export const appConfig = {
           alsoRequires: [
             {
               relation: "obt_subscriptions",
-              fields: ["platform", "subscriber_id", "subscription_created_date", "reporting_timezone"],
+              fields: ["platform", "subscriber_id", "subscription_created_date"],
             },
           ],
         },
@@ -502,6 +501,10 @@ export const appConfig = {
             "is_ticket_spam",
             "ticket_created_at_local_datetime",
             "ticket_communication_channel",
+            "ticket_status",
+            "ticket_updated_at",
+            "ticket_closed_at",
+            "ticket_last_message_at",
           ],
           emptyReason: "This section needs support tickets and agent message timestamps for this store.",
           alsoRequires: [agentReplySource],
@@ -669,7 +672,14 @@ export const appConfig = {
         },
         "shipping-speed": {
           relation: "rpt_shopify_order_fulfillment",
-          fields: ["order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at"],
+          fields: [
+            "order_created_at",
+            "first_fulfilled_at",
+            "first_in_transit_at",
+            "first_delivered_at",
+            "order_fulfillment_status",
+            "fulfillable_quantity",
+          ],
           emptyReason: "This section needs observed fulfillment and delivery timestamps for this store.",
         },
         "fulfillment-age": {

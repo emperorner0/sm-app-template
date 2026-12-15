@@ -1,10 +1,14 @@
 import { REVIEWED_METRICS, reviewedMetric } from "@/lib/reviewed-metrics";
 import type { MetricBinding, ValueFormat } from "@/lib/metric-binding";
 import { AD_POLARITY } from "@/lib/ad-totals";
+import type { CreativeMeasures } from "./queries";
 import { CREATIVE_RELATION } from "./rows";
 
 /** Which way each compared measure should move: the ad measures', and a creative count is context. */
 export const CREATIVE_POLARITY = { ...AD_POLARITY, creatives: "neutral" } as const;
+
+/** The measures a creative's card and table compare. */
+export type CreativeMeasure = keyof Omit<CreativeMeasures, "impressions" | "clicks">;
 
 const measures: [string, string, string, string, string[], ValueFormat][] = [
   ["spend", "Spend", "total_ad_spend", "SUM(ad_spend)", ["ad_spend"], "currency"],

@@ -143,7 +143,6 @@ export async function queryProducts(
     )
     SELECT ${PERIOD_COVERAGE},
       ${measures.flatMap(([name]) => [`SUM(${name}) OVER () AS total_${name}`, `SUM(previous_${name}) OVER () AS total_previous_${name}`, `SUM(second_${name}) OVER () AS total_second_${name}`]).join(",\n")},
-      MIN(${sort}) OVER () AS minimum_value,
       COUNTIF(${eligible}) OVER () AS matched_count
     FROM grouped ${filters.entity ? "WHERE product_key = @entity" : ""}
     -- Rank only eligible rows after computing full totals and coverage.

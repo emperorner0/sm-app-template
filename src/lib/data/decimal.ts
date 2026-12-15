@@ -51,6 +51,16 @@ export function ratio(numerator: number | null, denominator: number | null): num
   return numerator === null || denominator === null || denominator === 0 ? null : numerator / denominator;
 }
 
+/**
+ * A member's share of a positive total, or null when the total is zero, negative or missing. A negative
+ * member, such as a product whose returns exceed its sales, has a negative share, and the shares still sum
+ * to one. The caller supplies full-query totals.
+ */
+export function shareOfPositiveTotal(value: string | null, total: string | null): number | null {
+  if (total === null || toUnits(total) <= 0n) return null;
+  return ratio(decimalToNumber(value), decimalToNumber(total));
+}
+
 /** A share is meaningful only for a positive total with no negative members. The caller supplies full-query totals. */
 export function nonnegativeShare(value: string | null, total: string | null, minimum: string | null): number | null {
   if (total === null || minimum === null || toUnits(total) <= 0n || toUnits(minimum) < 0n) return null;

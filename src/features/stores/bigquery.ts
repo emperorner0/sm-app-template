@@ -23,20 +23,15 @@ export async function queryStoreComparison(range: DateRange, baselines: Baseline
     name: "store_comparison",
     cache: CACHE_POLICY.aggregate,
     maxRows: MAX_STORES,
-    sql: `WITH stores AS (
-      SELECT sm_store_id,
+    sql: `SELECT sm_store_id,
         ${period.sum(summaryMeasure("order_net_revenue"), "revenue")},
         ${period.sum(summaryMeasure("order_count"), "orders")},
         ${period.sum(summaryMeasure("ad_spend"), "spend")},
-        ${period.latest}
+        ${period.latestDates}
       FROM ${warehouse.table(STORES_RELATION)}
       WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) AND ${period.rows}
       GROUP BY sm_store_id
-    )
-    SELECT * EXCEPT (group_latest_date, group_previous_latest_date, group_second_latest_date),
-      group_latest_date AS latest_date, group_previous_latest_date AS previous_latest_date,
-      group_second_latest_date AS second_latest_date
-    FROM stores ORDER BY sm_store_id`,
+      ORDER BY sm_store_id`,
     params: [
       { name: "store_ids", type: "STRING", value: JSON.stringify(stores.map((store) => store.id)) },
       ...periodParams(range, baselines[0], baselines[1]),

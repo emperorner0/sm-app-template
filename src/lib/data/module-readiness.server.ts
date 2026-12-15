@@ -73,6 +73,13 @@ export async function confirmedMiss(
   }
 }
 
+/** The start of a relation's recent partitions, by the partitioning column's type. */
+const RECENT_SINCE: Record<string, string> = {
+  DATE: "DATE_SUB(CURRENT_DATE(), INTERVAL 92 DAY)",
+  DATETIME: "DATETIME(DATE_SUB(CURRENT_DATE(), INTERVAL 92 DAY))",
+  TIMESTAMP: "TIMESTAMP(DATE_SUB(CURRENT_DATE(), INTERVAL 92 DAY))",
+};
+
 export type LiveAvailability = { status: "enabled" } | { status: "disabled"; reason: string } | { status: "unknown" };
 
 /**
@@ -286,8 +293,11 @@ export const loadModuleAvailability = cache(
                 {
                   name: "module_columns",
                   cache: CACHE_POLICY.schema,
-                  sql: `SELECT table_name, column_name FROM ${dataset}.INFORMATION_SCHEMA.COLUMNS\`
-      WHERE table_name IN UNNEST(JSON_VALUE_ARRAY(@relations)) AND column_name IN UNNEST(JSON_VALUE_ARRAY(@fields))`,
+                  // The partitioning column comes too, so a coverage check can read recent partitions first.
+                  sql: `SELECT table_name, column_name, IF(is_partitioning_column = 'YES', data_type, NULL) AS partition_type
+      FROM ${dataset}.INFORMATION_SCHEMA.COLUMNS\`
+      WHERE table_name IN UNNEST(JSON_VALUE_ARRAY(@relations))
+        AND (column_name IN UNNEST(JSON_VALUE_ARRAY(@fields)) OR is_partitioning_column = 'YES')`,
                   params: [
                     { name: "store_id", type: "STRING", value: storeId },
                     {
@@ -313,6 +323,15 @@ export const loadModuleAvailability = cache(
         ),
       ]);
       const schemas = new Map(schemaReads);
+      /** A predicate on a relation's recent time partitions, when its schema names a time partitioning column. */
+      const recentPartitions = (relation: string) => {
+        const place = located.get(relation);
+        const column =
+          place && schemas.get(place.dataset)?.rows.find((c) => c.table_name === place.table && c.partition_type);
+        const name = String(column?.column_name);
+        const since = RECENT_SINCE[String(column?.partition_type)];
+        return column && /^[A-Za-z_]\w*$/.test(name) && since ? `${name} >= ${since}` : undefined;
+      };
       const sources = metadata.flatMap((m) => m.sources);
       // A newly delivered table can precede its first dictionary observation.
       // Check store coverage once per unknown relation, separately from any report filters.
@@ -374,29 +393,31 @@ export const loadModuleAvailability = cache(
         } else if (!fields || evidence?.hasData !== true) unknown.push(report.href);
       }
       // One check per relation, so a slow or failing relation leaves only its own reports unconfirmed, and
-      // reports that share a relation share its cached answer.
+      // reports that share a relation share its cached answer. A store with recent rows has rows: its
+      // recent partitions answer first, and only a store without them is checked against all history.
       const coverage = new Map(
         await Promise.all(
-          [...unobserved.keys()].map(
-            async (relation) =>
-              [
-                relation,
-                await warehouse
-                  .query(
-                    {
-                      name: "module_store_coverage",
-                      cache: CACHE_POLICY.observation,
-                      sql: `SELECT 1 AS present FROM ${tableOf(relation)} WHERE sm_store_id = @store_id LIMIT 1`,
-                      params: [{ name: "store_id", type: "STRING", value: storeId }],
-                    },
-                    { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
-                  )
-                  .catch((error) => {
-                    if (!(error instanceof WarehouseError)) throw error;
-                    return undefined;
-                  }),
-              ] as const,
-          ),
+          [...unobserved.keys()].map(async (relation) => {
+            const signal = AbortSignal.timeout(METADATA_WAIT_MS);
+            const check = (recent?: string) =>
+              warehouse.query(
+                {
+                  name: recent ? "module_store_recent_coverage" : "module_store_coverage",
+                  cache: CACHE_POLICY.observation,
+                  sql: `SELECT 1 AS present FROM ${tableOf(relation)} WHERE sm_store_id = @store_id${recent ? ` AND ${recent}` : ""} LIMIT 1`,
+                  params: [{ name: "store_id", type: "STRING", value: storeId }],
+                },
+                { signal },
+              );
+            const recent = recentPartitions(relation);
+            try {
+              const found = recent ? await check(recent) : undefined;
+              return [relation, found?.rows.length ? found : await check()] as const;
+            } catch (error) {
+              if (!(error instanceof WarehouseError)) throw error;
+              return [relation, undefined] as const;
+            }
+          }),
         ),
       );
       for (const [relation, hrefs] of unobserved) {

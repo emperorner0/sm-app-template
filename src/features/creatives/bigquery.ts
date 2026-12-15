@@ -18,7 +18,7 @@ import type { Warehouse } from "@/lib/data/warehouse.server";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import { z } from "zod";
 import { bq, decodeRows } from "@/lib/data/decode";
-import { PERIOD_COVERAGE, PERIOD_PREFIXES, periodParams, periodSql } from "@/lib/data/period-sql";
+import { coverageRollup, PERIOD_COVERAGE, PERIOD_PREFIXES, periodParams, periodSql } from "@/lib/data/period-sql";
 import { AD_PERIOD_SUMS } from "@/lib/ad-totals";
 import { GRAIN_SQL } from "@/lib/time-grain";
 import type { Creative, CreativeSummary, CreativesData, CreativesFilters } from "./queries";
@@ -49,10 +49,13 @@ const ORDER_BY: Record<CreativeSort, string> = {
 
 const period = periodSql("date");
 
-/** Ratios of each period's sums, never an average of daily ratios. */
+/**
+ * Ratios of each period's sums, never an average of daily ratios. Cost per order needs spend and
+ * orders: without spend it is unknown, not free, so it sorts last instead of first.
+ */
 const PERIOD_RATIOS = PERIOD_PREFIXES.map(
   (prefix) => `SAFE_DIVIDE(${prefix}revenue, ${prefix}spend) AS ${prefix}roas,
-      SAFE_DIVIDE(${prefix}spend, ${prefix}conversions) AS ${prefix}cpo,
+      IF(${prefix}spend > 0 AND ${prefix}conversions > 0, ${prefix}spend / ${prefix}conversions, NULL) AS ${prefix}cpo,
       SAFE_DIVIDE(${prefix}clicks, ${prefix}impressions) AS ${prefix}ctr`,
 ).join(",\n      ");
 
@@ -363,9 +366,7 @@ export async function queryCreativeSummary(
         SUM(revenue) AS revenue, SUM(previous_revenue) AS previous_revenue, SUM(second_revenue) AS second_revenue,
         COUNTIF(spend > 0) AS creatives, COUNTIF(previous_spend > 0) AS previous_creatives, COUNTIF(second_spend > 0) AS second_creatives,
         COUNTIF(launch_week IS NOT NULL AND spend > 0) AS new_creatives,
-        MAX(group_latest_date) AS latest_date,
-        MAX(group_previous_latest_date) AS previous_latest_date,
-        MAX(group_second_latest_date) AS second_latest_date
+        ${coverageRollup()}
       FROM scoped
       GROUP BY GROUPING SETS ((has_creative), (has_creative, format), (has_creative, launch_week))
       ORDER BY kind, has_creative DESC, spend DESC NULLS LAST, format, launch_week`,

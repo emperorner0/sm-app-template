@@ -52,6 +52,12 @@ const openOrder =
 const notSpam = "NOT COALESCE(is_ticket_spam, FALSE)";
 const openTicket = `LOWER(ticket_status) = 'open' AND ${notSpam}`;
 const closedTicket = "LOWER(ticket_status) = 'closed' AND ticket_closed_at IS NOT NULL";
+/**
+ * Tickets are partitioned by creation time. A local creation date is within a day of the UTC one, so
+ * this bound keeps every ticket a local date range can hold and lets the warehouse skip older months.
+ */
+const createdSince = "ticket_created_at >= TIMESTAMP_SUB(TIMESTAMP(@from), INTERVAL 1 DAY)";
+const createdNear = `${createdSince} AND ticket_created_at < TIMESTAMP_ADD(TIMESTAMP(@to), INTERVAL 2 DAY)`;
 // A closed ticket without a close time has no close date, so closed-ticket sections say how many were created in the period.
 function supportTickets(table: string) {
   return `tickets AS (
@@ -61,12 +67,43 @@ function supportTickets(table: string) {
  FROM tickets WHERE DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to
 )`;
 }
+/**
+ * A median of durations, some still running. A record that has not finished counts at its age so far,
+ * measured to the latest time the records it reads show rather than the clock, so a cached result
+ * stays true. A running record can only grow, so while any runs the median is a lower bound: it can
+ * rise as they finish, never fall. Leaving them out instead would drop the slowest records.
+ */
+function runningMedian(hours: string) {
+  return `ROUND(APPROX_QUANTILES(${hours},100)[SAFE_OFFSET(50)],1)`;
+}
+/**
+ * The latest time the store's records show, which runningMedian() ages run to: the latest of `start` and
+ * `others` on any row. A time after the store's today is bad data and is skipped, column by column, so it
+ * never ages every record and never hides the rest of its row. Today is a parameter, part of the cache key,
+ * rather than a clock read.
+ */
+function observedUntil(start: string, ...others: string[]) {
+  const seen = (column: string) => `${column} < TIMESTAMP(DATE_ADD(@today, INTERVAL 1 DAY), @zone)`;
+  const latest = [start, ...others.map((column) => `IF(${seen(column)}, ${column}, ${start})`)].join(", ");
+  return `MAX(IF(${seen(start)}, GREATEST(${latest}), NULL)) OVER ()`;
+}
+/** Hours a still-running record has run, from `start` to observedUntil(); none for one that starts after it. */
+function hoursSoFar(start: string, unit: "SECOND" | "MINUTE") {
+  return `IF(${start} <= observed_until, TIMESTAMP_DIFF(observed_until, ${start}, ${unit}) / ${unit === "SECOND" ? 3600 : 60}, NULL)`;
+}
 // A rollup keeps a real channel of the same name apart: the rollup's group key is NULL, never a channel.
 const allOtherChannels = "'All other channels'";
 // Subscription dates use the producer's business calendar. Older deliveries can have an invalid zone.
 const coverStart = "DATE_SUB(CURRENT_DATE(@zone), INTERVAL 28 DAY)";
 const stockBeforeSales = `DATE(inventory_snapshot_at, @zone) < ${coverStart}`;
 const subscriptionToday = "COALESCE(SAFE.DATE(CURRENT_TIMESTAMP(), reporting_timezone), CURRENT_DATE(@zone))";
+/**
+ * The last day a cached cohort section counts: the store's yesterday, the last day that has ended in its
+ * time zone. A subscription calendar runs at most a day behind the store's, so its today is never before
+ * this day, and a cohort window still open there is never counted, at the cost of counting a day late
+ * some hours. As a parameter, the day is part of the cache key instead of a clock read.
+ */
+const observedDay = "DATE_SUB(@today, INTERVAL 1 DAY)";
 // A variant reads as its title, then its SKU; the warehouse key shows only when neither exists.
 /** A list section reads one row past what it shows, so the warehouse can say the list is partial. */
 const listLimit = `LIMIT ${LIST_ROWS + 1}`;
@@ -145,6 +182,7 @@ export async function queryCommerceRows(
   module: CommerceModule,
   filters: ReportFilters,
   timeZone: string,
+  today: string,
   worklistFilters?: WorklistFilters,
 ): Promise<CommerceRows> {
   const access = await requireViewer({ live: true, storeId: filters.storeId });
@@ -182,8 +220,8 @@ FROM ${access.warehouse.table("rpt_subscriptions_performance_daily")} WHERE sm_s
   ROUND(100 * SAFE_DIVIDE(SUM(IF(months_since_signup=6, retained_subscribers, NULL)), SUM(IF(months_since_signup=6, cohort_size, NULL))), 1) AS month_6,
   ROUND(100 * SAFE_DIVIDE(SUM(IF(months_since_signup=12, retained_subscribers, NULL)), SUM(IF(months_since_signup=12, cohort_size, NULL))), 1) AS month_12
 FROM ${access.warehouse.table("rpt_subscription_signup_cohort_retention")} WHERE sm_store_id = @store_id
- AND cohort_month >= DATE_SUB(DATE_TRUNC(${subscriptionToday}, MONTH), INTERVAL 18 MONTH)
- AND DATE_ADD(cohort_month, INTERVAL months_since_signup MONTH) < DATE_TRUNC(${subscriptionToday}, MONTH)
+ AND cohort_month >= DATE_SUB(DATE_TRUNC(${observedDay}, MONTH), INTERVAL 18 MONTH)
+ AND DATE_ADD(cohort_month, INTERVAL months_since_signup MONTH) < DATE_TRUNC(${observedDay}, MONTH)
 GROUP BY signup_month ORDER BY signup_month DESC`,
     // Subscriptions carry no variant title, so the variant reads as its SKU, then its ID.
     "cancel-reasons": `SELECT COALESCE(NULLIF(TRIM(cancellation_reason), ''), 'Reason unknown') AS reason, COALESCE(product_title,'Unknown') AS product,
@@ -226,11 +264,11 @@ FROM states LEFT JOIN amounts USING (billing_state) WHERE state_rank <= 50
 ORDER BY billing_state, state_rank`,
     // A renewal is a paid recurring charge on a later day than the first paid charge.
     "first-renewal": `WITH paid AS (
- SELECT sm_store_id, subscriber_id, charge_sequence, charge_process_date AS paid_day, ${subscriptionToday} AS observed_day,
+ SELECT sm_store_id, subscriber_id, charge_sequence, charge_process_date AS paid_day,
  ROW_NUMBER() OVER(PARTITION BY sm_store_id,subscriber_id ORDER BY charge_processed_at,charge_id) AS seq
  FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @store_id AND is_settled_charge AND charge_net_amount > 0 AND subscriber_id IS NOT NULL AND charge_processed_at IS NOT NULL AND charge_process_date IS NOT NULL
 ), firsts AS (
- SELECT sm_store_id, subscriber_id, paid_day FROM paid WHERE seq=1 AND DATE_ADD(LAST_DAY(paid_day),INTERVAL 90 DAY) < observed_day
+ SELECT sm_store_id, subscriber_id, paid_day FROM paid WHERE seq=1 AND DATE_ADD(LAST_DAY(paid_day),INTERVAL 90 DAY) < ${observedDay}
 ), outcome AS (
  SELECT f.sm_store_id,f.subscriber_id,f.paid_day, COUNTIF(LOWER(p.charge_sequence)='recurring')>0 AS renewed
  FROM firsts f LEFT JOIN paid p ON f.sm_store_id=p.sm_store_id AND f.subscriber_id=p.subscriber_id AND p.paid_day > f.paid_day AND p.paid_day <= DATE_ADD(f.paid_day, INTERVAL 90 DAY)
@@ -240,7 +278,7 @@ SELECT DATE_TRUNC(paid_day,MONTH) AS signup_month, COUNT(*) AS eligible_people, 
  ROUND(100*SAFE_DIVIDE(COUNTIF(renewed),COUNT(*)),1) AS renewal_pct FROM outcome GROUP BY signup_month ORDER BY signup_month DESC LIMIT 24`,
     "cohort-value": `WITH collected AS (SELECT sm_store_id,subscriber_id,charge_process_date,charge_currency_code,charge_net_amount FROM ${access.warehouse.table("obt_subscription_charges")} WHERE sm_store_id = @store_id AND is_settled_charge AND charge_currency_code IS NOT NULL),
 members AS (SELECT sm_store_id,subscriber_id,MIN(subscription_created_date) AS signup_day, DATE_TRUNC(MIN(subscription_created_date),MONTH) AS subscriber_cohort_month FROM ${access.warehouse.table("obt_subscriptions")}
- WHERE sm_store_id = @store_id AND subscriber_id IS NOT NULL AND LOWER(platform) = 'recharge' GROUP BY sm_store_id,subscriber_id HAVING DATE_ADD(LAST_DAY(MIN(subscription_created_date)), INTERVAL 90 DAY)<MIN(${subscriptionToday})),
+ WHERE sm_store_id = @store_id AND subscriber_id IS NOT NULL AND LOWER(platform) = 'recharge' GROUP BY sm_store_id,subscriber_id HAVING DATE_ADD(LAST_DAY(MIN(subscription_created_date)), INTERVAL 90 DAY)<${observedDay}),
 sizes AS (SELECT sm_store_id,subscriber_cohort_month,COUNT(*) AS people FROM members GROUP BY 1,2)
 SELECT m.subscriber_cohort_month AS signup_month,c.charge_currency_code AS currency, s.people,
  ROUND(SAFE_DIVIDE(SUM(c.charge_net_amount),s.people),2) AS value_per_person
@@ -309,13 +347,25 @@ ORDER BY closed_count DESC,source_system,team,channel ${listLimit}`,
 SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS closed_count, ANY_VALUE(close_gaps.closed_without_close_time) AS closed_without_close_time
 FROM close_gaps LEFT JOIN tickets ON ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
 GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(close_gaps.closed_without_close_time)>0 ORDER BY day DESC`,
-    "first-reply": `WITH opened AS (SELECT sm_store_id,sm_ticket_key,source_system,ticket_created_at,ticket_communication_channel FROM ${table} WHERE sm_store_id = @store_id AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to AND is_ticket_from_agent IS FALSE AND ${notSpam}),
-replies AS (SELECT t.sm_store_id,t.sm_ticket_key,t.ticket_communication_channel, t.ticket_created_at,t.source_system,MIN(m.message_sent_at) AS first_reply
+    // runningMedian() explains the rule. A ticket still waits for its first reply while it has none and
+    // is not closed; a ticket closed without one has no reply time, so it leaves the median. The cutoff reads
+    // tickets created since the day before the period, so older partitions are skipped; while a store still
+    // receives tickets, they hold its latest activity. The Metabase template reads every ticket the store has.
+    "first-reply": `WITH recent AS (
+ SELECT sm_store_id,sm_ticket_key,source_system,ticket_created_at,ticket_created_at_local_datetime,ticket_communication_channel,ticket_status,is_ticket_from_agent,is_ticket_spam,
+  ${observedUntil("ticket_created_at", "ticket_updated_at", "ticket_closed_at", "ticket_last_message_at")} AS observed_until
+ FROM ${table} WHERE sm_store_id = @store_id AND ${createdSince}
+), opened AS (SELECT * FROM recent WHERE DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to AND is_ticket_from_agent IS FALSE AND ${notSpam}),
+replies AS (SELECT t.sm_store_id,t.sm_ticket_key,t.ticket_communication_channel,t.ticket_created_at,t.source_system,t.ticket_status,t.observed_until,MIN(m.message_sent_at) AS first_reply
 FROM opened t LEFT JOIN ${access.warehouse.table("obt_customer_support_ticket_messages")} m ON t.sm_store_id=m.sm_store_id AND t.sm_ticket_key=m.sm_ticket_key
- AND m.sm_store_id = @store_id AND m.is_message_from_agent AND m.is_message_public AND m.message_sent_at>=t.ticket_created_at GROUP BY 1,2,3,4,5)
+ AND m.sm_store_id = @store_id AND m.is_message_from_agent AND m.is_message_public AND m.message_sent_at>=t.ticket_created_at GROUP BY 1,2,3,4,5,6,7),
+waits AS (SELECT *,
+ CASE WHEN first_reply IS NOT NULL THEN TIMESTAMP_DIFF(first_reply,ticket_created_at,SECOND)/3600
+  WHEN IFNULL(LOWER(ticket_status),'')!='closed' THEN ${hoursSoFar("ticket_created_at", "SECOND")} END AS reply_hours
+FROM replies)
 SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
- ROUND(APPROX_QUANTILES(TIMESTAMP_DIFF(first_reply,ticket_created_at,SECOND)/3600,100)[SAFE_OFFSET(50)],1) AS first_reply_hours
-FROM replies GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel`,
+ ${runningMedian("reply_hours")} AS first_reply_hours
+FROM waits GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel`,
     "model-comparison": `WITH channels AS (
 SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
  SUM(first_touch_conversion_impact.marketing_channel) AS first_credit, SUM(last_touch_conversion_impact.marketing_channel) AS last_credit
@@ -337,15 +387,29 @@ FROM ${table} WHERE sm_store_id = @store_id AND snapshot_date BETWEEN @from AND 
 SELECT snapshot_date,IF(COUNT(DISTINCT source_system)=MAX(period_desks),SUM(open_count),NULL) AS open_count,
  CAST(MAX(observed_at) AS STRING) AS observed_utc,COUNT(DISTINCT source_system) AS observed_desks,MAX(period_desks) AS period_desks
 FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
-    "shipping-speed": `SELECT DATE_TRUNC(DATE(order_created_at,@zone), WEEK(MONDAY)) AS created_week,COUNT(*) AS eligible_orders,
- COUNTIF(first_fulfilled_at>=order_created_at) AS observed_ships,
- ROUND(APPROX_QUANTILES(IF(first_fulfilled_at>=order_created_at,TIMESTAMP_DIFF(first_fulfilled_at,order_created_at,MINUTE)/60,NULL),100)[SAFE_OFFSET(50)],1) AS fulfill_hours,
- COUNTIF(first_delivered_at>=first_in_transit_at) AS observed_deliveries,
- ROUND(APPROX_QUANTILES(IF(first_delivered_at>=first_in_transit_at,TIMESTAMP_DIFF(first_delivered_at,first_in_transit_at,MINUTE)/60,NULL),100)[SAFE_OFFSET(50)],1) AS transit_hours
-FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_id = @store_id AND DATE(order_created_at, @zone) BETWEEN @from AND @to GROUP BY created_week ORDER BY created_week DESC`,
+    // runningMedian() explains the rule. An order still waits for its first shipment while it has none
+    // and is open in the fulfillment queue; any other order without one (fulfilled with no time, or with
+    // nothing left to ship) has no duration, and a shipment before creation is invalid, so they leave it.
+    "shipping-speed": `WITH store_orders AS (
+ SELECT order_created_at, first_fulfilled_at, first_in_transit_at, first_delivered_at, order_fulfillment_status, fulfillable_quantity,
+  ${observedUntil("order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at")} AS observed_until
+ FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_id = @store_id
+), timed AS (
+ SELECT DATE_TRUNC(DATE(order_created_at,@zone), WEEK(MONDAY)) AS created_week,
+  first_fulfilled_at>=order_created_at AS shipped,
+  first_delivered_at>=first_in_transit_at AS delivered,
+  CASE WHEN first_fulfilled_at>=order_created_at THEN TIMESTAMP_DIFF(first_fulfilled_at,order_created_at,MINUTE)/60
+   WHEN first_fulfilled_at IS NULL AND ${openOrder} THEN ${hoursSoFar("order_created_at", "MINUTE")} END AS ship_hours,
+  CASE WHEN first_delivered_at>=first_in_transit_at THEN TIMESTAMP_DIFF(first_delivered_at,first_in_transit_at,MINUTE)/60
+   WHEN first_in_transit_at IS NOT NULL AND first_delivered_at IS NULL THEN ${hoursSoFar("first_in_transit_at", "MINUTE")} END AS transit_hours
+ FROM store_orders WHERE DATE(order_created_at, @zone) BETWEEN @from AND @to
+)
+SELECT created_week, COUNT(*) AS eligible_orders, COUNTIF(shipped) AS observed_ships, ${runningMedian("ship_hours")} AS fulfill_hours,
+ COUNTIF(delivered) AS observed_deliveries, ${runningMedian("transit_hours")} AS transit_hours
+FROM timed GROUP BY created_week ORDER BY created_week DESC`,
     "fulfillment-age": queueAgeBands(table, "fulfillment"),
     "service-age": queueAgeBands(table, "customer-service"),
-    "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
+    "ticket-arrivals": `SELECT DATE(ticket_created_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_key) AS tickets_received FROM ${table} WHERE sm_store_id = @store_id AND ${notSpam} AND ${createdNear} AND DATE(ticket_created_at_local_datetime) BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
     "subscription-list": `SELECT subscription_id, subscription_status, CAST(subscription_created_at AS STRING) AS created_utc FROM ${table} WHERE sm_store_id = @store_id AND subscription_created_date BETWEEN @from AND @to ORDER BY subscription_created_at DESC, subscription_id ${listLimit}`,
     subscriptions: `SELECT date, SUM(subscriptions_active) AS active, SUM(subscriptions_new) AS starts, SUM(subscriptions_cancelled) AS cancellations, SUM(subscriptions_cancelled_passive) AS passive,
  MAX(SUM(subscriptions_active)) OVER (ORDER BY UNIX_DATE(date) RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING) AS opening_active
@@ -417,6 +481,7 @@ FROM kept GROUP BY kept_channel ORDER BY kept_channel IS NULL, attributed_orders
     params: [
       { name: "store_id", type: "STRING", value: filters.storeId },
       ...(statements[module].includes("@zone") ? [{ name: "zone", type: "STRING" as const, value: timeZone }] : []),
+      ...(statements[module].includes("@today") ? [{ name: "today", type: "DATE" as const, value: today }] : []),
       ...worklist.params,
       ...(report.date
         ? [

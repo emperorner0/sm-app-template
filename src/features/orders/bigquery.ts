@@ -138,9 +138,18 @@ export async function queryOrderChannels(
   return decodeRows(OrderChannelRow, result.rows, ORDERS_RELATION).map((row) => row.channel);
 }
 
-/** On demand only. The membership EXISTS is scoped independently from the signals read. */
-export async function queryOrderAttribution(storeId: string, orderKey: string): Promise<OrderAttribution> {
+/**
+ * On demand only. The membership EXISTS is scoped independently from the signals read, and finds the
+ * order by its listed time as the detail does. Signals are partitioned by the order's UTC processed time,
+ * which is within a day of its local time: a listed processed time bounds them to those days (and to the
+ * partition of orders without one). A created time has no such bound, since processing can be any time.
+ */
+export async function queryOrderAttribution(storeId: string, ref: OrderRef): Promise<OrderAttribution> {
   const { warehouse } = await requireViewer({ live: true, storeId });
+  const processedNear =
+    ref.dateBasis === "created"
+      ? ""
+      : `AND (order_processed_at IS NULL OR order_processed_at BETWEEN TIMESTAMP_SUB(TIMESTAMP(@processed_at), INTERVAL 1 DAY) AND TIMESTAMP_ADD(TIMESTAMP(@processed_at), INTERVAL 1 DAY))`;
   const result = await warehouse.query({
     name: "order_attribution",
     maxRows: MAX_SIGNALS,
@@ -151,13 +160,15 @@ export async function queryOrderAttribution(storeId: string, orderKey: string): 
       COUNT(*) OVER () AS signal_count
       FROM ${warehouse.table(ATTRIBUTION_RELATION)}
       WHERE sm_store_id = @store_id AND sm_order_key = @order_key
+        ${processedNear}
         AND EXISTS (SELECT 1 FROM ${warehouse.table(ORDERS_RELATION)}
-          WHERE sm_store_id = @store_id AND sm_order_key = @order_key)
+          WHERE sm_store_id = @store_id AND ${orderDateEquals(ref.dateBasis, "@processed_at")} AND sm_order_key = @order_key)
       ORDER BY sm_utm_final_source_priority ASC NULLS LAST, evidence_type, evidence_source, sm_utm_source, sm_utm_medium
       LIMIT ${MAX_SIGNALS + 1}`,
     params: [
       { name: "store_id", type: "STRING", value: storeId },
-      { name: "order_key", type: "STRING", value: orderKey },
+      { name: "processed_at", type: "DATETIME", value: ref.processedLocal },
+      { name: "order_key", type: "STRING", value: ref.key },
     ],
   });
   return toOrderAttribution(result.rows, result.truncated);

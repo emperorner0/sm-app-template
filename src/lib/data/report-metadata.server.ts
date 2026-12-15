@@ -15,6 +15,37 @@ import type { Warehouse } from "./warehouse.server";
 const CATALOG_LIMIT = 600;
 const SchemaRow = z.object({ table_name: bq.string(), column_name: bq.string(), data_type: bq.string() });
 const PayloadRow = z.object({ payload: bq.string() });
+/**
+ * The catalog's columns, in the order each row's JSON array holds them. An array names each column
+ * once rather than in every row, which keeps the cached catalog (hundreds of metrics) far under the
+ * query cache's entry limit.
+ */
+const CATALOG_COLUMNS = [
+  ...(
+    [
+      "metric_name",
+      "metric_label",
+      "metric_description",
+      "calculation",
+      "filter_condition",
+      "dependent_metrics",
+      "underlying_model",
+      "metric_time_expression",
+      "metric_time_grains",
+      "value_format",
+      "preferred_metric_name",
+      "abbreviations_list",
+      "metric_category",
+      "metric_type",
+      "semantic_model_name",
+      "cumulative_settings",
+    ] as const
+  ).map((name) => [name, "STRING"] as const),
+  ["has_filter", "BOOL"],
+  ["is_abbreviation", "BOOL"],
+  ["catalog_updated_at", "TIMESTAMP"],
+] as const;
+const CatalogValues = z.array(z.unknown()).length(CATALOG_COLUMNS.length);
 const Metric = z.object({
   metric_name: z.string(),
   metric_label: z.string().nullable(),
@@ -222,30 +253,11 @@ async function readMetadata(
             cache: CACHE_POLICY.catalog,
             maxRows: CATALOG_LIMIT,
             partial: true,
-            sql: `SELECT TO_JSON_STRING(STRUCT(
-        ${[
-          "metric_name",
-          "metric_label",
-          "metric_description",
-          "calculation",
-          "filter_condition",
-          "dependent_metrics",
-          "underlying_model",
-          "metric_time_expression",
-          "metric_time_grains",
-          "value_format",
-          "preferred_metric_name",
-          "abbreviations_list",
-          "metric_category",
-          "metric_type",
-          "semantic_model_name",
-          "cumulative_settings",
-        ]
-          .map((field) => `${optional(catalog, field)} AS ${field}`)
-          .join(", ")},
-        ${optional(catalog, "has_filter", "BOOL")} AS has_filter,
-        ${optional(catalog, "is_abbreviation", "BOOL")} AS is_abbreviation,
-        CAST(${optional(catalog, "catalog_updated_at", "TIMESTAMP")} AS STRING) AS catalog_updated_at)) AS payload
+            sql: `SELECT TO_JSON_STRING(JSON_ARRAY(${CATALOG_COLUMNS.map(([field, type]) =>
+              type === "TIMESTAMP"
+                ? `CAST(${optional(catalog, field, type)} AS STRING)`
+                : optional(catalog, field, type),
+            ).join(", ")})) AS payload
         FROM ${warehouse.table(METRIC_CATALOG, "metadata")} ORDER BY payload LIMIT ${CATALOG_LIMIT + 1}`,
             params: [storeParam],
           }
@@ -256,7 +268,10 @@ async function readMetadata(
       catalogQuery && warehouse.query(catalogQuery),
     ]);
     const metrics = catalogData
-      ? decodeRows(PayloadRow, catalogData.rows, "metric catalog").map((row) => Metric.parse(JSON.parse(row.payload)))
+      ? decodeRows(PayloadRow, catalogData.rows, "metric catalog").map((row) => {
+          const values = CatalogValues.parse(JSON.parse(row.payload));
+          return Metric.parse(Object.fromEntries(CATALOG_COLUMNS.map(([field], index) => [field, values[index]])));
+        })
       : [];
     const observations = observationsData
       ? decodeRows(PayloadRow, observationsData.rows, "source metadata").map((row) =>

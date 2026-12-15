@@ -29,7 +29,6 @@ export const ProductRow = z.object({
   image_url: bq.string().nullable().optional().default(null).transform(safeImageUrl),
   ...periodFields(PRODUCT_MEASURES, amount),
   ...periodFields(PRODUCT_MEASURES, amount, "total_"),
-  minimum_value: amount,
   /** Ranked products that match the search, before paging. */
   matched_count: bq.int64(),
   ...periodCoverageFields,

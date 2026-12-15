@@ -50,6 +50,10 @@ test("products: photo links preserve report scope and ranked values stay beside 
 
 test("products: browser-saved views restore rolling filters, survive reload and can be removed", async ({ page }) => {
   await page.goto("/products?store=sample-store-a&range=last-7-days&metric=units&compare=year");
+  // The CSV holds the dates on screen, not the ones a rolling range would mean when it downloads.
+  const csv = new URL((await page.getByRole("link", { name: "Download CSV" }).getAttribute("href")) ?? "", page.url());
+  expect(csv.searchParams.get("from")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(csv.searchParams.get("to")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   // An edited date draft is not part of the applied view.
   await openDates(page);
   await page.getByLabel("From", { exact: true }).fill("2020-01-01");

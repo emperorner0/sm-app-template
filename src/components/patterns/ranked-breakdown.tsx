@@ -9,8 +9,8 @@ import { changeCell, kpiDelta } from "./kpi-delta";
 
 /**
  * The feature ranks the rows and supplies their full-query shares. The chart
- * and the change column compare the same two values for each ranked key. A share is null where it is undefined (a negative
- * value in the set); when no row has one, the column is left out rather than
+ * and the change column compare the same two values for each ranked key. A share is null where it is undefined (a total
+ * that is not positive); when no row has one, the column is left out rather than
  * filled with dashes. An explorer leads with the table (`tableFirst`, under
  * a header its page supplies): its footer carries the paging, and the chart
  * below plots at most `chartRows` of the rows, or nothing when none are given.

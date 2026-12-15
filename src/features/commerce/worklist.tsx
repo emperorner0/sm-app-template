@@ -44,7 +44,7 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "closed-tickets":
     "Most recent closure of each closed ticket, grouped by its local close date, excluding spam. Compare with tickets opened during the same period.",
   "first-reply":
-    "Customer tickets by creation date, excluding spam. Estimated median time to the first agent message marked public at or after creation. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
+    "Customer tickets by creation date, excluding spam. Estimated median time to the first agent message marked public at or after creation. Tickets still waiting count at their wait so far, so while any wait the median is a lower bound that can still rise. Tickets closed without a reply are left out. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk.",
   "paid-attribution":
     "Top 100 paid placements by spend on touch dates. Matching names show campaign / ad group / ad IDs. Platform conversions can overlap. Brand, channel-only and non-DTC rows retain spend but receive no modeled credit. Recent days can gain credit as customers purchase. Compare placements within the same reporting basis.",
   "model-comparison":
@@ -52,7 +52,7 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "fulfillment-history": "Open orders as of the latest Shopify update in each day's snapshot.",
   "support-history": "Open tickets as of each help desk's latest update in each day's snapshot.",
   "shipping-speed":
-    "Estimated medians for orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Counts show timing coverage.",
+    "Estimated medians for orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Orders still waiting count at their wait so far, so a week with any still waiting shows a lower bound that can still rise. Fulfilled orders without a fulfillment time, and orders with nothing left to ship, are left out. Counts show timing coverage.",
   "fulfillment-age": "Every open record is included in the counts. Filter the worklist below to find any of them.",
   "service-age":
     "Every open ticket except spam is included in the counts. Filter the worklist below to find any of them.",
