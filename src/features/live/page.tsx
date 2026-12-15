@@ -18,7 +18,7 @@ import { getLiveFamily, getLivePacing, getLiveMer } from "./queries";
 import type { PacingRow } from "./rows";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { LiveRefresh } from "./refresh";
-import { liveStatusLine } from "./status";
+import { liveNeedsSource, liveStatusLine } from "./status";
 export const metadata: Metadata = { title: "Today (Live)" };
 const headings = { orders: "Sales", sessions: "Sessions", ads: "Account-date spend" };
 
@@ -238,7 +238,9 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
                                     );
                                   })}
                               </div>
-                              <p className="text-sm text-muted-foreground">{liveStatusLine(family, row)}</p>
+                              <p className={liveNeedsSource(row) ? "text-sm" : "text-sm text-muted-foreground"}>
+                                {liveStatusLine(family, row)}
+                              </p>
                               <Disclosure variant="note" summary="Source and freshness">
                                 <p>
                                   Queried {formatUtcObservation(row.queried_at.iso)}. Checked{" "}
