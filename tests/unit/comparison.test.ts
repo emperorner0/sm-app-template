@@ -175,6 +175,33 @@ describe("comparison coverage", () => {
     expect(first.issue).toMatch(/includes today/);
   });
 
+  it("hides changes when the comparison begins before the store's data does, where they would read as growth", () => {
+    const start = { date: "2026-08-20", label: "Aug 20, 2026" };
+    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", today, start)).toBe(
+      "Changes are hidden because this store's data begins on Aug 20, 2026, after the comparison period starts.",
+    );
+    // A comparison from the first day of data, or later, keeps its changes; so does an unknown start.
+    const first = { date: baseline.from, label: "Aug 15, 2026" };
+    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", today, first)).toBeNull();
+    expect(coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", today, null)).toBeNull();
+    // The plan carries the store's data start to both comparisons.
+    const plan = { ...parseComparisonPlan({}, range, today), dataStart: start };
+    const coverage = {
+      latest_date: "2026-10-09",
+      previous_latest_date: "2026-09-11",
+      second_latest_date: "2025-10-09",
+    };
+    const lastYear = { from: "2025-09-12", to: "2025-10-09" };
+    expect(plan.slots.map((slot) => slot.range)).toEqual([baseline, lastYear]);
+    const changes = slotChanges(plan, coverage);
+    expect(changes.map((change) => change.show)).toEqual([false, false]);
+    expect(changes.map((change) => change.issue)).toEqual([
+      coverageIssue(range, baseline, "2026-10-09", "2026-09-11", "position", today, start),
+      coverageIssue(range, lastYear, "2026-10-09", "2025-10-09", "calendar", today, start),
+    ]);
+    expect(slotChanges({ ...plan, dataStart: first }, coverage)[0]).toEqual({ show: true, issue: null });
+  });
+
   it("hides changes across a leap day, where the periods differ in length", () => {
     expect(
       coverageIssue(

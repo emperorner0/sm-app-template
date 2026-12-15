@@ -10,6 +10,7 @@ import {
   ROSTER_FIELDS,
   storeRow,
 } from "../../../tests/helpers/live";
+import type { FakeCall } from "../../../tests/fake-bigquery/fake-bigquery";
 
 const fields = [
   { name: "sm_store_id", type: "STRING" },
@@ -17,6 +18,17 @@ const fields = [
   ...periodColumns(["orders"]).map((name) => ({ name, type: "FLOAT64" })),
   ...periodColumns(["latest_date"]).map((name) => ({ name, type: "DATE" })),
 ];
+const startFields = [
+  { name: "sm_store_id", type: "STRING" },
+  { name: "data_start", type: "DATE" },
+];
+const isStarts = (call: FakeCall) =>
+  (call.body as { labels?: Record<string, string> }).labels?.sm_query === "store_data_starts";
+/** Answers each store's first date with `starts`, and the period summary with `summary`. */
+const summaryOr =
+  (summary: () => Response, starts: Record<string, string | null>[] = []) =>
+  (call: FakeCall) =>
+    isStarts(call) ? rowsResponse(startFields, starts) : summary();
 const range = { from: "2026-09-01", to: "2026-09-07" };
 const baseline = { from: "2026-08-25", to: "2026-08-31" };
 const id = "store\"\\' --";
@@ -29,13 +41,38 @@ const row = {
 };
 
 it("makes one bounded summary query for the canonical roster, preserves precision and missing stores", async () => {
-  const fake = await goLive({ submit: withStores(() => rowsResponse(fields, [row]), [id, "empty-store"]) });
+  const fake = await goLive({
+    submit: withStores(
+      summaryOr(
+        () => rowsResponse(fields, [row]),
+        [
+          { sm_store_id: id, data_start: "2016-01-11" },
+          { sm_store_id: "empty-store", data_start: null },
+        ],
+      ),
+      [id, "empty-store"],
+    ),
+  });
   const { getStoreComparison } = await import("./queries");
   const data = await getStoreComparison(range, [baseline, null]);
   expect(data).toHaveLength(2);
   expect(data[0]?.summary).toMatchObject({ revenue: row.revenue, orders: 1.5, latest_date: "2026-09-06" });
   expect(data[1]?.summary).toBeNull();
-  const queries = fake.calls.filter((call) => call.kind === "submit" && !isStoreList(call));
+  expect(data.map((store) => store.dataStart)).toEqual(["2016-01-11", null]);
+  // Each store's first date is its own roster-scoped query, keyed by the stores alone, not the dates.
+  const starts = fake.calls.filter(isStarts).map((call) => call.body as { query: string; queryParameters: unknown[] });
+  expect(starts).toHaveLength(1);
+  expect(starts[0]?.query).toMatch(
+    /^SELECT sm_store_id, MIN\(date\) AS data_start\s+FROM `[^`]+\.rpt_executive_summary_daily`\s+WHERE sm_store_id IN UNNEST\(JSON_VALUE_ARRAY\(@store_ids\)\)\s+GROUP BY sm_store_id$/,
+  );
+  expect(starts[0]?.queryParameters).toEqual([
+    {
+      name: "store_ids",
+      parameterType: { type: "STRING" },
+      parameterValue: { value: JSON.stringify([id, "empty-store"]) },
+    },
+  ]);
+  const queries = fake.calls.filter((call) => call.kind === "submit" && !isStoreList(call) && !isStarts(call));
   expect(queries).toHaveLength(1);
   const body = queries[0]?.body as { query: string; queryParameters: unknown[]; maxResults: number };
   expect(body.query).toContain("sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))");
@@ -73,6 +110,17 @@ it("requires an authenticated viewer before querying", async () => {
   await expect(getStoreComparison(range, [null, null])).rejects.toThrow();
   expect(fake.calls).toHaveLength(0);
 });
+it("shows changes as before when the first dates cannot be read", async () => {
+  await goLive({
+    submit: withStores(
+      (call) => (isStarts(call) ? new Response("unavailable", { status: 503 }) : rowsResponse(fields, [row])),
+      [id],
+    ),
+  });
+  const { getStoreComparison } = await import("./queries");
+  const data = await getStoreComparison(range, [baseline, null]);
+  expect(data.map((store) => [store.summary?.revenue, store.dataStart])).toEqual([[row.revenue, null]]);
+});
 it("skips the summary job for an empty roster", async () => {
   const fake = await goLive({ submit: withStores(() => rowsResponse(fields, []), []) });
   const { getStoreComparison } = await import("./queries");
@@ -102,10 +150,12 @@ it("keeps each store's metadata currency on portfolio rows without summing unlik
             storeRow("ca", "UTC", "CAD"),
             storeRow("unknown", "UTC", null),
           ])
-        : rowsResponse(
-            fields,
-            ["us", "ca", "unknown"].map((sm_store_id) => ({ ...row, sm_store_id })),
-          ),
+        : summaryOr(() =>
+            rowsResponse(
+              fields,
+              ["us", "ca", "unknown"].map((sm_store_id) => ({ ...row, sm_store_id })),
+            ),
+          )(call),
   });
   const { getStoreComparison } = await import("./queries");
   const data = await getStoreComparison(range, [baseline, null]);

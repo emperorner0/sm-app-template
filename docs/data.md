@@ -431,8 +431,13 @@ implement comparisons show the controls.
 Data loads in date order, so a day that has not loaded yet is missing from the
 end of the selected period, where it would read as a decline. Reports hide a
 slot's period-total changes (its KPI row and change column) when the selected
-period has more days without rows at its end than that baseline, or when a
-position-aligned pair differs in length, and the caption says why. Each slot
+period has more days without rows at its end than that baseline, when a
+position-aligned pair differs in length, or when the baseline begins before the
+store's first day of data, where the days before it would read as growth from
+nothing; the caption says why. The report frame reads that first day once per
+store (`loadDataStart`, the earliest `rpt_executive_summary_daily` date, a
+cached read of one column) into `plan.dataStart`; All stores reads every
+store's in one query beside its totals. Each slot
 decides independently; a failed last-year query never hides the current values
 or the other slot. Gaps earlier in a period do not hide changes. Per-day
 comparison lines still show, with gaps for missing days. Missing days stay

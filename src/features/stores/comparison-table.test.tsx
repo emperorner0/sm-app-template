@@ -10,7 +10,12 @@ const baseline = { from: "2026-08-25", to: "2026-08-31" };
 /** Previous 7 days (the baseline above) and the same dates last year, which have no rows in these fixtures. */
 const plan = parseComparisonPlan({ compare: "previous" }, range, "2026-10-01");
 const now = new Date("2026-10-01T12:00:00Z");
-function store(id: string, currency: string | null, latest = range.to): StoreComparison {
+function store(
+  id: string,
+  currency: string | null,
+  latest = range.to,
+  dataStart: string | null = null,
+): StoreComparison {
   return {
     store: { id, label: id, domain: null, logoUrl: null, brand: null, timeZone: "America/New_York", currency: "CAD" },
     currency,
@@ -29,6 +34,7 @@ function store(id: string, currency: string | null, latest = range.to): StoreCom
       previous_latest_date: baseline.to,
       second_latest_date: null,
     },
+    dataStart,
   };
 }
 it("labels verified currencies per row, leaves unknown money unlabeled, and exposes no monetary ranking or totals", () => {
@@ -70,6 +76,27 @@ it("hides only the affected store's comparison and retains a store with no rows"
   expect(rows[2]).toHaveTextContent("Hidden");
   expect(rows[1]).toHaveTextContent("No rows in selected period");
   expect(rows[1]).not.toHaveTextContent("$0");
+});
+it("hides a store's change when its data begins after the comparison starts, and says when it begins", () => {
+  render(
+    <StoreComparisonTable
+      data={[store("Ready", "USD", range.to, baseline.from), store("Opened", "USD", range.to, "2026-08-28")]}
+      range={range}
+      dates={{ ...range, range: null }}
+      plan={plan}
+      params={{}}
+      now={now}
+    />,
+  );
+  const rows = screen.getAllByRole("row");
+  expect(rows[2]).toHaveTextContent("+23.46%");
+  expect(rows[1]).toHaveTextContent("Hidden");
+  expect(rows[1]).toHaveTextContent("Changes hidden");
+  expect(
+    screen.getByText(
+      "Changes are hidden because this store's data begins on Aug 28, 2026, after the comparison period starts.",
+    ),
+  ).toBeInTheDocument();
 });
 it("uses each store's local date for current-day completeness and omits comparisons when off", () => {
   const data = [

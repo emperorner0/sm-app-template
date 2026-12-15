@@ -10,3 +10,5 @@ export const StoreSummaryRow = z.object({
   ...periodCoverageFields,
 });
 export type StoreSummary = z.infer<typeof StoreSummaryRow>;
+/** A store's first date with summary rows, for ComparisonPlan.dataStart. */
+export const StoreStartRow = z.object({ sm_store_id: bq.string(), data_start: bq.date().nullable() });
