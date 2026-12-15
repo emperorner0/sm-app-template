@@ -8,6 +8,25 @@ Judge additions by the recurring setup or data-app problem they solve.
 Prefer a working default and a copyable example. Configuration should express
 customer-specific values; shared abstractions should serve existing views.
 The release checks below are maintainer work, not customer onboarding steps.
+Put release verification in maintainer docs, not extra steps in the customer's
+workflow.
+
+## SourceMedium maintainers
+
+SourceMedium maintainer cloud-agent setup (customer copies keep their own
+access): [docs/cloud-agents.md](docs/cloud-agents.md). Use the portable
+`python3 scripts/agent_env.py` bootstrap and the dedicated Observer or Operator
+environment; bootstrap must never invoke `doctor`.
+
+Merging to `main` publishes the template. Urchin follows `main` for hosted
+template apps (internal workspaces as canaries first, customers after their
+soak); each customer-owned copy deploys itself through Cloudflare Workers Builds
+([docs/cloud.md](docs/cloud.md)).
+
+DemoCo's public demo names files in `public/sample-creatives` and
+`public/sample-products` by URL (contract demo-media-v1). Changing one changes
+its hash in `contracts/demo-media-v1/media.json` (the test prints it), and
+SourceMedium copies that file to reporting_queries.
 
 ## Development
 
@@ -17,7 +36,8 @@ Follow [local setup](README.md#run-it-locally) for Node.js and pnpm prerequisite
 pnpm install --frozen-lockfile
 pnpm exec playwright install --with-deps chromium # browser and Linux system libraries for tests
 pnpm dev          # sample data, http://127.0.0.1:3000
-pnpm check        # must pass; under a minute
+pnpm test <path>  # one file or folder while iterating (AGENTS.md, Checks)
+pnpm check        # must pass once per finished change; under a minute
 pnpm test:e2e     # Playwright + axe against a production build
 pnpm test:secrets # sentinel-credential scan of the build and rendered pages
 pnpm build:cloudflare && pnpm smoke:worker   # the Worker in workerd

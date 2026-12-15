@@ -25,7 +25,7 @@ Follow `docs/data.md` in this repository. In order:
    for example `pnpm test:live` or the protected preview. Passing fixtures and
    `pnpm check` do not verify warehouse numbers.
 
-Then run `pnpm check`.
+Before the change is merged or published, run `pnpm check` once.
 
 ## Reference dashboard parity
 

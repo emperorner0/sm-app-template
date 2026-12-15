@@ -24,7 +24,7 @@ To remove them all, repeat the steps for `overview`, `performance`, `stores`, `p
 Then point the guidance that names example views at your own pages:
 
 - `AGENTS.md`: "Add a page" (the views to copy and the `live-contract.test.ts`
-  to copy) and the **UI** section's "Copy Products..." line.
+  to copy).
 - `.agents/skills/sm-add-page/SKILL.md` (the example to start from), then run
   `pnpm skills:sync`.
 - `src/lib/agent-prompt.ts` and `docs/prompts.md`: the new-page instruction to

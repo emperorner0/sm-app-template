@@ -29,7 +29,7 @@ Follow "Add a page" in `AGENTS.md`, and `docs/removing-the-example.md` when dele
    other parameters, and truncation against the fake BigQuery), and `<view>.e2e.ts`
    for interactions.
 
-Then run `pnpm check`, and `pnpm test:e2e` after UI changes.
+Run checks as `AGENTS.md`, Checks, describes: the view's own tests and browser spec while you work, then `pnpm check` once before the page is merged or published.
 
 Copy Performance for business metric groups and compact platform comparison with one selected platform detail. Wrap `MultiChannelFilter` in `SalesChannelFilter` outside the roster Suspense boundary so one canonical form value survives loading; use the shared channel predicate for summary multi-selection; a single channel stays a plain URL value. Larger summary ranges need explicit aggregate bounds and the same page, client and CSV maximum. Keep partial-period labels and full-selection totals.
 

@@ -218,7 +218,7 @@ export function composeAgentPrompt(
     ...checkGuidance.map((line) => `- ${line}`),
     ...(intent.changesCode
       ? [
-          "- Run pnpm check when done, and pnpm test:e2e after UI changes.",
+          "- While working, run the tests for what you changed (after a UI change, that view's browser test). Run pnpm check once before the change is merged or published.",
           "- Tell me separately what you verified on sample data and what still needs live data.",
           ...(context.hosting === "sourcemedium"
             ? hostedCodeGuidance(context.codeSource)

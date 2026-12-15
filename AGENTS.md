@@ -1,31 +1,50 @@
-# AGENTS.md
-
-SourceMedium maintainer cloud-agent setup (customer copies keep their own access): [docs/cloud-agents.md](docs/cloud-agents.md). Use the portable `python3 scripts/agent_env.py` bootstrap and the dedicated Observer or Operator environment; bootstrap must never invoke `doctor`.
+# SourceMedium App Starter: agent instructions
 
 This customer-owned Next.js app reads a SourceMedium BigQuery warehouse on the server for trusted viewers.
 Every viewer sees the same data; optional runtime `APP_STORE_ID` restricts a deployment to one store. Without configuration it runs on clearly labeled sample data.
 
+Publishing live data, production deploys, and destructive actions need the person's explicit go-ahead. Never ask for a SourceMedium admin credential.
+
 Make the first useful SourceMedium data app easy. Prefer the existing defaults
 and copy the closest view before introducing a new pattern. Add configuration
 only for real customer differences; share code when multiple views need it.
-Keep feature code explicit and examples independently removable. Put release
-verification in maintainer docs, not extra steps in the customer's workflow.
+Keep feature code explicit and examples independently removable.
 UI primitives own styling and interaction; shared patterns own report behavior;
 features own their queries and presentation. Shared code never imports a feature.
 Keep only UI components the app uses; add more when a view needs them.
+
+## Quick start
+
+- Setup: Node.js and pnpm as in [README.md](README.md#run-it-locally), then `pnpm install --frozen-lockfile`.
+- `pnpm dev`: checks configuration, then serves on http://127.0.0.1:3000.
+- Check a change: see Checks below.
+- Deploy: push a task branch for a preview and the reviewed `main` for production (docs/cloud.md, "Change, review, publish").
+  By hand: `pnpm run deploy:preview` or `pnpm run deploy`, never `pnpm deploy` (a pnpm built-in). Both run `pnpm check:deploy`
+  before uploading; do not bypass that gate, and do not run it again first.
 
 ## Commands
 
 - `pnpm app:setup plan|status|credentials`: owner setup intent, current readiness and exact private-entry destination (docs/setup.md).
 - `pnpm reconcile <reference.json> <export.csv>`: compare a reviewed reference with a scoped live CSV (docs/reconciliation.md).
-- `pnpm dev`: checks configuration, then serves on http://127.0.0.1:3000.
-- `pnpm check`: format, lint, types, auth and store-scope coverage, skill copies, all tests, and the commerce SQL run offline on DuckDB fixtures (`tests/test_commerce_sql.py`, needs `uv`). Under a minute.
 - `pnpm schema <relation>`: a relation's columns and types (never rows).
 - `pnpm skills:sync`: run after editing anything in `.agents/skills`.
 - `pnpm template:update`: bring in the template's newer changes as one commit, keeping yours; on conflicts it commits nothing and prints how to finish (docs/managed.md#update-from-the-template).
 
-Cloud setup/previews/publishing: use `sm-cloud` and `docs/cloud.md`. Default to Cloudflare Artifacts + Workers Builds; GitHub is optional. Deploy commands run `pnpm check:deploy` before uploading; do not bypass that gate. Hosted previews use guarded live data; samples are for first setup and tests.
-Also: `pnpm diagnose`, `pnpm test:e2e`, `pnpm build`, `pnpm build:cloudflare`. Use `pnpm run deploy`, never `pnpm deploy` (a pnpm built-in).
+Cloud setup/previews/publishing: use the `sm-cloud` skill and `docs/cloud.md`. Default to Cloudflare Artifacts + Workers Builds; GitHub is optional. Hosted previews use guarded live data; samples are for first setup and tests.
+Also: `pnpm diagnose`, `pnpm build`, `pnpm build:cloudflare`.
+
+## Checks
+
+While you work, run only what covers your change:
+
+- Touched tests: `pnpm test <path>` (for example `pnpm test src/features/products`).
+- Types and lint: `pnpm typecheck`, `pnpm exec eslint <files>`; `pnpm format` fixes formatting.
+- One view's browser test after a UI change: `pnpm build`, then `pnpm test:browser src/features/<view>/<view>.e2e.ts --project sample`.
+- Commerce SQL: `uv run --script tests/test_commerce_sql.py`. After editing `.agents/skills`: `pnpm skills:sync`.
+
+Before the change is merged or published, run `pnpm check` once: format, lint, types, auth and store-scope coverage, skill copies,
+all tests, and, where `uv` is installed, the commerce SQL on DuckDB fixtures (CI always runs it). Under a minute.
+Run all browser tests (`pnpm test:e2e`) only after shell, navigation or shared-pattern changes.
 
 ## Repo map
 
@@ -44,9 +63,12 @@ src/lib/config/env.server.ts  The only configuration parser
 src/lib/data/                 BigQuery client, decoders, errors, catalog, store roster
 src/lib/filters.ts, format.ts URL filters; server-side number and date formatting
 worker.ts                     Worker entry: vinext's handler plus byte ranges for files
-contracts/demo-media-v1/      The public demo's files in public/, by hash (tests/static/demo-media.test.ts)
+contracts/                    SourceMedium's contracts, copied byte for byte (never edit; see below)
 docs/                         Guides (index below)
 ```
+
+Never edit SourceMedium's copied files: `contracts/*` (except `contracts/demo-media-v1/`, see CONTRIBUTING.md),
+`scripts/agent_env.py` and `.agent-tools.json`. SourceMedium replaces them whole.
 
 ## The five rules
 
@@ -93,8 +115,7 @@ docs/                         Guides (index below)
 5. Add tests beside the view: `fixture-contract.test.ts` (sample shape and
    totals), `live-contract.test.ts` (the SQL, the `store_id` and other parameters,
    and truncation against the fake BigQuery; copy an example view's), and
-   `<view>.e2e.ts` for interactions. Then `pnpm check`, and `pnpm test:e2e`
-   after UI changes.
+   `<view>.e2e.ts` for interactions. Run them as Checks describes.
 
 Copy `products` for a simple page (KPIs, one chart, one table; the simplest view),
 `overview` (multi-measure daily summaries, grains, comparisons, CSV),
@@ -105,14 +126,9 @@ to delete any of them.
 
 ## Keep reports simple
 
-A viewer should see the numbers before anything else. When you add or change a report:
-
-- Lead with the KPIs, then the detail. Do not add summary sentences that restate the numbers.
-- Every control sits with what it changes. Filters for the whole report go in `ReportControls`, first in the report, with one `summary` entry per filter; keep the entries in step with the filters, or the button describes a filter that no longer applies. A control for one section (a breakdown, a download, a search) goes in that section's `SectionHeader` `actions`, never loose between sections.
-- Say each thing once. The shell owns the dates, sample status, currency and load time; do not repeat them on cards or sections.
-- Put explanations in a `Disclosure variant="note"` ("About these numbers") at the end of the section it explains. Keep on screen only what changes how a number reads, such as hidden changes or an unknown currency.
-- Use the words a store owner would: no table names or raw keys in the default view (`channelName`, `adPlatformLabel`). They belong in **About this data**. Name only values you know; show anything else as stored rather than guessing at its casing.
-- Add an icon only where it says something the words do not. Text buttons carry no decorative icons, and the header keeps its three actions (About this data, refresh, Share); add report actions to a section instead.
+A viewer should see the numbers before anything else. When you add or change a report, follow
+[DESIGN.md, Report Rules](DESIGN.md#report-rules): KPIs first, each control beside what it changes,
+each thing said once, and a store owner's words.
 
 ## SQL and data
 
@@ -141,27 +157,21 @@ A viewer should see the numbers before anything else. When you add or change a r
 
 ## UI
 
-Two measures on different scales get two charts (one y-axis per chart).
-Use the shadcn primitives in `components/ui` and the patterns in
-`components/patterns`. Colors and fonts come only from `src/styles/tokens.css`;
-use theme classes (`bg-card`, `text-muted-foreground`), not raw colors. Charts
-use `--chart-1`…`--chart-8` in order, one y-axis, and keep the table view.
+Follow [DESIGN.md](DESIGN.md) for look and layout: theme classes from `src/styles/tokens.css`, never raw colors;
+the primitives in `components/ui` and the patterns in `components/patterns`. Charts use `--chart-1`…`--chart-8`
+in order, one y-axis, and keep the table view; two measures on different scales get two charts.
 A chart that can show several measures its loaded rows already carry uses
 `charts/metric-chart` `MetricChart`: a short list of server-formatted measures, one at a time
 on one y-axis, switched from the title without a request, named in the URL and remembered
 per browser (list its `param` in `ReportPage chartParams`; `pnpm check` names a missing one). A measure that changes which
 rows load, such as a top-10 ranking, stays a report filter.
 Comparisons: opt into `ReportPage comparisons` only when querying every period the
-context's `plan` names (two slots: `compare`, `compare2`; `baseline=a|b` picks the
-overlay). Reuse `lib/comparison.ts` (`planRanges`, `slotChanges`, `planParams`), `lib/time-grain.ts`,
-and `patterns/kpi-delta.ts`; build one-query comparisons with `lib/data/period-sql.ts`
-(`slotColumn`, and `periodFields` for the row schema); show a slot's changes only when `slotChanges()` allows, KPI rows with
-`KpiCard deltas={slotDeltas(...)}`, and per-slot tables or charts inside `ActiveBaseline`
-(docs/data.md#period-comparisons). Every compared measure declares `better` (`higher`,
+context's `plan` names, and build them with `lib/comparison.ts`, `lib/time-grain.ts`,
+`lib/data/period-sql.ts` and `patterns/kpi-delta.ts` as [docs/data.md](docs/data.md#period-comparisons)
+describes. Every compared measure declares `better` (`higher`,
 `lower` or `neutral`) beside its definition, as `PRODUCT_METRICS` does; never infer it from
 a name. Pass it to `kpiDelta`, and use `changeCell` for a table's change column.
-Copy Products for simple pages and rankings, Overview for multi-measure summaries,
-Retention for `CohortMatrix`. Section titles use `patterns/section-header`; an empty region offers its way
+Section titles use `patterns/section-header`; an empty region offers its way
 out through `DataRegion emptyAction`. Collapsible explanations use `components/ui/disclosure`.
 A notice the viewer can fix in the controls (a bad link) is `ErrorState tone="warning"`;
 a failed load keeps the default tone.
@@ -183,16 +193,8 @@ acts for a person needs a real per-person authorization design first.
 - Runs on workerd via vinext with `nodejs_compat` (Workers Paid plan: a page
   needs more than the Free plan's 10 ms of CPU). WebCrypto, `fetch`, and `jose`
   work; there is no file system at runtime.
-- Files in `public/` pass the viewer guard like pages (`runWorkerFirst` in
-  `cloudflare.config.ts`); only `/_next/static` skips the Worker. The ASSETS binding
-  answers them whole, so `worker.ts` answers byte ranges (Safari plays no video
-  without them). Hosting packages the cf build under its stable `worker.js` entry.
-  It reads the whole file for each range, so keep `public/` media small (the largest
-  is 1.5 MB) and put larger video in R2, outside the viewer guard.
-- DemoCo's public demo names files in `public/sample-creatives` and
-  `public/sample-products` by URL (contract demo-media-v1). Changing one changes
-  its hash in `contracts/demo-media-v1/media.json` (the test prints it), and
-  SourceMedium copies that file to reporting_queries.
+- Files in `public/` pass the viewer guard like pages. Keep `public/` media small and put larger
+  video in R2, outside the viewer guard ([docs/cloud.md](docs/cloud.md#files-in-public)).
 - `src/middleware.ts` runs in the edge runtime: no Node-only APIs there.
 - Configuration comes only from runtime variables, read per request through
   `readConfig()`. Never read configuration at module scope or build time.
@@ -201,12 +203,8 @@ acts for a person needs a real per-person authorization design first.
 - Pages are dynamic and private (`Cache-Control: private, no-store`); never cache
   HTML or RSC. Query results are cached only through the Warehouse's query cache
   (`src/lib/data/query-cache.server.ts`): a query opts in with
-  `cache: CACHE_POLICY.<kind>`; a result past its fresh age is served, labeled
-  (a missing-data notice included) with when it was queried, only within its
-  policy's stale window while one background run replaces it, and Orders,
-  detail rows, evidence and authorization are never cached. Add the
-  `APP_QUERY_CACHE` KV binding to share entries across isolates
-  (docs/cloud.md#query-cache); without it the cache is memory only.
+  `cache: CACHE_POLICY.<kind>`, and Orders, detail rows, evidence and
+  authorization are never cached ([docs/data.md](docs/data.md#the-query-cache)).
 
 ## Guides
 
@@ -215,12 +213,8 @@ acts for a person needs a real per-person authorization design first.
 - `docs/managed.md`: apps SourceMedium hosts; `pnpm signin` for local development (`SM_HOSTING=managed-dev`), cloud agents.
 - `docs/data.md`: schemas/SQL/money; `docs/operations.md`: quotas/errors/secrets.
 - `docs/removing-the-example.md`: deleting views; `docs/prompts.md`: composer context and starter prompts.
-- `docs/maintainers/`: template release evidence and rehearsal steps; not customer setup.
+- `CONTRIBUTING.md`, `docs/maintainers/`: SourceMedium maintainer work (cloud agents, release evidence, demo media); not customer setup.
 - `PRODUCT.md`, `DESIGN.md`: who the app serves and how it looks; follow them when you add or restyle a view. `pnpm ui-capture --out <dir>` screenshots the views on sample data for a design review.
-
-Publishing live data, production deploys, and destructive actions need the person's explicit go-ahead. Never ask for a SourceMedium admin credential.
-
-Run `pnpm check` before declaring done.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

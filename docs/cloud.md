@@ -225,6 +225,15 @@ namespace holds only query results keyed by a digest, each expiring at the end
 of its policy's stale window (docs/data.md#the-query-cache); it is never shared
 between apps, and production and preview use separate namespaces.
 
+### Files in public
+
+Files in `public/` pass the viewer guard like pages (`runWorkerFirst` in
+`cloudflare.config.ts`); only `/_next/static` skips the Worker. The ASSETS binding
+answers them whole, so `worker.ts` answers byte ranges (Safari plays no video
+without them). Hosting packages the cf build under its stable `worker.js` entry.
+It reads the whole file for each range, so keep `public/` media small (the largest
+is 1.5 MB) and put larger video in R2, outside the viewer guard.
+
 ## 4. Change, review, publish
 
 Ask your agent to make a change on a task branch and push it to the connected

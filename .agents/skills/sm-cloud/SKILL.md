@@ -58,8 +58,9 @@ keep that limitation and its pricing visible during first setup.
 1. Work on a task branch. Preserve platform-assigned branch names (especially
    Claude's). Keep `main` for approved releases. Reuse the current task branch
    for feedback on the same preview.
-2. Make the requested change using existing patterns. Run `pnpm check` and
-   `pnpm test:e2e` after UI changes. Report live-data validation separately;
+2. Make the requested change using existing patterns. Run the targeted checks
+   in `AGENTS.md`, Checks, while you work and `pnpm check` once before the change
+   is merged or published. Report live-data validation separately;
    sample fixtures do not establish warehouse correctness.
 3. With authorization to commit and push, send only the requested changes to
    the task branch on the connected remote. Artifacts uses ordinary Git;

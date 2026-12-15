@@ -109,19 +109,34 @@ different behavior, not a different look.
 
 - Lead with the KPIs, then detail. No summary sentences that restate the
   numbers.
+- Every control sits with what it changes. Filters for the whole report go in
+  `ReportControls`, first in the report, with one `summary` entry per filter;
+  keep the entries in step with the filters, or the button describes a filter
+  that no longer applies. A control for one section (a breakdown, a download, a
+  search) goes in that section's `SectionHeader` `actions`, never loose between
+  sections.
+- Say each thing once. The shell owns the dates, sample status, currency and
+  load time; do not repeat them on cards or sections.
+- Use the words a store owner would: no table names or raw keys in the default
+  view (`channelName`, `adPlatformLabel`). They belong in **About this data**.
+  Name only values you know; show anything else as stored rather than guessing
+  at its casing.
 - Every compared number names its baseline once per section
   (`ComparisonCaption`) and shows the active comparison's change. KPI cards show
   every comparison as numbers; the switch ("Charts and tables vs") sits above
   the first section that draws one, and picks the one every chart and table
   draws, KPI sparklines included.
-- Explanations go in `Disclosure variant="note"` at the end of the section they
-  explain. Keep on screen only what changes how a number reads.
+- Explanations go in `Disclosure variant="note"` ("About these numbers") at the
+  end of the section they explain. Keep on screen only what changes how a number
+  reads, such as hidden changes or an unknown currency.
 - Values the app does not know show as stored; a missing value is a dash
   (`EMPTY_VALUE`), never zero.
 - Creative cards lead with the image, then the creative's name, platform and
   format, then spend and its change, then results. "New" marks a creative whose
   first spend falls in the selected dates.
-- Icons only where they say something the words do not.
+- Icons only where they say something the words do not. Text buttons carry no
+  decorative icons, and the header keeps its three actions (About this data,
+  refresh, Share); add report actions to a section instead.
 - A chip marks a state that could be otherwise and changes how the page reads
   ("Sample data", "New"). A state that cannot change gets no chip.
 - An ad platform's mark sits before its name on creative cards and in tables
