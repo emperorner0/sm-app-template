@@ -46,3 +46,13 @@ it("produces unique pacing labels the day after Fall-back DST with live_compare=
   expect(new Set(labels).size).toBe(labels.length);
   expect(labels.filter((label) => label.startsWith("01:00"))).toHaveLength(2);
 });
+
+it("ticks show the hour alone, and keep the offset only on a day that changes it", () => {
+  const store = SAMPLE_STORES[0]; // America/New_York
+  const plain = new Date("2026-12-11T19:00:00Z");
+  const curve = buildPacingCurve(sampleLivePacing([store], 0, plain), sampleLivePacing([store], 7, plain));
+  expect(curve[0]).toMatchObject({ label: "00:00 (GMT-5)", axisLabel: "00:00" });
+  const fallBack = new Date("2026-11-02T19:00:00Z");
+  const dst = buildPacingCurve(sampleLivePacing([store], 0, fallBack), sampleLivePacing([store], 1, fallBack));
+  expect(dst.every((point) => point.axisLabel === undefined)).toBe(true);
+});
