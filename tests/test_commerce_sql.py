@@ -338,6 +338,27 @@ class CommerceSql(unittest.TestCase):
             {"source_system": "gorgias", "channel": "chat", "opened_count": 3, "replied_count": 2, "first_reply_hours": 12.0},
         ])
 
+    def test_running_ages_skip_future_times_column_by_column_and_never_go_negative(self):
+        def at(day, hour=15):
+            return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
+        future = datetime(2099, 1, 1, tzinfo=timezone.utc)
+        # The store's newest ticket still waits, with an update dated in the future: its creation still sets the
+        # cutoff, so its wait so far is 0 h, not negative.
+        self.insert("obt_customer_support_tickets", [
+            dict(sm_ticket_key=key, source_system="gorgias", ticket_communication_channel=channel, ticket_status="open",
+                 is_ticket_from_agent=False, ticket_created_at=created,
+                 ticket_created_at_local_datetime=(created - timedelta(hours=5)).replace(tzinfo=None), **extra)
+            for key, channel, created, extra in [("older", "email", at(10), {}),
+                                                 ("newest", "sms", at(30), {"ticket_updated_at": future})]])
+        self.assertEqual([(r["channel"], r["first_reply_hours"]) for r in self.query("first-reply")],
+                         [("email", 480.0), ("sms", 0.0)])
+        # A dispatch dated in the future has not started: the order's transit has no duration yet.
+        self.insert("rpt_shopify_order_fulfillment", [
+            dict(order_id="shipped", order_created_at=at(30), first_fulfilled_at=at(30, 16), order_fulfillment_status="fulfilled",
+                 first_in_transit_at=future)])
+        [week] = self.query("shipping-speed")
+        self.assertEqual((week["created_week"], week["fulfill_hours"], week["transit_hours"]), (date(2026, 11, 30), 1.0, None))
+
     def test_closed_tickets_and_agent_handled_resolution(self):
         def ticket(key, status, created, closed=None, **extra):
             created = datetime(2026, 11, 10, *created, tzinfo=timezone.utc) if isinstance(created, tuple) else created

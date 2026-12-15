@@ -678,6 +678,7 @@ export const appConfig = {
             "first_in_transit_at",
             "first_delivered_at",
             "order_fulfillment_status",
+            "fulfillable_quantity",
           ],
           emptyReason: "This section needs observed fulfillment and delivery timestamps for this store.",
         },

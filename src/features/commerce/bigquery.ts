@@ -78,12 +78,18 @@ function runningMedian(hours: string) {
 }
 /**
  * The latest time the store's records show, which runningMedian() ages run to: the latest of `start` and
- * `others` on any row, skipping a row dated after the store's today, so one bad future timestamp never ages
- * every record. Today is a parameter, part of the cache key, rather than a clock read.
+ * `others` on any row. A time after the store's today is bad data and is skipped, column by column, so it
+ * never ages every record and never hides the rest of its row. Today is a parameter, part of the cache key,
+ * rather than a clock read.
  */
 function observedUntil(start: string, ...others: string[]) {
-  const latest = `GREATEST(${start}, ${others.map((column) => `IFNULL(${column}, ${start})`).join(", ")})`;
-  return `MAX(IF(${latest} < TIMESTAMP(DATE_ADD(@today, INTERVAL 1 DAY), @zone), ${latest}, NULL)) OVER ()`;
+  const seen = (column: string) => `${column} < TIMESTAMP(DATE_ADD(@today, INTERVAL 1 DAY), @zone)`;
+  const latest = [start, ...others.map((column) => `IF(${seen(column)}, ${column}, ${start})`)].join(", ");
+  return `MAX(IF(${seen(start)}, GREATEST(${latest}), NULL)) OVER ()`;
+}
+/** Hours a still-running record has run, from `start` to observedUntil(); none for one that starts after it. */
+function hoursSoFar(start: string, unit: "SECOND" | "MINUTE") {
+  return `IF(${start} <= observed_until, TIMESTAMP_DIFF(observed_until, ${start}, ${unit}) / ${unit === "SECOND" ? 3600 : 60}, NULL)`;
 }
 // A rollup keeps a real channel of the same name apart: the rollup's group key is NULL, never a channel.
 const allOtherChannels = "'All other channels'";
@@ -342,7 +348,9 @@ SELECT DATE(ticket_closed_at_local_datetime) AS day, COUNT(DISTINCT sm_ticket_ke
 FROM close_gaps LEFT JOIN tickets ON ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
 GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(close_gaps.closed_without_close_time)>0 ORDER BY day DESC`,
     // runningMedian() explains the rule. A ticket still waits for its first reply while it has none and
-    // is not closed; a ticket closed without one has no reply time, so it leaves the median.
+    // is not closed; a ticket closed without one has no reply time, so it leaves the median. The cutoff reads
+    // tickets created since the day before the period, so older partitions are skipped; while a store still
+    // receives tickets, they hold its latest activity. The Metabase template reads every ticket the store has.
     "first-reply": `WITH recent AS (
  SELECT sm_store_id,sm_ticket_key,source_system,ticket_created_at,ticket_created_at_local_datetime,ticket_communication_channel,ticket_status,is_ticket_from_agent,is_ticket_spam,
   ${observedUntil("ticket_created_at", "ticket_updated_at", "ticket_closed_at", "ticket_last_message_at")} AS observed_until
@@ -353,7 +361,7 @@ FROM opened t LEFT JOIN ${access.warehouse.table("obt_customer_support_ticket_me
  AND m.sm_store_id = @store_id AND m.is_message_from_agent AND m.is_message_public AND m.message_sent_at>=t.ticket_created_at GROUP BY 1,2,3,4,5,6,7),
 waits AS (SELECT *,
  CASE WHEN first_reply IS NOT NULL THEN TIMESTAMP_DIFF(first_reply,ticket_created_at,SECOND)/3600
-  WHEN IFNULL(LOWER(ticket_status),'')!='closed' THEN TIMESTAMP_DIFF(observed_until,ticket_created_at,SECOND)/3600 END AS reply_hours
+  WHEN IFNULL(LOWER(ticket_status),'')!='closed' THEN ${hoursSoFar("ticket_created_at", "SECOND")} END AS reply_hours
 FROM replies)
 SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
  ${runningMedian("reply_hours")} AS first_reply_hours
@@ -391,9 +399,9 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
   first_fulfilled_at>=order_created_at AS shipped,
   first_delivered_at>=first_in_transit_at AS delivered,
   CASE WHEN first_fulfilled_at>=order_created_at THEN TIMESTAMP_DIFF(first_fulfilled_at,order_created_at,MINUTE)/60
-   WHEN first_fulfilled_at IS NULL AND ${openOrder} THEN TIMESTAMP_DIFF(observed_until,order_created_at,MINUTE)/60 END AS ship_hours,
+   WHEN first_fulfilled_at IS NULL AND ${openOrder} THEN ${hoursSoFar("order_created_at", "MINUTE")} END AS ship_hours,
   CASE WHEN first_delivered_at>=first_in_transit_at THEN TIMESTAMP_DIFF(first_delivered_at,first_in_transit_at,MINUTE)/60
-   WHEN first_in_transit_at IS NOT NULL AND first_delivered_at IS NULL THEN TIMESTAMP_DIFF(observed_until,first_in_transit_at,MINUTE)/60 END AS transit_hours
+   WHEN first_in_transit_at IS NOT NULL AND first_delivered_at IS NULL THEN ${hoursSoFar("first_in_transit_at", "MINUTE")} END AS transit_hours
  FROM store_orders WHERE DATE(order_created_at, @zone) BETWEEN @from AND @to
 )
 SELECT created_week, COUNT(*) AS eligible_orders, COUNTIF(shipped) AS observed_ships, ${runningMedian("ship_hours")} AS fulfill_hours,
