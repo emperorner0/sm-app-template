@@ -31,11 +31,12 @@ import { EmptyState, ErrorState, WarehouseErrorState } from "@/components/patter
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { loadStores, resolveReportStore } from "@/lib/data/stores.server";
+import { loadDataStart } from "@/lib/data/data-start.server";
 import { BASELINE_PARAM, parseComparisonPlan, planParams, type ComparisonPlan } from "@/lib/comparison";
 import { BaselineProvider } from "@/components/patterns/baseline-switch";
 import { ChartMemoryProvider } from "@/components/charts/chart-memory";
 import { CHART_MEMORY_COOKIE, parseChartMemory } from "@/lib/chart-memory";
-import { calendarDate } from "@/lib/format";
+import { calendarDate, formatDate } from "@/lib/format";
 import {
   dateRangeIssue,
   parseDateRange,
@@ -256,13 +257,23 @@ export async function ReportPage({
   }
   // Links built from params name the store, so the next page can run its queries in parallel.
   const { timeZone, currency } = store;
+  // Started before the awaits below. All stores reads each store's start with its rows. A failed
+  // read leaves the start unknown, so changes show as they would without it.
+  const dataStart = comparisons && dates && !allStores ? loadDataStart(storeId).catch(() => null) : null;
   const today = calendarDate(new Date(), timeZone);
   const derived = (await defaults?.(today, storeId)) ?? {};
   params = { ...params, ...derived };
   const range = parseDateRange(params, today, maxDays);
   const issue = dates ? dateRangeIssue(params, today, maxDays) : null;
   const dateParams = reportDates(params, range, issue);
-  const plan = comparisons && dates ? parseComparisonPlan(params, range, today) : undefined;
+  const start = await dataStart;
+  const plan: ComparisonPlan | undefined =
+    comparisons && dates
+      ? {
+          ...parseComparisonPlan(params, range, today),
+          dataStart: start ? { date: start, label: formatDate(start) } : null,
+        }
+      : undefined;
   if (plan) {
     const carried = planParams(plan);
     params = { ...params, compare: carried.compare, compare2: carried.compare2 ?? undefined };

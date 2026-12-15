@@ -65,6 +65,8 @@ export type RangeIntent =
   | "custom";
 /** Each slot's dates for a query; null for a slot that is off or has no matching dates. */
 export type BaselineRanges = [DateRange | null, DateRange | null];
+/** A store's first date with data, and that date formatted on the server for the reason changes are hidden. */
+export type DataStart = { date: string; label: string };
 export type ComparisonPlan = {
   range: DateRange;
   intent: RangeIntent;
@@ -73,6 +75,8 @@ export type ComparisonPlan = {
   slots: [Baseline, Baseline];
   /** The slot whose overlay and change columns show; KPI cards always show both. */
   active: 0 | 1;
+  /** The store's first date with data, when known; a comparison that begins earlier hides its changes. */
+  dataStart?: DataStart | null;
 };
 
 const MODES = COMPARISON_OPTIONS.map((option) => option.value);
@@ -354,10 +358,13 @@ function trailingDays(range: DateRange, latest: string | null): number {
  * so a day that has not loaded yet is missing from the end of the selected
  * period, where it would read as a decline, and a selection that reaches the
  * store's `today` ends with a day still in progress. Earlier gaps are not
- * unloaded days, so they do not hide changes. `latest` and `baselineLatest` are
- * each period's latest date with rows, or null. Position-aligned periods must
- * also have equal lengths; calendar-aligned ones (a month against the previous
- * month) may not. Returns why changes are hidden, or null when they can show.
+ * unloaded days, so they do not hide changes. A comparison that begins before
+ * the store's first date with data (`dataStart`) counts the days before it as
+ * zeros, so its changes would read as growth, and are hidden too. `latest` and
+ * `baselineLatest` are each period's latest date with rows, or null.
+ * Position-aligned periods must also have equal lengths; calendar-aligned ones
+ * (a month against the previous month) may not. Returns why changes are
+ * hidden, or null when they can show.
  */
 export function coverageIssue(
   range: DateRange,
@@ -366,11 +373,14 @@ export function coverageIssue(
   baselineLatest: string | null,
   alignment: Alignment,
   today: string,
+  dataStart: DataStart | null = null,
 ): string | null {
   const length = rangeLength(range);
   const baselineLength = rangeLength(baseline);
   if (alignment === "position" && length !== baselineLength)
     return `Changes are hidden because the periods differ in length: ${dayCount(length)} selected, ${dayCount(baselineLength)} compared.`;
+  if (dataStart && baseline.from < dataStart.date)
+    return `Changes are hidden because this store's data begins on ${dataStart.label}, after the comparison period starts.`;
   if (range.to >= today)
     return "Changes are hidden because the selected period includes today, which may be incomplete. They show once the period has ended in the store's time zone.";
   const missing = trailingDays(range, latest);
@@ -392,7 +402,7 @@ export type PeriodChanges = { show: boolean; issue: string | null };
  * Whether a view shows period changes (KPI deltas, change columns): only with a
  * comparison period, its data (`coverage` is absent when that failed or has no
  * rows), and coverage that allows them. `issue` says why changes are hidden.
- * `today` is the store's current date (ComparisonPlan.today).
+ * `today` and `dataStart` are the store's (ComparisonPlan.today and .dataStart).
  */
 export function periodChanges(
   range: DateRange,
@@ -400,9 +410,18 @@ export function periodChanges(
   coverage: PeriodCoverage | null | undefined,
   alignment: Alignment,
   today: string,
+  dataStart: DataStart | null = null,
 ): PeriodChanges {
   if (!baseline || !coverage) return { show: false, issue: null };
-  const issue = coverageIssue(range, baseline, coverage.latest_date, coverage.previous_latest_date, alignment, today);
+  const issue = coverageIssue(
+    range,
+    baseline,
+    coverage.latest_date,
+    coverage.previous_latest_date,
+    alignment,
+    today,
+    dataStart,
+  );
   return { show: issue === null, issue };
 }
 
@@ -412,8 +431,9 @@ export function slotChanges(
   coverage: PeriodCoverage | null | undefined,
 ): [PeriodChanges, PeriodChanges] {
   const [a, b] = plan.slots;
+  const dataStart = plan.dataStart ?? null;
   return [
-    periodChanges(plan.range, a.range, coverage, a.alignment, plan.today),
+    periodChanges(plan.range, a.range, coverage, a.alignment, plan.today, dataStart),
     periodChanges(
       plan.range,
       b.range,
@@ -422,6 +442,7 @@ export function slotChanges(
         : coverage,
       b.alignment,
       plan.today,
+      dataStart,
     ),
   ];
 }
