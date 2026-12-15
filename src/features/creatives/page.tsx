@@ -1,6 +1,7 @@
 import { assetHref } from "./assets";
 import { AssetGallery } from "./asset-gallery";
-import { creativeBindings, creativeBinding, creativeChange, type CreativeMeasure } from "./metrics";
+import { creativeBindings, creativeBinding, type CreativeMeasure } from "./metrics";
+import { creativeChange } from "./change";
 import { MetricDefinition } from "@/components/patterns/metric-definition";
 import { Check, Plus } from "lucide-react";
 import { LinkPending } from "@/components/shell/pending";

@@ -1,8 +1,16 @@
 import { KpiCard } from "@/components/patterns/kpi-card";
 import { kpiDelta, slotDeltas } from "@/components/patterns/kpi-delta";
-import { AD_POLARITY, adChangeFormat, adRatios, type AdPeriods } from "@/lib/ad-totals";
+import { AD_POLARITY, adRatios, type AdPeriods } from "@/lib/ad-totals";
 import type { ComparisonPlan, PeriodChanges } from "@/lib/comparison";
-import { formatMultiple, formatPercent } from "@/lib/format";
+import { formatMultiple, formatPercent, formatPoints } from "@/lib/format";
+
+/**
+ * How a change in an ad measure reads. CTR is a rate, so its change is in percentage points
+ * (2.00% to 2.50% is +0.50 pts), never a percent of a percent; others keep their own `format`.
+ */
+export function adChangeFormat<T>(measure: string, format: (value: T | null) => string): (value: T | null) => string {
+  return measure === "ctr" ? (value) => formatPoints(value === null ? null : Number(value)) : format;
+}
 
 /**
  * Spend, platform ROAS, cost per conversion and CTR, each against the

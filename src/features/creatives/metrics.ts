@@ -1,8 +1,7 @@
 import { REVIEWED_METRICS, reviewedMetric } from "@/lib/reviewed-metrics";
 import type { MetricBinding, ValueFormat } from "@/lib/metric-binding";
-import { AD_POLARITY, adChangeFormat } from "@/lib/ad-totals";
-import { kpiDelta } from "@/components/patterns/kpi-delta";
-import type { Creative, CreativeMeasures } from "./queries";
+import { AD_POLARITY } from "@/lib/ad-totals";
+import type { CreativeMeasures } from "./queries";
 import { CREATIVE_RELATION } from "./rows";
 
 /** Which way each compared measure should move: the ad measures', and a creative count is context. */
@@ -10,26 +9,6 @@ export const CREATIVE_POLARITY = { ...AD_POLARITY, creatives: "neutral" } as con
 
 /** The measures a creative's card and table compare. */
 export type CreativeMeasure = keyof Omit<CreativeMeasures, "impressions" | "clicks">;
-
-/** One creative's change on one measure against the slot's period, or nothing when the slot shows no changes. */
-export function creativeChange<M extends CreativeMeasure>(
-  creative: Creative,
-  slot: 0 | 1 | null,
-  measure: M,
-  format: (value: Creative[M]) => string,
-) {
-  if (slot === null) return undefined;
-  type Value = NonNullable<Creative[M]>;
-  // Each measure is one type in every period; TypeScript cannot narrow an indexed access to it.
-  return kpiDelta<Value>(
-    creative[measure] as Value | null,
-    creative.baselines[slot][measure] as Value | null,
-    format,
-    CREATIVE_POLARITY[measure],
-    undefined,
-    adChangeFormat(measure, format),
-  );
-}
 
 const measures: [string, string, string, string, string[], ValueFormat][] = [
   ["spend", "Spend", "total_ad_spend", "SUM(ad_spend)", ["ad_spend"], "currency"],
