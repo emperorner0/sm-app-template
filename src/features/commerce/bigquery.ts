@@ -78,11 +78,12 @@ function runningMedian(hours: string) {
 }
 /**
  * The latest time the store's records show, which runningMedian() ages run to: the latest of `start` and
- * `others` on any row, skipping a row dated after now, so one bad future timestamp never ages every record.
+ * `others` on any row, skipping a row dated after the store's today, so one bad future timestamp never ages
+ * every record. Today is a parameter, part of the cache key, rather than a clock read.
  */
 function observedUntil(start: string, ...others: string[]) {
   const latest = `GREATEST(${start}, ${others.map((column) => `IFNULL(${column}, ${start})`).join(", ")})`;
-  return `MAX(IF(${latest} <= CURRENT_TIMESTAMP(), ${latest}, NULL)) OVER ()`;
+  return `MAX(IF(${latest} < TIMESTAMP(DATE_ADD(@today, INTERVAL 1 DAY), @zone), ${latest}, NULL)) OVER ()`;
 }
 // A rollup keeps a real channel of the same name apart: the rollup's group key is NULL, never a channel.
 const allOtherChannels = "'All other channels'";
