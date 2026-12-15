@@ -10,7 +10,7 @@ export const liveSourceNeeds: Record<Family, string> = {
 
 /** Source systems as Live publishes them, by the name of the source the
  * customer connected in SourceMedium. */
-const liveSourceNames: Record<string, string> = {
+const connectedNames: Record<string, string> = {
   shopify: "Shopify",
   ga4_streaming: "GA4 BigQuery Export",
   elevar: "Elevar",
@@ -18,10 +18,11 @@ const liveSourceNames: Record<string, string> = {
   TikTok: "TikTok Ads",
 };
 
-function sourceNames(sources: string): string {
+/** Published source systems by their SourceMedium names: "shopify, Facebook" reads "Shopify, Meta Ads". */
+export function liveSourceNames(sources: string): string {
   return sources
     .split(", ")
-    .map((source) => liveSourceNames[source] ?? source)
+    .map((source) => connectedNames[source] ?? source)
     .join(", ");
 }
 
@@ -40,10 +41,10 @@ export function liveStatusLine(family: Family, row: StatusRow): string {
     const others = reasons.filter((reason) => reason !== "no_source").map(formatLabel);
     return [
       formatLabel(row.state),
-      ...(row.sources ? [sourceNames(row.sources)] : []),
+      ...(row.sources ? [liveSourceNames(row.sources)] : []),
       ...others,
       liveSourceNeeds[family],
     ].join(" · ");
   }
-  return `${formatLabel(row.state)} · ${row.sources ? sourceNames(row.sources) : "Source unavailable"}${row.reason ? ` · ${formatLabel(row.reason)}` : ""}`;
+  return `${formatLabel(row.state)} · ${row.sources ? liveSourceNames(row.sources) : "Source unavailable"}${row.reason ? ` · ${formatLabel(row.reason)}` : ""}`;
 }

@@ -11,20 +11,63 @@ import { KpiCard } from "@/components/patterns/kpi-card";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { ChartCard, type ChartDatum } from "@/components/charts/chart-card";
 import { Disclosure } from "@/components/ui/disclosure";
-import { formatCount, formatMoney, formatUtcObservation, formatLabel, formatHourOffset } from "@/lib/format";
+import {
+  formatCount,
+  formatDay,
+  formatMoney,
+  formatUtcObservation,
+  formatLabel,
+  formatHourOffset,
+  moneyAxis,
+} from "@/lib/format";
 import { single, withParams, type SearchParams } from "@/lib/filters";
 import { liveContract, relations, type Family } from "./sql";
 import { getLiveFamily, getLivePacing, getLiveMer } from "./queries";
 import type { PacingRow } from "./rows";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { LiveRefresh } from "./refresh";
-import { liveNeedsSource, liveStatusLine } from "./status";
+import { liveNeedsSource, liveSourceNames, liveStatusLine } from "./status";
+import { latestPacingPoints, salesDeltas } from "./comparison";
+import { WarehouseError } from "@/lib/data/warehouse-error";
 export const metadata: Metadata = { title: "Today (Live)" };
-const headings = { orders: "Sales", sessions: "Sessions", ads: "Account-date spend" };
+const headings = { orders: "Sales", sessions: "Sessions", ads: "Advertising" };
+
+/** The comparison day, for copy written before its date is known. */
+const comparisonName = (daysAgo: number) => (daysAgo === 1 ? "yesterday" : "the same weekday last week");
+
+/** A WarehouseError leaves a part of a family out rather than failing it. */
+const unlessWarehouseFails = <T,>(load: Promise<T>) =>
+  load.catch((error: unknown) => {
+    if (error instanceof WarehouseError) return null;
+    throw error;
+  });
+
+/**
+ * A family's rows; for Sales, each store's settled baseline at the same local
+ * time (the charts below read the same query, which the query cache shares);
+ * for Advertising, each store's provisional MER. A failed extra leaves the
+ * cards without it rather than failing the family.
+ */
+async function loadFamily(storeId: string | null, family: Family, channels: string[], daysAgo: number) {
+  const [data, baselines, mer] = await Promise.all([
+    getLiveFamily(storeId, family, channels),
+    family === "orders"
+      ? unlessWarehouseFails(
+          getLivePacing(storeId, channels, daysAgo).then((result) => latestPacingPoints(result.rows)),
+        )
+      : null,
+    family === "ads" ? unlessWarehouseFails(getLiveMer(storeId, channels).then((result) => result.rows)) : null,
+  ]);
+  return { ...data, baselines, mer };
+}
 
 export function buildPacingCurve(liveRows: readonly PacingRow[], coreRows: readonly PacingRow[]): ChartDatum[] {
   const points = new Map<string, ChartDatum>();
   const usedLabels = new Set<string>();
+  // Ticks show the hour alone; only a day that changes offset (daylight saving) names it on each tick.
+  const offsets = new Set(
+    [...liveRows, ...coreRows].map((row) => formatHourOffset(row.hour_start_at.iso, row.reporting_timezone)),
+  );
   for (const [key, sourceRows] of [
     ["live", liveRows],
     ["core", coreRows],
@@ -52,6 +95,7 @@ export function buildPacingCurve(liveRows: readonly PacingRow[], coreRows: reado
         usedLabels.add(label);
         point = {
           label,
+          ...(offsets.size > 1 ? {} : { axisLabel: wall }),
           live: null,
           core: null,
           live_orders: null,
@@ -77,39 +121,51 @@ async function Pacing({ storeId, channels, daysAgo }: { storeId: string | null; 
   const stores = live.status === "fulfilled" ? live.value.stores : core.status === "fulfilled" ? core.value.stores : [];
   return (
     <div className="space-y-4">
-      {live.status === "rejected" && <p role="alert">Live pacing is unavailable. Refresh to retry.</p>}
-      {core.status === "rejected" && <p role="alert">Settled history is unavailable. Refresh to retry.</p>}
+      {live.status === "rejected" && <p role="alert">Today's pacing is unavailable. Refresh to retry.</p>}
+      {core.status === "rejected" && <p role="alert">The comparison day is unavailable. Refresh to retry.</p>}
       {stores.length === 0 && <p>Live pacing is unavailable for this selection.</p>}
       {stores.map((store) => {
         const liveRows = live.status === "fulfilled" ? live.value.rows.filter((row) => row.smcid === store.id) : [];
         const coreRows = core.status === "fulfilled" ? core.value.rows.filter((row) => row.smcid === store.id) : [];
         const comparisonDate = coreRows[0]?.date;
+        const compared = comparisonDate ? formatDay(comparisonDate) : comparisonName(daysAgo);
+        const comparedLegend = comparisonDate ? formatDay(comparisonDate) : "Comparison day";
+        const currency = liveRows[0]?.currency_code ?? coreRows[0]?.currency_code ?? null;
+        const caption = `today against ${compared} at the same time of day. The latest hour is still in progress.`;
         const curveData = buildPacingCurve(liveRows, coreRows);
+        // The store switcher names a single store; all stores need it in each title.
+        const titled = (measure: string) => (stores.length > 1 ? `${store.label}: ${measure}` : measure);
         return (
           <div key={store.id} className="space-y-4">
             {core.status === "fulfilled" && !core.value.rows.some((row) => row.smcid === store.id) && (
-              <p>Settled history is not yet confirmed for {store.label}.</p>
+              <p>Final numbers for the comparison day are not ready yet for {store.label}.</p>
             )}
             <ChartCard
               key={store.id}
-              title={`${store.label}: gross after discounts`}
+              title={titled("Sales so far")}
               kind="line"
               categoryHeader="Local hour"
-              description={`Today versus settled ${daysAgo === 1 ? "yesterday" : "same weekday last week"}${comparisonDate ? ` (${comparisonDate})` : ""}, through the current local wall-clock time. Latest hour is partial.`}
+              description={`Gross after discounts, ${caption}`}
+              valueFormat={moneyAxis(currency)}
               series={[
-                { key: "live", label: "Today · provisional", color: "var(--chart-1)" },
-                { key: "core", label: "Settled history", color: "var(--chart-2)", dashed: true },
+                { key: "live", label: "Today", color: "var(--chart-1)" },
+                { key: "core", label: comparedLegend, color: "var(--chart-2)", dashed: true },
               ]}
               data={curveData}
             />
             <ChartCard
-              title={`${store.label}: cumulative orders`}
+              title={titled("Orders so far")}
               kind="line"
               categoryHeader="Local hour"
-              description={`Same local cutoff${comparisonDate ? `; settled comparison ${comparisonDate}` : ""}.`}
+              description={`Orders, ${caption}`}
               series={[
-                { key: "live_orders", label: "Today · provisional", color: "var(--chart-1)" },
-                { key: "core_orders", label: "Settled history", color: "var(--chart-2)", dashed: true },
+                { key: "live_orders", label: "Today", color: "var(--chart-1)" },
+                {
+                  key: "core_orders",
+                  label: comparedLegend,
+                  color: "var(--chart-2)",
+                  dashed: true,
+                },
               ]}
               data={curveData}
             />
@@ -138,13 +194,13 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
   return (
     <ReportPage
       title="Today (Live)"
-      description="Live · provisional. Compare today's activity with settled history."
+      description="Today so far, updated within minutes. Figures are provisional until the day is final."
       pathname="/live"
       params={params}
       dates={false}
       allStores={all}
       showDataStatus={false}
-      freshnessNote="Live freshness and source status are shown per family above."
+      freshnessNote="Live freshness and source status are shown in each section above."
       agentFilters={{
         live_channel: selectedChannel,
         comparison: daysAgo === 1 ? "yesterday" : "last_week",
@@ -194,13 +250,24 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
               )}
             </ReportControls>
             {(["orders", "sessions", "ads"] as Family[]).map((family) => (
-              <section key={family}>
-                <SectionHeader title={headings[family]} />
-                <SectionBoundary heading={headings[family]} key={`${family}-${storeId}-${channels.join()}`}>
+              <section key={family} className="flex flex-col gap-3">
+                <SectionHeader
+                  title={headings[family]}
+                  description={
+                    family === "orders"
+                      ? `Provisional. Orders and gross after discounts compare with this time ${daysAgo === 1 ? "yesterday" : "last week"}.`
+                      : undefined
+                  }
+                />
+                <SectionBoundary heading={headings[family]} key={`${family}-${storeId}-${daysAgo}-${channels.join()}`}>
                   <Suspense fallback={<LoadingState variant="kpis" label={`Loading ${headings[family]}`} />}>
                     <DataRegion
-                      load={() => getLiveFamily(storeId, family, channels)}
-                      timestamp={timeZone}
+                      load={() => loadFamily(storeId, family, channels, daysAgo)}
+                      // One load time per view, under Advertising, the last region; each
+                      // family's own query time is in its Source and freshness note.
+                      // Sample data says so in the shell, so it shows none.
+                      timestamp={family === "ads" ? timeZone : false}
+                      showSampleTimestamp={false}
                       isEmpty={(data) => data.rows.length === 0}
                       emptyMessage="Live is not enabled or publication is not available for this selection."
                     >
@@ -220,48 +287,82 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
                                   · {row.currency_code ?? "Currency unknown"}
                                 </h3>
                               )}
-                              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                                {liveContract.metrics
-                                  .filter((metric) => metric.family === family)
-                                  .map((metric) => {
-                                    const value = row[metric.column as keyof typeof row];
-                                    return (
-                                      <KpiCard
-                                        key={metric.name}
-                                        label={metric.label}
-                                        value={
-                                          metric.money
-                                            ? formatMoney(typeof value === "string" ? value : null, row.currency_code)
-                                            : formatCount(typeof value === "bigint" ? value : null)
-                                        }
-                                      />
-                                    );
-                                  })}
-                              </div>
-                              <p className={liveNeedsSource(row) ? "text-sm" : "text-sm text-muted-foreground"}>
-                                {liveStatusLine(family, row)}
-                              </p>
-                              <Disclosure variant="note" summary="Source and freshness">
-                                <p>
-                                  Queried {formatUtcObservation(row.queried_at.iso)}. Checked{" "}
-                                  {row.checked_at ? formatUtcObservation(row.checked_at.iso) : "unknown"}. Last activity{" "}
-                                  {row.last_activity_at ? formatUtcObservation(row.last_activity_at.iso) : "unknown"}.
+                              {/* A family with nothing to show says why, without a card of dashes. */}
+                              {row.state !== "unavailable" && (
+                                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                                  {liveContract.metrics
+                                    .filter((metric) => metric.family === family)
+                                    .map((metric) => {
+                                      const value = row[metric.column as keyof typeof row];
+                                      return (
+                                        <KpiCard
+                                          key={metric.name}
+                                          label={metric.label}
+                                          value={
+                                            metric.money
+                                              ? formatMoney(typeof value === "string" ? value : null, row.currency_code)
+                                              : formatCount(typeof value === "bigint" ? value : null)
+                                          }
+                                          deltas={
+                                            family === "orders"
+                                              ? salesDeltas(metric.column, row, data.baselines?.get(row.smcid), daysAgo)
+                                              : undefined
+                                          }
+                                        />
+                                      );
+                                    })}
+                                  {family === "ads" &&
+                                    data.mer
+                                      ?.filter((mer) => mer.smcid === row.smcid)
+                                      .map((mer) => (
+                                        <KpiCard
+                                          key="mer"
+                                          label="Provisional MER"
+                                          value={
+                                            mer.provisional_mer === null
+                                              ? "Unavailable"
+                                              : `${mer.provisional_mer.toFixed(2)}×`
+                                          }
+                                          description="Gross after discounts divided by ad spend. Unavailable when either is missing, spend is zero, or the ad accounts' days do not line up with the store's."
+                                        />
+                                      ))}
+                                </div>
+                              )}
+                              {/* On screen only when it changes how the numbers read; a ready family's sources are in its note. */}
+                              {(row.state !== "ready" || liveNeedsSource(row)) && (
+                                <p className={liveNeedsSource(row) ? "text-sm" : "text-sm text-muted-foreground"}>
+                                  {liveStatusLine(family, row)}
                                 </p>
-                                {family === "ads" && (
+                              )}
+                              {/* A family with no source has no source or freshness to describe. */}
+                              {!(row.state === "unavailable" && liveNeedsSource(row)) && (
+                                <Disclosure variant="note" summary="Source and freshness">
+                                  {row.state === "ready" && row.sources && (
+                                    <p>Sources: {liveSourceNames(row.sources)}.</p>
+                                  )}
                                   <p>
-                                    Oldest complete capture:{" "}
-                                    {row.published_capture_started_at
-                                      ? formatUtcObservation(row.published_capture_started_at.iso)
-                                      : "unknown"}
-                                    . Account timezones: {row.source_timezones ?? "unknown"}.
+                                    Queried {formatUtcObservation(row.queried_at.iso)}. Checked{" "}
+                                    {row.checked_at ? formatUtcObservation(row.checked_at.iso) : "unknown"}. Last
+                                    activity{" "}
+                                    {row.last_activity_at ? formatUtcObservation(row.last_activity_at.iso) : "unknown"}.
                                   </p>
-                                )}
-                                <p>
-                                  A recent check means the path is available, not that all events have arrived. Sales
-                                  retain Shopify checkout tax treatment; refunds and edits settle in Core. Sessions and
-                                  ads are independent of the sales-channel filter.
-                                </p>
-                              </Disclosure>
+                                  {family === "ads" && (
+                                    <p>
+                                      Oldest complete capture:{" "}
+                                      {row.published_capture_started_at
+                                        ? formatUtcObservation(row.published_capture_started_at.iso)
+                                        : "unknown"}
+                                      . Account timezones: {row.source_timezones ?? "unknown"}. Ad spend counts each ad
+                                      account&apos;s own day, which can start at a different hour than the store&apos;s.
+                                    </p>
+                                  )}
+                                  <p>
+                                    A recent check means the path is available, not that all events have arrived. Sales
+                                    retain Shopify checkout tax treatment; refunds and edits settle in Core. Sessions
+                                    and ads are independent of the sales-channel filter.
+                                  </p>
+                                </Disclosure>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -271,34 +372,14 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
                 </SectionBoundary>
               </section>
             ))}
-            <SectionBoundary heading="Provisional MER" key={`mer-${storeId}-${channels.join()}`}>
-              <Suspense fallback={<LoadingState variant="kpis" label="Loading MER" />}>
-                <DataRegion
-                  load={() => getLiveMer(storeId, channels)}
-                  timestamp={timeZone}
-                  isEmpty={(data) => data.rows.length === 0}
-                  emptyMessage="Provisional MER is unavailable for this selection."
-                >
-                  {({ rows, stores }) => (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {rows.map((row) => (
-                        <KpiCard
-                          key={row.smcid}
-                          label={`${all ? (stores.find((store) => store.id === row.smcid)?.label ?? row.smcid) + ": " : ""}Provisional MER`}
-                          value={row.provisional_mer === null ? "Unavailable" : `${row.provisional_mer.toFixed(2)}×`}
-                          description={`Gross after discounts divided by spend. Withheld for missing money, zero spend or incompatible date boundaries. Spend capture: ${row.published_capture_started_at ? formatUtcObservation(row.published_capture_started_at.iso) : "unknown"}.`}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </DataRegion>
-              </Suspense>
-            </SectionBoundary>
-            <SectionBoundary heading="Sales pacing" key={`pacing-${storeId}-${daysAgo}-${channels.join()}`}>
-              <Suspense fallback={<LoadingState variant="chart" label="Loading pacing" />}>
-                <Pacing storeId={storeId} channels={channels} daysAgo={daysAgo} />
-              </Suspense>
-            </SectionBoundary>
+            <section className="flex flex-col gap-3">
+              <SectionHeader title="Sales through the day" />
+              <SectionBoundary heading="Sales through the day" key={`pacing-${storeId}-${daysAgo}-${channels.join()}`}>
+                <Suspense fallback={<LoadingState variant="chart" label="Loading sales through the day" />}>
+                  <Pacing storeId={storeId} channels={channels} daysAgo={daysAgo} />
+                </Suspense>
+              </SectionBoundary>
+            </section>
           </div>
         );
       }}

@@ -116,7 +116,8 @@ export function KpiCard({
             )}
           </details>
         ) : (
-          <span data-slot="kpi-label" className="text-sm text-muted-foreground">
+          // As tall as a label that opens its definition, so a row mixing both lines up.
+          <span data-slot="kpi-label" className="flex min-h-11 items-center text-sm text-muted-foreground">
             {label}
           </span>
         )}
