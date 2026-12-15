@@ -24,6 +24,7 @@ it("keeps the selected platform in the report form while platform data loads", a
         today: "2026-10-22",
         timeZone: "UTC",
         currency: "USD",
+        publicDemo: false,
       })}
     </>,
   );

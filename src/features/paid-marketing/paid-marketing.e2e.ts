@@ -191,6 +191,9 @@ test("paid marketing: an unmatched ad platform has a clear empty result and reco
   await expect(page.getByLabel("Ad platform", { exact: true })).toHaveValue("Unknown");
   await expect(page.getByText("No ad delivery matches this ad platform and date range.")).toBeVisible();
   await expect(page.getByRole("img", { name: "Spend by ad platform over time chart", exact: true })).toHaveCount(0);
+  await expect(page.getByText("No campaign IDs match these filters.")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Campaigns by spend" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Download CSV" })).toHaveCount(0);
   await page.getByRole("link", { name: "Show all ad platforms", exact: true }).click();
   await expect(page.getByLabel("Ad platform", { exact: true })).toHaveValue("");
   await expect(page.getByRole("table", { name: "Campaigns by spend", exact: true })).toBeVisible();

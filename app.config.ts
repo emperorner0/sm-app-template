@@ -59,6 +59,10 @@ export type NavItem = {
   metrics?: readonly string[];
 };
 
+const agentReplySource = {
+  relation: "obt_customer_support_ticket_messages",
+  fields: ["sm_ticket_key", "is_message_from_agent", "is_message_public", "message_sent_at"],
+};
 const inventoryFields = [
   "source_system",
   "inventory_quantity_available",
@@ -399,7 +403,14 @@ export const appConfig = {
         },
         "stock-cover": {
           relation: "obt_inventory_positions",
-          fields: ["sm_product_variant_key", "product_title", "product_variant_title", "sku", ...inventoryFields],
+          fields: [
+            "sm_product_variant_key",
+            "product_title",
+            "product_variant_title",
+            "sku",
+            "inventory_snapshot_at",
+            ...inventoryFields,
+          ],
           emptyReason: "This section needs matched stock positions and store sales for this store.",
           alsoRequires: [
             {
@@ -467,12 +478,7 @@ export const appConfig = {
             "is_ticket_one_touch",
           ],
           emptyReason: "This section needs ticket closures, agent messages and survey fields for this store.",
-          alsoRequires: [
-            {
-              relation: "obt_customer_support_ticket_messages",
-              fields: ["sm_ticket_key", "is_message_from_agent", "is_message_public"],
-            },
-          ],
+          alsoRequires: [agentReplySource],
         },
         "closed-tickets": {
           relation: "obt_customer_support_tickets",
@@ -498,12 +504,7 @@ export const appConfig = {
             "ticket_communication_channel",
           ],
           emptyReason: "This section needs support tickets and agent message timestamps for this store.",
-          alsoRequires: [
-            {
-              relation: "obt_customer_support_ticket_messages",
-              fields: ["sm_ticket_key", "is_message_from_agent", "is_message_public", "message_sent_at"],
-            },
-          ],
+          alsoRequires: [agentReplySource],
         },
         "service-age": {
           relation: "obt_customer_support_tickets",

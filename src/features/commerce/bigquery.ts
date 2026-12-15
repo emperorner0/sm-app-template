@@ -64,6 +64,8 @@ function supportTickets(table: string) {
 // A rollup keeps a real channel of the same name apart: the rollup's group key is NULL, never a channel.
 const allOtherChannels = "'All other channels'";
 // Subscription dates use the producer's business calendar. Older deliveries can have an invalid zone.
+const coverStart = "DATE_SUB(CURRENT_DATE(@zone), INTERVAL 28 DAY)";
+const stockBeforeSales = `DATE(inventory_snapshot_at, @zone) < ${coverStart}`;
 const subscriptionToday = "COALESCE(SAFE.DATE(CURRENT_TIMESTAMP(), reporting_timezone), CURRENT_DATE(@zone))";
 // A variant reads as its title, then its SKU; the warehouse key shows only when neither exists.
 /** A list section reads one row past what it shows, so the warehouse can say the list is partial. */
@@ -247,7 +249,11 @@ WHERE c.charge_process_date BETWEEN m.signup_day AND DATE_ADD(m.signup_day,INTER
 GROUP BY m.sm_store_id,signup_month,currency,s.people ORDER BY signup_month DESC,currency ${listLimit}`,
     // Cover divides a variant's stock by sales through the sources that hold that stock; other sources' units show beside it.
     "stock-cover": `WITH eligible AS (${eligibleInventory}),
-stock AS (SELECT sm_store_id,sm_product_variant_key,MAX(product_title) AS product,${variantLabel} AS variant_label,SUM(inventory_quantity_available) AS available_units
+stock AS (SELECT sm_store_id,sm_product_variant_key,MAX(product_title) AS product,${variantLabel} AS variant_label,SUM(inventory_quantity_available) AS available_units,
+ CASE WHEN COUNTIF(${stockBeforeSales}) = COUNT(*) THEN 'Before sales window'
+      WHEN COUNTIF(${stockBeforeSales}) > 0 THEN 'Includes older stock records'
+      WHEN COUNT(inventory_snapshot_at) < COUNT(*) THEN 'Date unknown'
+      ELSE 'Since window start' END AS stock_timing
  FROM eligible WHERE sm_product_variant_key IS NOT NULL GROUP BY 1,2),
 stock_sources AS (SELECT DISTINCT sm_store_id,sm_product_variant_key,source_system FROM eligible WHERE sm_product_variant_key IS NOT NULL),
 sales AS (SELECT l.sm_store_id,l.sm_product_variant_key,SUM(IF(src.source_system IS NULL,0,l.order_line_quantity)) AS sold_units,
@@ -255,11 +261,11 @@ sales AS (SELECT l.sm_store_id,l.sm_product_variant_key,SUM(IF(src.source_system
  FROM ${access.warehouse.table("obt_order_lines")} l JOIN stock USING(sm_store_id,sm_product_variant_key)
   LEFT JOIN stock_sources src ON src.sm_store_id=l.sm_store_id AND src.sm_product_variant_key=l.sm_product_variant_key AND src.source_system=l.source_system
  WHERE l.sm_store_id = @store_id AND l.is_order_sm_valid
-  AND DATE(l.order_processed_at_local_datetime) BETWEEN DATE_SUB(CURRENT_DATE(@zone), INTERVAL 28 DAY) AND DATE_SUB(CURRENT_DATE(@zone), INTERVAL 1 DAY)
+  AND DATE(l.order_processed_at_local_datetime) BETWEEN ${coverStart} AND DATE_SUB(CURRENT_DATE(@zone), INTERVAL 1 DAY)
  GROUP BY 1,2)
 SELECT product,COALESCE(variant_label,sm_product_variant_key) AS variant,available_units,COALESCE(sold_units,0) AS sold_units,
  COALESCE(other_source_units,0) AS other_source_units,
- ROUND(SAFE_DIVIDE(GREATEST(available_units, 0)*28,IF(sold_units>0,sold_units,NULL)),1) AS cover_days
+ ROUND(SAFE_DIVIDE(GREATEST(available_units, 0)*28,IF(sold_units>0,sold_units,NULL)),1) AS cover_days, stock_timing
 FROM stock LEFT JOIN sales USING(sm_store_id,sm_product_variant_key) ORDER BY cover_days ASC NULLS LAST,product,sm_product_variant_key ${listLimit}`,
     "renewal-stock": `WITH upcoming AS (
  SELECT sm_store_id,subscription_id,platform,subscription_next_charge_scheduled_date,subscription_quantity
@@ -278,12 +284,16 @@ SELECT product,IF(sm_product_variant_key IS NULL,NULL,COALESCE(variant_label,sku
 FROM variants LEFT JOIN stock USING(sm_store_id,sm_product_variant_key)
 ORDER BY CASE WHEN due_units>available_units THEN 0 WHEN available_units IS NULL THEN 1 ELSE 2 END, short_units DESC,next_due,sm_product_variant_key ${listLimit}`,
     // The median and agent-handled count need a valid interval and a public agent message: auto-closes do not set the pace.
-    "service-quality": `WITH ${supportTickets(table)}, agent_replied AS (
- SELECT DISTINCT sm_ticket_key FROM ${access.warehouse.table("obt_customer_support_ticket_messages")} WHERE sm_store_id = @store_id AND is_message_from_agent AND is_message_public
-), closed AS (
- SELECT t.*, COALESCE(a.sm_ticket_key IS NOT NULL AND t.ticket_closed_at >= t.ticket_created_at, FALSE) AS is_agent_handled
- FROM tickets t LEFT JOIN agent_replied a USING (sm_ticket_key)
- WHERE ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
+    "service-quality": `WITH ${supportTickets(table)}, closed AS (
+ SELECT * FROM tickets WHERE ${closedTicket} AND DATE(ticket_closed_at_local_datetime) BETWEEN @from AND @to
+), agent_replied AS (
+ SELECT DISTINCT m.sm_ticket_key FROM ${access.warehouse.table("obt_customer_support_ticket_messages")} m
+ JOIN closed c USING (sm_ticket_key)
+ WHERE m.sm_store_id = @store_id AND m.is_message_from_agent AND m.is_message_public
+ AND m.message_sent_at BETWEEN c.ticket_created_at AND c.ticket_closed_at
+), resolved AS (
+ SELECT c.*, a.sm_ticket_key IS NOT NULL AS is_agent_handled
+ FROM closed c LEFT JOIN agent_replied a USING (sm_ticket_key)
 )
 SELECT source_system, COALESCE(ticket_assignee_team_name,'Unassigned') AS team, COALESCE(ticket_communication_channel,'Unknown') AS channel, COUNT(sm_ticket_key) AS closed_count,
  COUNTIF(is_agent_handled) AS agent_handled,
@@ -292,7 +302,7 @@ SELECT source_system, COALESCE(ticket_assignee_team_name,'Unassigned') AS team, 
  ROUND(AVG(SAFE_CAST(ticket_csat_score AS FLOAT64)),2) AS csat, COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)) AS responses,
  ROUND(100 * SAFE_DIVIDE(COUNT(SAFE_CAST(ticket_csat_score AS FLOAT64)), COUNT(sm_ticket_key)), 1) AS csat_response_rate,
  ANY_VALUE(close_gaps.closed_without_close_time) AS closed_without_close_time
-FROM close_gaps LEFT JOIN closed ON TRUE GROUP BY source_system,team,channel
+FROM close_gaps LEFT JOIN resolved ON TRUE GROUP BY source_system,team,channel
 HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(close_gaps.closed_without_close_time)>0
 ORDER BY closed_count DESC,source_system,team,channel ${listLimit}`,
     "closed-tickets": `WITH ${supportTickets(table)}
@@ -364,7 +374,9 @@ WHERE TRUE${worklist.sql}
 ORDER BY inventory_quantity_available ASC NULLS LAST, sm_inventory_position_key ${listLimit}`,
     "inventory-locations": `SELECT inventory_location_name, SUM(inventory_quantity_available) AS available_units FROM (${eligibleInventory}) GROUP BY inventory_location_name ORDER BY available_units DESC, inventory_location_name ${listLimit}`,
     "inventory-totals": `SELECT SUM(inventory_quantity_available) AS available_units, COUNTIF(inventory_quantity_available <= 0) AS out_of_stock_positions, COUNT(*) AS eligible_positions,
- FORMAT_TIMESTAMP('%Y-%m-%d %H:%M UTC', MAX(inventory_snapshot_at), 'UTC') AS snapshot_utc
+ FORMAT_TIMESTAMP('%Y-%m-%d %H:%M UTC', MAX(inventory_snapshot_at), 'UTC') AS snapshot_utc,
+ FORMAT_TIMESTAMP('%Y-%m-%d %H:%M UTC', MIN(inventory_snapshot_at), 'UTC') AS oldest_utc,
+ COUNTIF(${stockBeforeSales}) AS older_positions, COUNTIF(inventory_snapshot_at IS NULL) AS undated_positions
 FROM (${eligibleInventory}) HAVING COUNT(*) > 0`,
     // The help desk's own ticket ID and subject identify a ticket; its link opens it in the help desk.
     "customer-service": `WITH open_tickets AS (

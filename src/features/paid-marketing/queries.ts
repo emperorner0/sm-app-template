@@ -14,7 +14,7 @@ import type { z } from "zod";
 import type { SpendBreakdownRow } from "./rows";
 import { decimalToNumber, ratio } from "@/lib/data/decimal";
 import { toChartNumber } from "@/lib/data/decode";
-import { queryPaidCampaigns, queryPaidMarketing, queryPaidSummary, querySpendBreakdown } from "./bigquery";
+import { queryPaidCampaigns, queryPaidTrend, queryPaidSummary, querySpendBreakdown } from "./bigquery";
 import { samplePaidMarketing, samplePaidSummary, sampleSpendBreakdown, samplePaidNames } from "./sample";
 import type { BaselineRanges, PeriodCoverage } from "@/lib/comparison";
 import type { AdPeriods } from "@/lib/ad-totals";
@@ -64,14 +64,10 @@ export type CampaignRow = AdMeasures & {
 
 export type PaidMarketingFilters = ReportFilters & { channel: string | null; names?: AdNameRule[] };
 
-export type PaidMarketingData = {
-  /** Every ad platform, so a platform filter never repaints the others. */
-  channelDays: ChannelDay[];
+export type CampaignData = {
   campaigns: CampaignRow[];
   campaignsTruncated: boolean;
 };
-
-export type CampaignData = Pick<PaidMarketingData, "campaigns" | "campaignsTruncated">;
 
 /** Ratios use the same totals in the report and download; missing or unsafe inputs stay missing. */
 export function campaignRatios(row: CampaignRow) {
@@ -81,9 +77,9 @@ export function campaignRatios(row: CampaignRow) {
   return { ctr: ratio(clicks, impressions), cpc: ratio(spend, clicks), roas: ratio(row.platformRevenue, spend) };
 }
 
-export async function getPaidMarketing(filters: PaidMarketingFilters): Promise<PaidMarketingData> {
+export async function getPaidTrend(filters: PaidMarketingFilters): Promise<ChannelDay[]> {
   const access = await requireViewer({ storeId: filters.storeId });
-  return access.mode === "live" ? queryPaidMarketing(filters) : samplePaidMarketing(filters);
+  return access.mode === "live" ? queryPaidTrend(filters) : samplePaidMarketing(filters).channelDays;
 }
 
 export async function getPaidCampaigns(filters: PaidMarketingFilters): Promise<CampaignData> {

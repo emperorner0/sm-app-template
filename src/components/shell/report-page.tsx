@@ -69,6 +69,7 @@ export type ReportContext = {
   currency: string | null;
   /** Render immediately after feature controls when dataStatusAfterControls is enabled. */
   dataStatus?: React.ReactNode;
+  publicDemo: boolean;
   /**
    * The missing-data state of one of the view's `sections` (app.config.ts), for
    * that section's `DataRegion missing`; null when readiness found its source.
@@ -153,6 +154,7 @@ export async function ReportPage({
   const livePresentationParams = [...clientPresentationParams, ...chartParams];
 
   // Each header also gets the current params, which grow as date defaults and the comparison apply.
+  const publicDemo = isPublicDemoVisitor(access.viewer);
   const header = {
     title,
     description,
@@ -165,7 +167,7 @@ export async function ReportPage({
     clientPresentationParams: livePresentationParams,
     allStores,
     mode: access.mode,
-    canRefresh: !isPublicDemoVisitor(access.viewer),
+    canRefresh: !publicDemo,
   };
 
   const store = await resolveReportStore(single(params, "store"));
@@ -306,6 +308,7 @@ export async function ReportPage({
     timeZone,
     currency,
     dataStatus,
+    publicDemo,
   };
   const body = (
     <>

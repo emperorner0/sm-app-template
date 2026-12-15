@@ -5,9 +5,10 @@ import { formatInstant } from "@/lib/format";
  * How old the oldest answer the query cache served may be, in the one wording every report surface
  * uses: DataRegion's "Loaded at" line and the note beneath a missing-data notice.
  */
-export function CachedFrom({ at, timeZone }: { at: string; timeZone: string }) {
+export function CachedFrom({ at, timeZone, refreshFailed }: { at: string; timeZone: string; refreshFailed?: boolean }) {
   return (
     <span data-slot="data-cached-from">
+      {refreshFailed && "The last data refresh failed. "}
       {"Some numbers are from "}
       <time dateTime={at}>{formatInstant(at, timeZone, true)}</time>
     </span>
@@ -29,7 +30,7 @@ export async function CachedResultsNote({ timeZone }: { timeZone: string }) {
   if (!queriedAt) return null;
   return (
     <p className="mt-2 text-xs text-muted-foreground">
-      <CachedFrom at={queriedAt} timeZone={timeZone} />
+      <CachedFrom at={queriedAt} timeZone={timeZone} refreshFailed={provenance?.refreshFailed} />
     </p>
   );
 }

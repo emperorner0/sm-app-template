@@ -838,8 +838,11 @@ oldest time a cached data result of that request was queried, so an older result
 is never presented as new; an empty result is no exception, and a missing-data
 notice carries the same "Some numbers are from" line, counting the cached
 configuration (columns, definitions) it may rest on too. A failed background run
-leaves the entry in place and logs its own warning line; past both windows a
-request waits for the warehouse.
+leaves the entry in place. Later reads of that data entry on the same worker
+warn about the failed refresh until it is replaced or expires. Past both windows
+a request waits for the warehouse. For the sidebar Live probe only, a confirmed
+missing relation from the managed API counts as absent for up to one minute.
+Opening Live still checks directly.
 **Refresh data** reads nothing stored before it, and its own identical reads
 share one run. Entries hold rows in
 BigQuery's wire format, so decoders run after the cache and exact decimals

@@ -88,6 +88,8 @@ export const QUERY_CACHE_BINDING = "APP_QUERY_CACHE";
 
 const memory = new Map<string, { entry: Entry; bytes: number }>();
 let memoryBytes = 0;
+// A failed attempt belongs to this exact cached result. Replacement or eviction drops the warning.
+const failedRefreshes = new WeakSet<Entry>();
 const inflight = new Map<string, Promise<QueryResult>>();
 /** A Refresh's own runs by key: it reads nothing stored before it, but its identical reads share one run. */
 const refreshRuns = new WeakMap<RequestContext, Map<string, Promise<QueryResult>>>();
@@ -174,6 +176,8 @@ export async function cacheKey(scope: CacheScope, request: QueryRequest): Promis
       ]),
     request.maxRows ?? null,
     request.partial ?? false,
+    // Keep policy flags structurally distinct from caller-supplied revision strings.
+    ...(request.cache?.missingRelationIsEmpty ? [{ missingRelationIsEmpty: true }] : []),
     ...(request.cacheRevision === undefined ? [] : [request.cacheRevision]),
   ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
@@ -326,7 +330,18 @@ export async function cachedQuery(
           return fromEntry(shared.entry);
         }
       }
-      const result = await run({ requestId: context.id, appCache, deadlineMs });
+      const result = await run({ requestId: context.id, appCache, deadlineMs }).catch((error: unknown) => {
+        // Only the managed API proves which failure means an optional relation is absent.
+        // A generic 404, a timeout or a permission error must never become a cached empty result.
+        if (
+          !policy.missingRelationIsEmpty ||
+          !(error instanceof WarehouseError) ||
+          error.kind !== "not_found" ||
+          error.reason !== "relation_not_found"
+        )
+          throw error;
+        return { fields: [], rows: [], truncated: false, job: null, bytesBilled: null, cacheHit: null };
+      });
       const queriedAt = new Date(now()).toISOString();
       const fresh: QueryResult = { ...result, servedFrom: "warehouse", queriedAt };
       // A truncated result reaches here only when the query declared partial, so its truncation is part of what the view shows.
@@ -411,11 +426,13 @@ export async function cachedQuery(
   /**
    * Serves an entry. A stale one also starts the one run that replaces it, unless one is already
    * going. That run belongs to no request, and its failure leaves the stale entry in place for the
-   * next request (its own query line is the warning).
+   * next request. Keep the warning on that entry until a successful refresh replaces it.
    */
   const answer = (entry: Entry, tier: CacheTier): QueryResult => {
     if (entry.freshUntil > now()) return serve(fromEntry(entry), tier);
-    if (!inflight.has(key)) execute("revalidate", { sharedRead: tier !== "memory" }).catch(() => undefined);
+    if (!policy.configuration && failedRefreshes.has(entry)) context.provenance.refreshFailed = true;
+    if (!inflight.has(key))
+      execute("revalidate", { sharedRead: tier !== "memory" }).catch(() => failedRefreshes.add(entry));
     return serve(fromEntry(entry), tier, true);
   };
 

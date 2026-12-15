@@ -1,6 +1,6 @@
 /** Paid marketing's live path end to end against the fake BigQuery. */
 import { describe, expect, it, vi } from "vitest";
-import type { FakeCall, SubmittedQuery } from "../../../tests/fake-bigquery/fake-bigquery";
+import { googleError, type FakeCall, type SubmittedQuery } from "../../../tests/fake-bigquery/fake-bigquery";
 import {
   expectEveryQueryScopedTo,
   goLive,
@@ -57,14 +57,16 @@ const queryName = (call: FakeCall) => (call.body as SubmittedQuery).labels.sm_qu
 describe("paid marketing, live", () => {
   it("keeps name scope in the series, campaigns, both comparison periods, inspection, and CSV", async () => {
     const fake = await goLive({ submit: withStores(() => rowsResponse([], [])) });
-    const { getPaidMarketing, getSpendBreakdown, getPaidNames, getPaidSummary } = await import("./queries");
+    const { getPaidTrend, getPaidCampaigns, getSpendBreakdown, getPaidNames, getPaidSummary } =
+      await import("./queries");
     const { GET } = await import("./download");
     const names = [
       { field: "ad_group" as const, operator: "starts_with" as const, values: ["US_%"] },
       { field: "ad" as const, operator: "excludes" as const, values: ["test", "draft"] },
     ];
     const filters = { ...FILTERS, names };
-    await getPaidMarketing(filters);
+    await getPaidTrend(filters);
+    await getPaidCampaigns(filters);
     await getSpendBreakdown(filters, "campaign", [{ from: "2026-08-01", to: "2026-08-02" }, null]);
     await getPaidNames(filters);
     await getPaidSummary(filters, [{ from: "2026-08-01", to: "2026-08-02" }, null]);
@@ -170,9 +172,10 @@ describe("paid marketing, live", () => {
           ? rowsResponse(SERIES_FIELDS, [SERIES_ROW])
           : rowsResponse(CAMPAIGN_FIELDS, [CAMPAIGN_ROW]),
     });
-    const { getPaidMarketing } = await import("./queries");
-    const data = await getPaidMarketing(FILTERS);
-    expect(data.channelDays[0]?.impressions).toBe(9_007_199_254_740_993n);
+    const { getPaidTrend, getPaidCampaigns } = await import("./queries");
+    const days = await getPaidTrend(FILTERS);
+    const data = await getPaidCampaigns(FILTERS);
+    expect(days[0]?.impressions).toBe(9_007_199_254_740_993n);
     expect(data.campaigns[0]?.spend).toBe("123456789012345678.123456789");
     expect(data.campaignsTruncated).toBe(false);
 
@@ -293,6 +296,25 @@ describe("paid marketing, live", () => {
     expect(data.hasMore).toBe(false);
   });
 
+  it("keeps the trend and its platform roster available when campaigns fail", async () => {
+    const fake = await goLive({
+      submit: (call) =>
+        queryName(call) === "paid_campaigns"
+          ? googleError(500, "backendError")
+          : rowsResponse(SERIES_FIELDS, [SERIES_ROW]),
+    });
+    const { getPaidTrend, getPaidCampaigns } = await import("./queries");
+    const [days, campaigns] = await Promise.allSettled([getPaidTrend(FILTERS), getPaidCampaigns(FILTERS)]);
+    expect(days).toMatchObject({ status: "fulfilled", value: [{ channel: SERIES_ROW.channel }] });
+    expect(campaigns).toMatchObject({ status: "rejected" });
+    expect(
+      fake.calls
+        .filter((call) => call.kind === "submit")
+        .map(queryName)
+        .sort(),
+    ).toEqual(["paid_campaigns", "paid_channel_daily"]);
+  });
+
   it("treats a truncated series as an error, and a truncated campaign list as a notice", async () => {
     const many = (fields: { name: string }[]) => ({
       pageToken: "more",
@@ -304,8 +326,8 @@ describe("paid marketing, live", () => {
           ? rowsResponse(SERIES_FIELDS, [], many(SERIES_FIELDS))
           : rowsResponse(CAMPAIGN_FIELDS, [CAMPAIGN_ROW]),
     });
-    const { getPaidMarketing } = await import("./queries");
-    await expect(getPaidMarketing(FILTERS)).rejects.toMatchObject({ kind: "result_too_large" });
+    const { getPaidTrend, getPaidCampaigns } = await import("./queries");
+    await expect(getPaidTrend(FILTERS)).rejects.toMatchObject({ kind: "result_too_large" });
 
     await goLive({
       submit: (call) =>
@@ -320,7 +342,7 @@ describe("paid marketing, live", () => {
               })),
             }),
     });
-    expect((await getPaidMarketing(FILTERS)).campaignsTruncated).toBe(true);
+    expect((await getPaidCampaigns(FILTERS)).campaignsTruncated).toBe(true);
   });
 });
 
@@ -328,10 +350,10 @@ describe("paid marketing, live", () => {
 it("refuses another store in dispatch and live loaders before any warehouse call", async () => {
   const fake = await goLive({ submit: () => rowsResponse([], []) });
   vi.stubEnv("APP_STORE_ID", "allowed-store");
-  const { getPaidMarketing, getPaidSummary } = await import("./queries");
-  const { queryPaidMarketing, queryPaidSummary } = await import("./bigquery");
-  await expect(getPaidMarketing(FILTERS)).rejects.toThrow("This store is not available");
-  await expect(queryPaidMarketing(FILTERS)).rejects.toThrow("This store is not available");
+  const { getPaidTrend, getPaidSummary } = await import("./queries");
+  const { queryPaidTrend, queryPaidSummary } = await import("./bigquery");
+  await expect(getPaidTrend(FILTERS)).rejects.toThrow("This store is not available");
+  await expect(queryPaidTrend(FILTERS)).rejects.toThrow("This store is not available");
   await expect(getPaidSummary(FILTERS, [null, null])).rejects.toThrow("This store is not available");
   await expect(queryPaidSummary(FILTERS, [null, null])).rejects.toThrow("This store is not available");
   expect(fake.calls).toHaveLength(0);
@@ -354,7 +376,8 @@ it("denies campaign downloads and their direct loaders for a different store", a
 it("allows the fixed store and keeps every SQL read scoped to it", async () => {
   const fake = await goLive({ submit: () => rowsResponse([], []) });
   vi.stubEnv("APP_STORE_ID", FILTERS.storeId);
-  const { getPaidMarketing } = await import("./queries");
-  await getPaidMarketing(FILTERS);
+  const { getPaidTrend, getPaidCampaigns } = await import("./queries");
+  await getPaidTrend(FILTERS);
+  await getPaidCampaigns(FILTERS);
   expectEveryQueryScopedTo(fake, FILTERS.storeId);
 });

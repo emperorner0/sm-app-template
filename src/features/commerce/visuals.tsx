@@ -311,7 +311,15 @@ export function CommerceVisuals({
           />
           <p className="text-sm text-muted-foreground">
             Each position is one stock record at a source and location. A product can have several positions.
+            {first[4] &&
+              first[4] !== "Unknown" &&
+              first[4] !== first[3] &&
+              " Oldest observation: " + formatUtcObservation(first[4]) + "."}
             {first[3] && first[3] !== "Unknown" && " Latest observation: " + formatUtcObservation(first[3]) + "."}
+            {count(first[5])
+              ? ` ${formatCount(count(first[5]))} of ${formatCount(count(first[2]))} positions predate the 28-day sales window used for cover.`
+              : null}
+            {count(first[6]) ? ` Positions without an observation date: ${formatCount(count(first[6]))}.` : null}
           </p>
         </div>
       );

@@ -14,6 +14,8 @@ export type CacheProvenance = {
   oldestQueriedAt: string | null;
   /** The same for configuration (the store list, columns, definitions), once the cache served any. */
   oldestConfigurationQueriedAt?: string;
+  /** A served data entry failed its previous background refresh on this worker. */
+  refreshFailed?: boolean;
   servedFromCache: number;
 };
 

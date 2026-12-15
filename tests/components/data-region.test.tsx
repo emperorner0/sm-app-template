@@ -5,7 +5,7 @@ import { WarehouseError } from "@/lib/data/warehouse-error";
 
 const viewer = vi.hoisted(() => ({
   mode: "live",
-  provenance: { oldestQueriedAt: null as string | null, servedFromCache: 0 },
+  provenance: { oldestQueriedAt: null as string | null, servedFromCache: 0, refreshFailed: false },
 }));
 vi.mock("@/lib/auth/require-viewer", () => ({
   requireViewer: async () => ({
@@ -16,7 +16,7 @@ vi.mock("@/lib/auth/require-viewer", () => ({
 
 beforeEach(() => {
   viewer.mode = "live";
-  viewer.provenance = { oldestQueriedAt: null, servedFromCache: 0 };
+  viewer.provenance = { oldestQueriedAt: null, servedFromCache: 0, refreshFailed: false };
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-06T12:00:00Z"));
 });
@@ -108,9 +108,10 @@ describe("DataRegion", () => {
   });
 
   it("says how old cached results may be when the query cache served some of this request", async () => {
-    viewer.provenance = { oldestQueriedAt: "2026-10-06T11:58:00.000Z", servedFromCache: 2 };
+    viewer.provenance = { oldestQueriedAt: "2026-10-06T11:58:00.000Z", servedFromCache: 2, refreshFailed: true };
     await renderRegion(async () => ["a"]);
     const note = screen.getByText(/Some numbers are from/);
+    expect(note).toHaveTextContent("The last data refresh failed.");
     expect(note).toHaveTextContent("Oct 6, 2026, 7:58:00 AM EDT");
     expect(screen.getByText(/Loaded at/)).toBeInTheDocument();
   });
