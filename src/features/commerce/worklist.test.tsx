@@ -183,9 +183,10 @@ it("keeps small fractional paid credits distinct from missing values", () => {
     <CommerceWorklist
       section="paid-attribution"
       currency="USD"
-      rows={[["meta_ads", "Summer", "Tote", "Ad", "10.25", "Unknown", "0", "4e-7", "1"]]}
+      rows={[["meta_ads", "Summer", "Tote", "Ad", "10.25", "Unknown", "0", "4e-7", "1", "10", "0.671", "Unknown"]]}
     />,
   );
+  expect(screen.getByText("Showing 1 of 10 placements, covering 67.10% of spend.")).toBeVisible();
   expect(screen.getByRole("cell", { name: "<0.000001" })).toBeVisible();
   expect(screen.getByRole("cell", { name: "—" })).toBeVisible();
   expect(screen.getByRole("cell", { name: "$10.25" })).toBeVisible();

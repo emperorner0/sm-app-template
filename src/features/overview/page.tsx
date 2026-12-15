@@ -84,7 +84,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       agentFilters={{ sales_channel: channel, grain, trend: trendMode }}
       comparisons
     >
-      {({ filters, plan, timeZone, currency, dataStatus, params: applied, dates }) => {
+      {({ filters, plan, timeZone, currency, dataStatus, publicDemo, params: applied, dates }) => {
         const selected: OverviewFilters = { ...filters, channel, grain };
         const comparisonParams = planParams(plan);
         const roster = getOverviewChannels(selected);
@@ -101,6 +101,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               <SelectFilter name="trend" label="Trend values" value={trendMode} options={[...TREND_MODES]} />
             </ReportControls>
             {dataStatus}
+            {publicDemo && (
+              <p className="text-sm text-muted-foreground">
+                DemoCo scales summary order counts for privacy. Individual orders won’t add up to these totals.
+              </p>
+            )}
             <Suspense
               key={`${filters.storeId}|${filters.range.from}|${filters.range.to}|${comparisonParams.compare}|${comparisonParams.compare2}|${channel}|${grain}`}
               fallback={<LoadingState variant="grid" label="Loading the overview" />}

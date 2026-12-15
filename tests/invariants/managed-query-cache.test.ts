@@ -117,3 +117,34 @@ it("resolves hosted report currency from dim_stores without a workspace currency
   expect(await resolveReportStore("democo-metadata")).toMatchObject({ status: "ready", currency: "USD" });
   expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/query"))).toHaveLength(1);
 });
+
+it("reuses confirmed missing Live status only for the optional probe and its store", async () => {
+  const missing = contractExample("error", "relation_not_found");
+  const submit = vi.fn(() => Response.json(missing.value, { status: missing.status }));
+  vi.stubGlobal("fetch", async (url: string | URL | Request) =>
+    String(url).endsWith("/context") ? Response.json(context) : submit(),
+  );
+  async function probe(
+    store: string,
+    cache: typeof CACHE_POLICY.liveStatus | typeof CACHE_POLICY.schema = CACHE_POLICY.liveStatus,
+  ) {
+    nextRequest();
+    const { warehouse } = await requireViewer({ live: true });
+    return warehouse.query({
+      name: "live_availability",
+      sql: "SELECT state FROM rpt_live_status WHERE smcid = @store_id",
+      params: [{ name: "store_id", type: "STRING", value: store }],
+      cache,
+    });
+  }
+  expect((await probe("a")).rows).toEqual([]);
+  expect((await probe("a")).servedFrom).toBe("app-cache");
+  expect(submit).toHaveBeenCalledTimes(1);
+  await expect(probe("a", CACHE_POLICY.schema)).rejects.toMatchObject({ kind: "not_found" });
+  submit.mockImplementationOnce(() => {
+    throw new TypeError("network");
+  });
+  await expect(probe("b")).rejects.toMatchObject({ kind: "submission_indeterminate" });
+  expect((await probe("b")).servedFrom).toBe("warehouse");
+  expect(submit).toHaveBeenCalledTimes(4);
+});

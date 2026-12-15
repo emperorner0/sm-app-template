@@ -10,7 +10,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { MetricChart } from "@/components/charts/metric-chart";
 import { buildChartData, type PointValue } from "@/components/charts/chart-data";
 import { DataRegion } from "@/components/patterns/data-region";
-import { EmptyState, LoadingState } from "@/components/patterns/data-states";
+import { LoadingState } from "@/components/patterns/data-states";
 import { DataTable } from "@/components/patterns/data-table";
 import { ChannelRosterFilter } from "@/components/patterns/channel-filter";
 import { SelectFilter } from "@/components/patterns/select-filter";
@@ -45,13 +45,14 @@ import { MAX_NAMED_CHANNELS, channelChart, metricValue, type MetricValue } from 
 import {
   PAID_METRICS,
   getSpendBreakdown,
-  getPaidMarketing,
+  getPaidTrend,
   getPaidCampaigns,
   getPaidNames,
   getPaidSummary,
   campaignRatios,
   type CampaignRow,
-  type PaidMarketingData,
+  type CampaignData,
+  type ChannelDay,
   type PaidMarketingFilters,
   type PaidMetric,
   type PaidSummary,
@@ -111,16 +112,16 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
         const paidFilters: PaidMarketingFilters = { ...filters, channel, names: names.rules };
         const priorRange = plan?.slots[0].range;
         const creativeLink = (campaign: CampaignRow) => creativeHref(campaign, paidFilters, dates, plan);
-        const paidData = names.error ? null : getPaidMarketing(paidFilters);
-        paidData?.catch(() => undefined); // Both regions handle the same query's failure.
+        const trend = names.error ? null : getPaidTrend(paidFilters);
+        const campaigns = names.error ? null : getPaidCampaigns(paidFilters);
         const totals = names.error ? null : getPaidSummary(paidFilters, planRanges(plan));
-        totals?.catch(() => undefined);
         const spend = names.error ? null : getSpendBreakdown(paidFilters, breakdown, planRanges(plan));
-        spend?.catch(() => undefined);
+        // Start independent reads together. Each region handles its own rejection when it renders.
+        for (const read of [trend, campaigns, totals, spend]) read?.catch(() => undefined);
         // The two primary regions own their errors. Only request a baseline when we can use it.
         const prior =
-          plan && priorRange && paidData && totals
-            ? Promise.all([paidData, totals]).then(
+          plan && priorRange && campaigns && totals
+            ? Promise.all([campaigns, totals]).then(
                 ([data, summary]) =>
                   data.campaigns.length && slotChanges(plan, summary.coverage)[0].show
                     ? getPaidCampaigns({ ...paidFilters, range: priorRange })
@@ -142,11 +143,11 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
             >
               <div className="flex w-full flex-col gap-3">
                 <AdNameFilter pathname={PATHNAME} params={applied} rules={names.rules} error={names.error} />
-                {paidData && (
+                {trend && (
                   <div className="flex flex-wrap items-end gap-4">
                     <SelectFilter name="grain" label="Trend interval" value={grain} options={[...TIME_GRAINS]} />
                     <ChannelRosterFilter
-                      load={async () => [...new Set((await paidData).channelDays.map((day) => day.channel))].sort()}
+                      load={async () => [...new Set((await trend).map((day) => day.channel))].sort()}
                       value={channel}
                       name="channel"
                       label="Ad platform"
@@ -158,7 +159,7 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                 )}
               </div>
             </ReportControls>
-            {paidData && totals && spend && (
+            {trend && campaigns && totals && spend && (
               <>
                 {dataStatus}
                 {names.rules.length > 0 && (
@@ -175,7 +176,8 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                   fallback={<LoadingState variant="kpis" label="Loading paid marketing totals" />}
                 >
                   <DataRegion
-                    timestamp={false}
+                    timestamp={timeZone}
+                    showSampleTimestamp={false}
                     load={() => totals}
                     isEmpty={() => false}
                     emptyMessage="This store has no ad delivery in the selected dates."
@@ -188,17 +190,46 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                   fallback={<LoadingState variant="chart" label="Loading paid marketing" />}
                 >
                   <DataRegion
-                    timestamp={false}
-                    load={() => paidData}
-                    isEmpty={() => false}
-                    emptyMessage="This store has no ad delivery in the selected dates."
+                    timestamp={timeZone}
+                    showSampleTimestamp={false}
+                    load={() => trend}
+                    isEmpty={(days) => !days.some((day) => !channel || day.channel === channel)}
+                    emptyMessage={
+                      names.rules.length
+                        ? "No ad delivery matches these filters. Try editing or clearing a filter."
+                        : "No ad delivery matches this ad platform and date range."
+                    }
+                    emptyAction={
+                      names.rules.length
+                        ? { href: withParams(PATHNAME, applied, { names: null }), label: "Clear name filters" }
+                        : channel
+                          ? { href: withParams(PATHNAME, applied, { channel: null }), label: "Show all ad platforms" }
+                          : undefined
+                    }
+                    heading="Ad platform trend"
+                  >
+                    {(days) => <PaidTrend days={days} filters={paidFilters} grain={grain} currency={currency} />}
+                  </DataRegion>
+                </Suspense>
+                <Suspense
+                  key={`campaigns|${filters.storeId}|${filters.range.from}|${filters.range.to}|${channel}|${nameKey}`}
+                  fallback={<LoadingState variant="table" label="Loading campaigns" />}
+                >
+                  <DataRegion
+                    timestamp={timeZone}
+                    showSampleTimestamp={false}
+                    heading="Campaigns"
+                    load={() => campaigns}
+                    isEmpty={(data) => data.campaigns.length === 0}
+                    emptyMessage="No campaign IDs match these filters."
                   >
                     {(data) => (
                       <>
-                        {prior && priorRange && data.campaigns.length > 0 && (
+                        {prior && priorRange && (
                           <Suspense fallback={<LoadingState variant="table" label="Checking campaign changes" />}>
                             <DataRegion
-                              timestamp={false}
+                              timestamp={timeZone}
+                              showSampleTimestamp={false}
                               load={() => prior}
                               isEmpty={() => false}
                               emptyMessage="No matched campaigns."
@@ -226,11 +257,10 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                             </DataRegion>
                           </Suspense>
                         )}
-                        <PaidMarketingView
+                        <CampaignTable
+                          params={applied}
                           data={data}
                           filters={paidFilters}
-                          grain={grain}
-                          params={applied}
                           dates={dates}
                           creativeLink={creativeLink}
                           currency={currency}
@@ -260,10 +290,7 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                   >
                     <DataRegion
                       timestamp={timeZone}
-                      load={async () => {
-                        await Promise.allSettled([paidData, totals, prior]);
-                        return spend;
-                      }}
+                      load={() => spend}
                       isEmpty={(data) => data.rows.length === 0}
                       emptyMessage="No spend rows match these filters."
                     >
@@ -501,26 +528,18 @@ function creativeHref(campaign: CampaignRow, filters: PaidMarketingFilters, date
     : undefined;
 }
 
-function PaidMarketingView({
-  data,
+function PaidTrend({
+  days,
   filters,
   grain,
-  params,
-  dates,
-  creativeLink,
   currency,
 }: {
-  data: PaidMarketingData;
+  days: ChannelDay[];
   filters: PaidMarketingFilters;
   grain: TimeGrain;
-  params: SearchParams;
-  dates: ReportDates;
-  creativeLink: CreativeLink;
   currency: string | null;
 }) {
-  const money = formatMoneyIn(currency);
-  const hasCreatives = appConfig.nav.some((item) => item.href === "/creatives");
-  const { series, byDate, folded } = channelChart(data.channelDays, filters.channel, grain);
+  const { series, byDate, folded } = channelChart(days, filters.channel, grain);
   const periods = [...new Set(datesInRange(filters.range).map((date) => periodStart(date, grain)))];
   // Every measure travels with the page, so the chart's menu switches without a request.
   const metrics = PAID_METRICS.map((metric) => ({
@@ -542,126 +561,126 @@ function PaidMarketingView({
   }));
 
   return (
-    <div className="flex flex-col gap-6">
-      {!data.channelDays.some((day) => !filters.channel || day.channel === filters.channel) ? (
-        <EmptyState
-          message={
-            filters.names?.length
-              ? "No ad delivery matches these filters. Try editing or clearing a filter."
-              : "No ad delivery matches this ad platform and date range."
-          }
-          action={
-            filters.names?.length
-              ? { href: withParams(PATHNAME, params, { names: null }), label: "Clear name filters" }
-              : filters.channel
-                ? { href: withParams(PATHNAME, params, { channel: null }), label: "Show all ad platforms" }
-                : undefined
-          }
-        />
-      ) : (
-        <>
-          <MetricChart
-            param="metric"
-            metrics={metrics}
-            titleSuffix="by ad platform over time"
-            description={
-              folded && !filters.channel
-                ? `The ${MAX_NAMED_CHANNELS} largest ad platforms by impressions are named; the rest are combined as Other.`
-                : undefined
-            }
-            kind="line"
-            categoryHeader="Date"
-          />
-          <section aria-labelledby="campaigns-heading" className="flex flex-col gap-3">
-            <SectionHeader
-              id="campaigns-heading"
-              title={`Campaigns${filters.channel ? ` in ${adPlatformLabel(filters.channel)}` : ""}`}
-              actions={
-                <a
-                  href={withParams(
-                    `${PATHNAME}/export`,
-                    {},
-                    {
-                      store: filters.storeId,
-                      ...dates.fixed,
-                      channel: filters.channel,
-                      names: serializeAdNameFilters(filters.names ?? []),
-                    },
-                  )}
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  <Download aria-hidden /> Download CSV
-                </a>
-              }
-            />
-            <DataTable
-              stackOnMobile
-              caption="Campaigns by spend"
-              truncated={data.campaignsTruncated}
-              columns={[
-                { key: "campaign", header: "Campaign" },
-                { key: "channel", header: "Ad platform" },
-                { key: "spend", header: "Spend", align: "right" },
-                { key: "conversions", header: "Conversions", align: "right" },
-                { key: "roas", header: "Platform ROAS", align: "right" },
-                { key: "impressions", header: "Impressions", align: "right" },
-                { key: "clicks", header: "Clicks", align: "right" },
-                { key: "ctr", header: "CTR", align: "right" },
-                { key: "cpc", header: "CPC", align: "right" },
-              ]}
-              rows={data.campaigns.map((campaign) => {
-                const spend = decimalToNumber(campaign.spend);
-                const impressions = campaign.impressions === null ? null : toChartNumber(campaign.impressions);
-                const clicks = campaign.clicks === null ? null : toChartNumber(campaign.clicks);
-                const { ctr, cpc, roas } = campaignRatios(campaign);
-                return {
-                  id: campaignKey(campaign),
-                  cells: {
-                    campaign: {
-                      display: campaign.campaignName ?? campaign.campaignId,
-                      href: creativeLink(campaign),
-                    },
-                    channel: {
-                      display: adPlatformLabel(campaign.channel),
-                      href: withParams(PATHNAME, params, { channel: campaign.channel }),
-                      leading: <PlatformMark platform={campaign.channel} />,
-                    },
-                    spend: { display: money(campaign.spend), sort: spend },
-                    impressions: { display: formatCount(campaign.impressions), sort: impressions },
-                    clicks: { display: formatCount(campaign.clicks), sort: clicks },
-                    ctr: { display: formatPercent(ctr), sort: ctr },
-                    cpc: { display: money(cpc), sort: cpc },
-                    conversions: {
-                      display: formatAttributedConversions(campaign.conversions),
-                      sort: campaign.conversions,
-                    },
-                    roas: { display: formatMultiple(roas), sort: roas },
-                  },
-                };
-              })}
-            />
-            <Disclosure summary="About these numbers" variant="note">
-              <div data-metric-definition="Paid marketing metrics" className="max-w-prose space-y-2">
-                <p>
-                  Platform attribution can overlap across ad platforms. ROAS is attributed revenue / spend; cost per
-                  conversion is spend / platform conversions. Ratios use summed inputs within each interval, including
-                  Other. Missing or zero denominators stay unavailable.
-                </p>
-                <p>
-                  Weekly intervals start on Monday and monthly intervals follow the calendar. Boundary intervals include
-                  only the selected dates; missing observations are not filled with zeros.
-                </p>
-                <p>
-                  CSV includes all loaded campaigns, up to {MAX_CAMPAIGNS}, with raw values and a partial-results flag.
-                  {hasCreatives &&
-                    " Select an ad platform, then a campaign to inspect its creatives. Campaign links preserve dates, comparisons and name filters."}{" "}
-                  Spend without a campaign ID appears as (none) in the spend breakdown by campaign.
-                </p>
-              </div>
-            </Disclosure>
-          </section>
-        </>
-      )}
-    </div>
+    <MetricChart
+      param="metric"
+      metrics={metrics}
+      titleSuffix="by ad platform over time"
+      description={
+        folded && !filters.channel
+          ? `The ${MAX_NAMED_CHANNELS} largest ad platforms by impressions are named; the rest are combined as Other.`
+          : undefined
+      }
+      kind="line"
+      categoryHeader="Date"
+    />
+  );
+}
+
+function CampaignTable({
+  params,
+  data,
+  filters,
+  dates,
+  creativeLink,
+  currency,
+}: {
+  params: SearchParams;
+  data: CampaignData;
+  filters: PaidMarketingFilters;
+  dates: ReportDates;
+  creativeLink: CreativeLink;
+  currency: string | null;
+}) {
+  const money = formatMoneyIn(currency);
+  const hasCreatives = appConfig.nav.some((item) => item.href === "/creatives");
+  return (
+    <section aria-labelledby="campaigns-heading" className="flex flex-col gap-3">
+      <SectionHeader
+        id="campaigns-heading"
+        title={`Campaigns${filters.channel ? ` in ${adPlatformLabel(filters.channel)}` : ""}`}
+        actions={
+          <a
+            href={withParams(
+              `${PATHNAME}/export`,
+              {},
+              {
+                store: filters.storeId,
+                ...dates.fixed,
+                channel: filters.channel,
+                names: serializeAdNameFilters(filters.names ?? []),
+              },
+            )}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Download aria-hidden /> Download CSV
+          </a>
+        }
+      />
+      <DataTable
+        stackOnMobile
+        caption="Campaigns by spend"
+        truncated={data.campaignsTruncated}
+        columns={[
+          { key: "campaign", header: "Campaign" },
+          { key: "channel", header: "Ad platform" },
+          { key: "spend", header: "Spend", align: "right" },
+          { key: "conversions", header: "Conversions", align: "right" },
+          { key: "roas", header: "Platform ROAS", align: "right" },
+          { key: "impressions", header: "Impressions", align: "right" },
+          { key: "clicks", header: "Clicks", align: "right" },
+          { key: "ctr", header: "CTR", align: "right" },
+          { key: "cpc", header: "CPC", align: "right" },
+        ]}
+        rows={data.campaigns.map((campaign) => {
+          const spend = decimalToNumber(campaign.spend);
+          const impressions = campaign.impressions === null ? null : toChartNumber(campaign.impressions);
+          const clicks = campaign.clicks === null ? null : toChartNumber(campaign.clicks);
+          const { ctr, cpc, roas } = campaignRatios(campaign);
+          return {
+            id: campaignKey(campaign),
+            cells: {
+              campaign: {
+                display: campaign.campaignName ?? campaign.campaignId,
+                href: creativeLink(campaign),
+              },
+              channel: {
+                display: adPlatformLabel(campaign.channel),
+                href: withParams(PATHNAME, params, { channel: campaign.channel }),
+                leading: <PlatformMark platform={campaign.channel} />,
+              },
+              spend: { display: money(campaign.spend), sort: spend },
+              impressions: { display: formatCount(campaign.impressions), sort: impressions },
+              clicks: { display: formatCount(campaign.clicks), sort: clicks },
+              ctr: { display: formatPercent(ctr), sort: ctr },
+              cpc: { display: money(cpc), sort: cpc },
+              conversions: {
+                display: formatAttributedConversions(campaign.conversions),
+                sort: campaign.conversions,
+              },
+              roas: { display: formatMultiple(roas), sort: roas },
+            },
+          };
+        })}
+      />
+      <Disclosure summary="About these numbers" variant="note">
+        <div data-metric-definition="Paid marketing metrics" className="max-w-prose space-y-2">
+          <p>
+            Platform attribution can overlap across ad platforms. ROAS is attributed revenue / spend; cost per
+            conversion is spend / platform conversions. Ratios use summed inputs within each interval, including Other.
+            Missing or zero denominators stay unavailable.
+          </p>
+          <p>
+            Weekly intervals start on Monday and monthly intervals follow the calendar. Boundary intervals include only
+            the selected dates; missing observations are not filled with zeros.
+          </p>
+          <p>
+            CSV includes all loaded campaigns, up to {MAX_CAMPAIGNS}, with raw values and a partial-results flag.
+            {hasCreatives &&
+              " Select an ad platform, then a campaign to inspect its creatives. Campaign links preserve dates, comparisons and name filters."}{" "}
+            Spend without a campaign ID appears as (none) in the spend breakdown by campaign.
+          </p>
+        </div>
+      </Disclosure>
+    </section>
   );
 }

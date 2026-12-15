@@ -12,7 +12,7 @@ import type { SpendBreakdown } from "./queries";
 import type { BreakdownDimension } from "./filters";
 import { PERIOD_COVERAGE, periodParams, periodSql } from "@/lib/data/period-sql";
 import { SpendBreakdownRow, MAX_BREAKDOWN, PaidSummaryRow, toPaidSummary } from "./rows";
-import type { CampaignData, PaidMarketingData, PaidMarketingFilters, PaidSummary } from "./queries";
+import type { CampaignData, ChannelDay, PaidMarketingFilters, PaidSummary } from "./queries";
 import { AD_PERIOD_SUMS } from "@/lib/ad-totals";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import {
@@ -120,17 +120,16 @@ export async function querySpendBreakdown(
   return { rows: rows.slice(0, MAX_BREAKDOWN), hasMore: rows.length > MAX_BREAKDOWN };
 }
 
-export async function queryPaidMarketing(filters: PaidMarketingFilters): Promise<PaidMarketingData> {
+export async function queryPaidTrend(filters: PaidMarketingFilters): Promise<ChannelDay[]> {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
   const table = warehouse.table(AD_RELATION);
   const names = adNamePredicate(filters.names);
 
-  const [series, campaigns] = await Promise.all([
-    warehouse.query({
-      name: "paid_channel_daily",
-      cache: CACHE_POLICY.aggregate,
-      maxRows: MAX_SERIES_ROWS,
-      sql: `
+  const series = await warehouse.query({
+    name: "paid_channel_daily",
+    cache: CACHE_POLICY.aggregate,
+    maxRows: MAX_SERIES_ROWS,
+    sql: `
         SELECT
           ${AD_PLATFORM_SQL} AS channel,
           date,
@@ -141,15 +140,9 @@ export async function queryPaidMarketing(filters: PaidMarketingFilters): Promise
           AND ${names.sql}
         GROUP BY channel, date
         ORDER BY date, channel`,
-      params: [...queryScope(filters), ...names.params],
-    }),
-    queryPaidCampaigns(filters),
-  ]);
-
-  return {
-    channelDays: decodeRows(ChannelDayRow, series.rows, AD_RELATION).map(toChannelDay),
-    ...campaigns,
-  };
+    params: [...queryScope(filters), ...names.params],
+  });
+  return decodeRows(ChannelDayRow, series.rows, AD_RELATION).map(toChannelDay);
 }
 
 /**

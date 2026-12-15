@@ -94,6 +94,7 @@ export const loadLiveAvailability = cache(
         : { status: "disabled", reason: "Live data is not available for this store yet." };
     }
     const warehouse = access.warehouse;
+    const unpublished = { status: "disabled", reason: "Live is not published for this store yet." } as const;
     try {
       const roster = effectiveAllStores ? await loadStores() : null;
       if (roster && roster.length === 0) {
@@ -116,6 +117,8 @@ export const loadLiveAvailability = cache(
         },
         { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
       );
+      // The aggregate always returns one row. A cached missing optional relation has none.
+      if (cached && status.rows.length === 0) return unpublished;
       const enabled = bq.bool().safeParse(status.rows[0]?.enabled);
       if (!enabled.success) return { status: "unknown" };
       if (!enabled.data)
@@ -123,8 +126,7 @@ export const loadLiveAvailability = cache(
       return { status: "enabled" };
     } catch (error) {
       if (!(error instanceof WarehouseError)) throw error;
-      if (error.kind === "not_found")
-        return { status: "disabled", reason: "Live is not published for this store yet." };
+      if (error.kind === "not_found") return unpublished;
       return { status: "unknown" };
     }
   },

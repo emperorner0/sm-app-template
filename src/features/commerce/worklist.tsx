@@ -40,7 +40,7 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "renewal-stock":
     "Next scheduled renewal per active subscription over the next 30 days. Compares matched variants across the store. Unmatched or unavailable stock is unknown. Orders, skips and replenishments can change this estimate.",
   "service-quality":
-    "Closed by close date, excluding spam. Estimated median resolution requires ordered timestamps and an agent message marked public. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Single-message closures count one message total, even without an agent response. CSAT uses scored tickets.",
+    "Closed by close date, excluding spam. Estimated median resolution counts tickets with a public agent reply between creation and close. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Single-message closures count one message total, even without an agent response. CSAT uses scored tickets.",
   "closed-tickets":
     "Most recent closure of each closed ticket, grouped by its local close date, excluding spam. Compare with tickets opened during the same period.",
   "first-reply":
@@ -134,6 +134,9 @@ const summaryColumns = new Set([
   "Closed without close time",
   "Shopify updates through (UTC)",
   "Matching records",
+  "Total placements",
+  "Listed spend share",
+  "Listed last-touch share",
 ]);
 type HeaderOf<K extends CommerceModule> = (typeof modules)[K]["headers"][number];
 /**
@@ -178,6 +181,21 @@ export function closedWithoutCloseTime(raw: string | undefined) {
   return count === 1n
     ? "1 closed ticket created in this period has no close time and is not counted."
     : formatCount(count) + " closed tickets created in this period have no close time and are not counted.";
+}
+
+function placementCoverage(row: string[] | undefined, listed: number) {
+  const labels: readonly string[] = modules["paid-attribution"].headers;
+  const read = (name: HeaderOf<"paid-attribution">) => row?.[labels.indexOf(name)];
+  const total = read("Total placements");
+  if (!total || !/^\d+$/.test(total)) return;
+  if (BigInt(total) === BigInt(listed)) return `Showing all ${formatCount(listed)} matching placements.`;
+  const spend = decimalToNumber(read("Listed spend share") ?? null);
+  const last = decimalToNumber(read("Listed last-touch share") ?? null);
+  const shares = [
+    spend === null ? null : `${formatPercent(spend)} of spend`,
+    last === null ? null : `${formatPercent(last)} of last-touch credit`,
+  ].filter(Boolean);
+  return `Showing ${formatCount(listed)} of ${formatCount(BigInt(total))} placements${shares.length ? ", covering " + shares.join(" and ") : ""}.`;
 }
 
 // Per status: every charge counted before the 50-row limit, and its amount due per currency.
@@ -331,7 +349,7 @@ export function CommerceWorklist({
     fulfillment: ["Order", "Waiting time"],
     "customer-service": ["Ticket", "Subject", "Waiting time"],
     "cohort-value": ["Signup month", "90-day net revenue per subscriber", "Currency"],
-    "stock-cover": ["Product", "Variant", "Days of cover", "Available units"],
+    "stock-cover": ["Product", "Variant", "Days of cover", "Stock observations", "Available units"],
     "renewal-stock": ["Product", "Potential shortfall", "Next due", "SKU", "Variant", "Units due", "Available units"],
     "first-renewal": ["First payment month", "Renewal (%)"],
     "service-quality": [
@@ -364,6 +382,7 @@ export function CommerceWorklist({
           // A worklist that counts its matches says how many; any other list says only that it was cut short.
           matchingRecords(section, rows, filtered) ??
             (truncated ? `Showing the first ${formatCount(rows.length)}; the rest are not listed.` : undefined),
+          section === "paid-attribution" ? placementCoverage(rows[0], rows.length) : undefined,
           shopifyUpdatesThrough(rows[0]?.[labels.indexOf("Shopify updates through (UTC)")]),
           closedWithoutCloseTime(rows[0]?.[labels.indexOf("Closed without close time")]),
         ].filter((note) => note !== undefined);

@@ -217,6 +217,11 @@ it("keys on the store, the SQL and the parameters, so another store never reads 
     transformedDatasetId: "t",
     metadataDatasetId: "m",
   };
+  const request = aggregate("store-a");
+  // A caller-supplied revision must never opt an ordinary query into the optional-table policy.
+  expect(await cacheKey(scope, { ...request, cache: CACHE_POLICY.liveStatus })).not.toBe(
+    await cacheKey(scope, { ...request, cacheRevision: "missing-relation-is-empty" }),
+  );
   expect(await cacheKey(scope, aggregate("store-a"))).not.toBe(
     await cacheKey({ ...scope, applicationId: "other" }, aggregate("store-a")),
   );
@@ -310,10 +315,17 @@ it("keeps a stale entry when its background run fails, and lets a later request 
     app_cache: "revalidate",
     level: "warn",
   });
-  // Still stale, still served, and the next request starts another run.
+  // Keep the last good data, tell the viewer about the failure, and retry once.
+  fail = false;
   nextViewerRequest();
-  expect((await (await warehouse()).query(aggregate())).rows).toEqual([{ total: "1" }]);
+  const retry = await requireViewer({ live: true });
+  expect((await retry.warehouse.query(aggregate())).rows).toEqual([{ total: "1" }]);
+  expect(retry.request.provenance.refreshFailed).toBe(true);
   await Promise.all(work);
+  nextViewerRequest();
+  const recovered = await requireViewer({ live: true });
+  expect((await recovered.warehouse.query(aggregate())).stale).toBeUndefined();
+  expect(recovered.request.provenance.refreshFailed).toBeUndefined();
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
 });
 
@@ -664,7 +676,12 @@ it("reuses warm Live panels only within the current publication and local dates,
 });
 
 it("treats CACHE_POLICY.liveStatus as configuration with no stale window so sidebar checks never alter Core provenance", async () => {
-  expect(CACHE_POLICY.liveStatus).toEqual({ maxAgeSeconds: 60, staleSeconds: 0, configuration: true });
+  expect(CACHE_POLICY.liveStatus).toEqual({
+    maxAgeSeconds: 60,
+    staleSeconds: 0,
+    configuration: true,
+    missingRelationIsEmpty: true,
+  });
   await goLive({ submit: () => rowsResponse(fields, [{ total: "1" }]) });
   const liveStatusQuery = { ...aggregate(), name: "live_availability", cache: CACHE_POLICY.liveStatus };
   const first = await (await warehouse()).query(liveStatusQuery);

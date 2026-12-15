@@ -272,10 +272,12 @@ class CommerceSql(unittest.TestCase):
             ticket("no close time, earlier", "closed", datetime(2026, 10, 15, 9, tzinfo=timezone.utc)),
             ticket("no close time, spam", "closed", datetime(2026, 11, 12, 9, tzinfo=timezone.utc), is_ticket_spam=True),
         ])
-        replies = ["day", "two hours", "closed before created", "six hours", "spam"]
+        # Boundary replies count once. Pre-creation and post-close messages alone do not qualify.
+        replies = [("day", 4), ("two hours", 8), ("two hours", 10), ("closed before created", 4),
+                   ("six hours", 11), ("auto close", 8), ("auto close", 10), ("spam", 7)]
         self.insert("obt_customer_support_ticket_messages", [
             *[dict(sm_ticket_key=key, is_message_from_agent=True, is_message_public=True,
-                   message_sent_at=datetime(2026, 11, 10, 4, tzinfo=timezone.utc)) for key in replies],
+                   message_sent_at=datetime(2026, 11, 10, hour, tzinfo=timezone.utc)) for key, hour in replies],
             dict(sm_ticket_key="private note", is_message_from_agent=True, is_message_public=False,
                  message_sent_at=datetime(2026, 11, 10, 10, tzinfo=timezone.utc)),
             dict(sm_ticket_key="auto close", is_message_from_agent=False, is_message_public=True,
@@ -360,9 +362,9 @@ class CommerceSql(unittest.TestCase):
                         inventory_location_type="warehouse" if source == "shopify" else "marketplace_virtual",
                         is_inventory_default_total_eligible=eligible, is_inventory_quantity_eligible=True, **extra)
         self.insert("obt_inventory_positions", [
-            position("v1", "shopify", 56, True, product_title="A", product_variant_title="Natural", sku="SKU-1"),
+            position("v1", "shopify", 56, True, product_title="A", product_variant_title="Natural", sku="SKU-1", inventory_snapshot_at=NOW-timedelta(days=30)),
             position("v1", "amazon", 99, False, product_title="A", product_variant_title="Natural"),
-            position("v2", "shopify", 10, True, product_title="B", product_variant_title=" ", sku="SKU-2"),
+            position("v2", "shopify", 10, True, product_title="B", product_variant_title=" ", sku="SKU-2", inventory_snapshot_at=NOW-timedelta(days=28)),
             position("v3", "shopify", 5, True, product_title="C"),
         ])
 
@@ -375,10 +377,12 @@ class CommerceSql(unittest.TestCase):
             sold("v1", "shopify", 50, valid=False), sold("v2", "amazon", 20),
         ])
         self.assertEqual([tuple(r.values()) for r in self.query("stock-cover")], [
-            ("A", "Natural", 56, 28, 16, 56.0),
-            ("B", "SKU-2", 10, 0, 20, None),  # sold only through a source that holds none of this stock
-            ("C", "v3", 5, 0, 0, None),
+            ("A", "Natural", 56, 28, 16, 56.0, "Before sales window"),
+            ("B", "SKU-2", 10, 0, 20, None, "Since window start"),  # sold only through a source that holds none of this stock
+            ("C", "v3", 5, 0, 0, None, "Date unknown"),
         ])
+        totals, = self.query("inventory-totals")
+        self.assertEqual((totals["older_positions"], totals["undated_positions"]), (1, 1))
         self.insert("dim_subscriptions", [
             dict(subscription_id=sid, platform="recharge", is_active=True, subscription_quantity=3,
                  subscription_next_charge_scheduled_date=TODAY + timedelta(days=2), reporting_timezone="America/New_York")
@@ -418,6 +422,17 @@ class CommerceSql(unittest.TestCase):
         rows = self.query("paid-attribution")
         self.assertEqual([(r["creative"], r["spend"], r["linear_credit"]) for r in rows],
                          [("Bag · c/x/a", 15, 1), ("Bag · c/y/a", 7, .5), ("Shoe", 4, .5)])
+
+    def test_placement_coverage_uses_all_matches_before_the_limit(self):
+        self.insert("rpt_ad_attribution_performance_daily", [
+            dict(date=date(2026, 11, 4), source_system="meta_ads", ad_id=str(i),
+                 ad_spend=2 if i < 100 else 1, sm_last_touch_conversions=0 if i < 100 else 1)
+            for i in range(101)])
+        rows = self.query("paid-attribution")
+        self.assertEqual(len(rows), 100)
+        self.assertEqual(rows[0]["placement_count"], 101)
+        self.assertAlmostEqual(float(rows[0]["listed_spend_share"]), 200/201)
+        self.assertEqual(rows[0]["listed_last_share"], 0)
 
     def test_online_paths_preserve_returns_and_missing_orders_without_multiplying_evidence(self):
         at = datetime(2026, 11, 5)

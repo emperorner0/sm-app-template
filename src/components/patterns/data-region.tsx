@@ -101,7 +101,7 @@ export async function DataRegion<T>({
           {cached?.oldestQueriedAt && (
             <>
               {". "}
-              <CachedFrom at={cached.oldestQueriedAt} timeZone={timestamp} />
+              <CachedFrom at={cached.oldestQueriedAt} timeZone={timestamp} refreshFailed={cached.refreshFailed} />
             </>
           )}
         </p>

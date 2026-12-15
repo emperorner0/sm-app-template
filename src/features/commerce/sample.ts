@@ -295,6 +295,7 @@ export function sampleCommerceRows(
           String(sold),
           String(sales.get("amazon|" + product) ?? 0),
           sold ? ((Math.max(0, units) * 28) / sold).toFixed(1) : "Unknown",
+          "Since window start",
         ];
       }).sort(
         (a, b) =>
@@ -487,7 +488,7 @@ export function sampleCommerceRows(
         ? [
             ["meta_ads", "Everyday collection", "Tote in motion", "Ad", "94", "12", "6", "5.5", "5"],
             ["google_ads", "Branded search", "Store name", "Brand", "42", "8", "0", "0", "0"],
-          ].map((row) => row.map((v, i) => (i >= 4 ? String(Number(v) * days.length) : v)))
+          ].map((row) => [...row.map((v, i) => (i >= 4 ? String(Number(v) * days.length) : v)), "2", "1", "1"])
         : [];
     case "model-comparison": {
       if (!days.length) return [];
@@ -562,6 +563,9 @@ export function sampleCommerceRows(
           String(positions.filter((p) => Number(p[4]) <= 0).length),
           String(positions.length),
           today + " 08:00 UTC",
+          today + " 08:00 UTC",
+          "0",
+          "0",
         ],
       ];
     }

@@ -66,7 +66,8 @@ it.skipIf(!project)(
       TIMESTAMP('2020-01-01') AS ticket_created_at,TIMESTAMP_ADD(TIMESTAMP('2020-01-01'),INTERVAL minutes MINUTE) AS ticket_closed_at, status AS ticket_status
     FROM UNNEST([STRUCT(48 AS minutes,'closed' AS status),(-60,'closed'),(900,'open')])
   ), obt_customer_support_ticket_messages AS (
-    SELECT 'a' AS sm_store_id, key AS sm_ticket_key, TRUE AS is_message_from_agent, TRUE AS is_message_public
+    SELECT 'a' AS sm_store_id, key AS sm_ticket_key, TRUE AS is_message_from_agent, TRUE AS is_message_public,
+      TIMESTAMP('2020-01-01 00:30:00') AS message_sent_at
     FROM UNNEST(['48', '-60']) key
   ), rpt_support_backlog_daily AS (
     SELECT 'a' AS sm_store_id, source_system, DATE(day) AS snapshot_date,TIMESTAMP(day) AS observed_at,open_count

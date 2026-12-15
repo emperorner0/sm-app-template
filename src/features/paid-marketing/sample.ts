@@ -3,13 +3,14 @@
  * aggregated exactly as the live SQL does, in BigQuery's wire format, decoded
  * through the same row schemas.
  */
+import { cache } from "react";
 import { decodeRows } from "@/lib/data/decode";
 import { fromUnits } from "@/lib/data/decimal";
 import { latestDate } from "@/lib/filters";
 import { sampleNameMatches } from "@/lib/sample/ad-names";
 import { samplePaidSource, type PaidSourceRow } from "@/lib/sample/ad-delivery";
 import { matchesAdNames } from "@/lib/ad-name-filters";
-import type { PaidMarketingData, PaidMarketingFilters, PaidSummary } from "./queries";
+import type { CampaignData, ChannelDay, PaidMarketingFilters, PaidSummary } from "./queries";
 import { AD_RELATION, CampaignWireRow, ChannelDayRow, MAX_CAMPAIGNS, toCampaign, toChannelDay } from "./rows";
 import { SpendBreakdownRow, MAX_BREAKDOWN, PaidSummaryRow, toPaidSummary } from "./rows";
 import { PERIOD_PREFIXES } from "@/lib/data/period-sql";
@@ -120,7 +121,10 @@ export async function samplePaidSummary(
   return toPaidSummary(decodeRows(PaidSummaryRow, [wire], AD_RELATION)[0]);
 }
 
-export async function samplePaidMarketing(filters: PaidMarketingFilters): Promise<PaidMarketingData> {
+// Both sample panels share the same deterministic source rows during one render.
+export const samplePaidMarketing = cache(function samplePaidMarketing(
+  filters: PaidMarketingFilters,
+): CampaignData & { channelDays: ChannelDay[] } {
   const source = samplePaidSource(filters.storeId, filters.range).filter((row) =>
     matchesAdNames(row.names, filters.names),
   );
@@ -186,7 +190,7 @@ export async function samplePaidMarketing(filters: PaidMarketingFilters): Promis
     campaigns: decodeRows(CampaignWireRow, campaignWire.slice(0, MAX_CAMPAIGNS), AD_RELATION).map(toCampaign),
     campaignsTruncated: campaignWire.length > MAX_CAMPAIGNS,
   };
-}
+});
 
 export function samplePaidNames(filters: PaidMarketingFilters) {
   return sampleNameMatches(
