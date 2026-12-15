@@ -144,6 +144,12 @@ export function agentTargetLabel(target: AgentTarget): string {
   return [owner, target.item ? `Card ${target.item}` : null, target.element].filter(Boolean).join(" · ");
 }
 
+/** What a prompt points at, coarsely: the page, a section, a labeled control or a card. Never which one. */
+export function agentTargetKind(target?: AgentTarget): "page" | "section" | "element" | "item" {
+  if (!target) return "page";
+  return target.item ? "item" : target.element ? "element" : "section";
+}
+
 export function composeAgentPrompt(
   intentId: AgentIntentId,
   request: string,

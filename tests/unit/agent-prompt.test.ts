@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_INTENTS, composeAgentPrompt } from "@/lib/agent-prompt";
+import { AGENT_INTENTS, agentTargetKind, composeAgentPrompt } from "@/lib/agent-prompt";
 
 const context = {
   pathname: "/overview",
@@ -121,5 +121,20 @@ describe("composeAgentPrompt", () => {
     });
     expect(fromRepository).not.toContain("may not be connected yet");
     expect(fromRepository).toContain("Change it in the app's GitHub repository");
+  });
+});
+
+describe("agentTargetKind", () => {
+  const target = { label: "Revenue", component: "chart-card", occurrence: 1 };
+
+  it("names what a prompt points at without naming which one", () => {
+    expect(agentTargetKind()).toBe("page");
+    expect(agentTargetKind(target)).toBe("section");
+    expect(agentTargetKind({ ...target, element: "View as table" })).toBe("element");
+    expect(agentTargetKind({ ...target, element: "Preview", item: 2 })).toBe("item");
+  });
+
+  it("keeps every intent a slug the hosting gateway records", () => {
+    for (const intent of AGENT_INTENTS) expect(intent.id).toMatch(/^[a-z0-9][a-z0-9_.:-]{0,63}$/);
   });
 });

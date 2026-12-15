@@ -1,3 +1,5 @@
+import type { AgentIntentId, agentTargetKind } from "@/lib/agent-prompt";
+
 /**
  * In-page actions a SourceMedium-hosted app reports for product analytics.
  *
@@ -7,10 +9,11 @@
  * which accepts only these events with short slug values and attributes them
  * to the viewer itself, so nothing here names anyone. An app SourceMedium does
  * not host (a local run, a self-hosted copy) sends nothing: the root layout
- * marks hosting with `data-sm-hosting`.
+ * marks hosting with `data-sm-hosting`. Every value is a short lowercase slug,
+ * such as a measure's key: the gateway refuses anything else.
  */
 export type AppAction =
-  | { event: "prompt_copied"; properties: { intent: string; target?: "page" | "section" | "element" | "item" } }
+  | { event: "prompt_copied"; properties: { intent: AgentIntentId; target: ReturnType<typeof agentTargetKind> } }
   | { event: "chart_measure_switched"; properties: { chart: string; measure: string } }
   | { event: "chart_table_opened" };
 

@@ -4,7 +4,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DEMO_EXIT_PATH } from "@/lib/analytics";
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
 import type { Viewer } from "@/lib/auth/require-viewer";
-import { buildId, instanceInfo, readConfig } from "@/lib/config/env.server";
+import { buildId, instanceInfo, isHosted, readConfig } from "@/lib/config/env.server";
 import { adminHref } from "@/lib/workspace-links.server";
 import { AgentPrompt } from "./agent-prompt";
 import { ModeChip } from "./mode-chip";
@@ -13,7 +13,7 @@ import { STORE_SWITCHER_SLOT } from "@/lib/store-navigation";
 export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: Viewer }) {
   const info = instanceInfo();
   const config = readConfig();
-  const hosted = config.status === "ok" && config.mode === "managed";
+  const hosted = isHosted(config);
   const probe = hosted && config.hosted.authMethod === "probe";
   const admin = adminHref(viewer, config);
   return (
@@ -57,7 +57,9 @@ export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: View
               <span className="max-sm:capitalize">demo</span>
             </span>
             <Button asChild size="sm">
-              <a href={DEMO_EXIT_PATH}>Book a walkthrough</a>
+              <a href={DEMO_EXIT_PATH}>
+                <span className="max-sm:sr-only">Book a</span> <span className="max-sm:capitalize">walkthrough</span>
+              </a>
             </Button>
           </>
         )}

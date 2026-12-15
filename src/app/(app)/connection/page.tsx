@@ -1,4 +1,4 @@
-import { instanceInfo, readConfig } from "@/lib/config/env.server";
+import { instanceInfo, isHosted, readConfig } from "@/lib/config/env.server";
 import type { Metadata } from "next";
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
 import { requireViewer } from "@/lib/auth/require-viewer";
@@ -15,7 +15,7 @@ export default async function ConnectionPage() {
   const config = readConfig();
   const auth = config.status === "ok" ? config.guard?.kind : null;
   const managed = config.status === "ok" && (config.mode === "managed-dev" || config.mode === "managed");
-  const hosted = config.status === "ok" && config.mode === "managed";
+  const hosted = isHosted(config);
   const probe = hosted && config.hosted.authMethod === "probe";
   const publicDemo = isPublicDemoVisitor(access.viewer);
   const currency = access.mode === "sample" ? sampleCurrencyNote() : liveCurrencyNote(reportingCurrencyConfig());

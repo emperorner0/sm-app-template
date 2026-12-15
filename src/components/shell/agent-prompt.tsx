@@ -10,6 +10,7 @@ import {
   AGENT_INTENTS,
   HOSTED_CODE_GUIDE,
   agentIntent,
+  agentTargetKind,
   agentTargetLabel,
   composeAgentPrompt,
   type AgentIntentId,
@@ -178,10 +179,7 @@ export function AgentPrompt({
     if (await copy(latestPrompt))
       reportAction({
         event: "prompt_copied",
-        properties: {
-          intent: intentId,
-          target: !selected ? "page" : selected.item !== undefined ? "item" : selected.element ? "element" : "section",
-        },
+        properties: { intent: intentId, target: agentTargetKind(selected) },
       });
   }
   // Keep the menu short; a precise picked control/card appears alongside section choices.

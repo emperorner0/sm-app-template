@@ -24,11 +24,11 @@ function blobText(blob: Blob) {
 }
 
 /** The beacons sent, as the gateway receives them. */
-function beacons() {
+function beacons({ writeText = () => Promise.resolve() }: { writeText?: () => Promise<void> } = {}) {
   const sent: { url: string; body: Promise<unknown>; type: string }[] = [];
   vi.stubGlobal("navigator", {
     ...navigator,
-    clipboard: { writeText: () => Promise.resolve() },
+    clipboard: { writeText },
     sendBeacon: (url: string, blob: Blob) => {
       sent.push({ url, type: blob.type, body: blobText(blob).then((text) => JSON.parse(text)) });
       return true;
@@ -120,8 +120,7 @@ describe("in-page actions on a hosted app", () => {
     expect(await bodies()).toEqual([{ event: "chart_table_opened", path: "/overview" }]);
   });
 
-  it("reports a copied prompt with its intent and target kind, not its text", async () => {
-    const { bodies } = beacons();
+  function vibeCode() {
     render(
       <>
         <main>
@@ -137,11 +136,25 @@ describe("in-page actions on a hosted app", () => {
     fireEvent.click(screen.getByRole("button", { name: "Vibe code" }));
     fireEvent.change(screen.getByLabelText("Your request"), { target: { value: "PRIVATE_REQUEST_SENTINEL" } });
     fireEvent.click(screen.getByRole("button", { name: "Copy prompt" }));
+  }
+
+  it("reports a copied prompt with its intent and target kind, not its text", async () => {
+    const { bodies } = beacons();
+    vibeCode();
     await waitFor(() => expect(screen.getByText("Prompt copied.")).toBeInTheDocument());
     const sent = await bodies();
     expect(sent).toEqual([
       { event: "prompt_copied", path: "/overview", properties: { intent: "change", target: "page" } },
     ]);
     expect(JSON.stringify(sent)).not.toContain("PRIVATE_REQUEST_SENTINEL");
+  });
+
+  it("reports nothing when the prompt could not be copied", async () => {
+    const { sent } = beacons({ writeText: () => Promise.reject(new Error("denied")) });
+    vibeCode();
+    await waitFor(() =>
+      expect(screen.getByText("Could not copy. Select the prompt above and copy it.")).toBeInTheDocument(),
+    );
+    expect(sent).toEqual([]);
   });
 });

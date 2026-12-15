@@ -537,6 +537,11 @@ export function readConfig(): AppConfig {
   return parseConfig(process.env);
 }
 
+/** SourceMedium hosts this deployment: managed mode, with its hosting settings. */
+export function isHosted(config: AppConfig): config is Extract<AppConfig, { mode: "managed" }> {
+  return config.status === "ok" && config.mode === "managed";
+}
+
 /** Build identifier inlined by next.config.ts; not a secret. */
 export function buildId(): string {
   return process.env.SM_BUILD_ID ?? "dev";

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { appConfig } from "@/app.config";
 import { HOSTING_ATTRIBUTE } from "@/lib/analytics";
-import { readConfig } from "@/lib/config/env.server";
+import { isHosted, readConfig } from "@/lib/config/env.server";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 import "./globals.css";
 
@@ -13,9 +13,8 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
-  const config = readConfig();
   // SourceMedium's hosting records in-page actions (lib/analytics.ts); nothing else does.
-  const hosting = config.status === "ok" && config.mode === "managed" ? { [HOSTING_ATTRIBUTE]: "sourcemedium" } : {};
+  const hosting = isHosted(readConfig()) ? { [HOSTING_ATTRIBUTE]: "sourcemedium" } : {};
   return (
     <html lang="en" data-theme={theme} {...hosting}>
       <body>
