@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 
 export type CopyState = "idle" | "copying" | "copied" | "failed";
 
-/** A clipboard write with a two-second confirmation. A failure is the caller's cue to show the text for manual copying. */
-export function useCopy(): { state: CopyState; copy: (text: string) => Promise<void> } {
+/**
+ * A clipboard write with a two-second confirmation. A failure is the caller's cue to show the text for manual copying;
+ * `copy` resolves to whether the text was copied.
+ */
+export function useCopy(): { state: CopyState; copy: (text: string) => Promise<boolean> } {
   const [state, setState] = useState<CopyState>("idle");
 
   useEffect(() => {
@@ -17,8 +20,10 @@ export function useCopy(): { state: CopyState; copy: (text: string) => Promise<v
     try {
       await navigator.clipboard.writeText(text);
       setState("copied");
+      return true;
     } catch {
       setState("failed");
+      return false;
     }
   }
 

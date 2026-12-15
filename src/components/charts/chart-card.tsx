@@ -33,6 +33,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { reportAction } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -177,7 +178,10 @@ export function ChartCard({
                   data-agent-element={`View as ${label.toLowerCase()}`}
                   aria-pressed={showTable === table}
                   aria-controls={regionId}
-                  onClick={() => setTableChosen(table)}
+                  onClick={() => {
+                    if (table && !showTable) reportAction({ event: "chart_table_opened" });
+                    setTableChosen(table);
+                  }}
                   className="px-2.5 text-muted-foreground aria-pressed:bg-segment aria-pressed:text-foreground aria-pressed:shadow-card aria-pressed:ring-1 aria-pressed:ring-border"
                 >
                   {label}

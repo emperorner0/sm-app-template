@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { usePresentationParams, writePresentationUrl } from "@/hooks/use-presentation-params";
+import { reportAction } from "@/lib/analytics";
 import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
 import { ChartCard, type ChartCardProps } from "./chart-card";
 import { useChartMemory } from "./chart-memory";
@@ -105,6 +106,7 @@ export function useChartMetric(param: string, keys: string[]) {
     if (fromUrl !== selected) writePresentationUrl(urlWith(param, selected), "replace");
     writePresentationUrl(urlWith(param, key));
     remember(key);
+    reportAction({ event: "chart_measure_switched", properties: { chart: param, measure: key } });
   }
   return { selected, choose };
 }

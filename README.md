@@ -9,7 +9,7 @@ rework a view, or build your next report. The app and its source code are yours.
 
 **[Run it locally](#run-it-locally)** ·
 [See the reports](#reports) ·
-[Open the demo](https://app-demo.sourcemedium.app)
+[Open the demo](https://app-demo.sourcemedium.app/?utm_source=github&utm_medium=readme&utm_campaign=sm-app-template)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/reel-dark-still.webp">
@@ -205,7 +205,7 @@ The gallery ranks ads with a creative ID. Spend reported only against a campaign
 or affiliate still counts in **Paid marketing**. Use **Performance summary** to
 see creative totals and breakdowns by format and launch week.
 
-[Try the DemoCo gallery](https://app-demo.sourcemedium.app/creatives?store=democo) · [See the phone and desktop walkthrough](https://sourcemedium.com/docs/onboarding/analytics-tools/reporting-app-hosted-by-sourcemedium#compare-ad-creatives)
+[Try the DemoCo gallery](https://app-demo.sourcemedium.app/creatives?store=democo&utm_source=github&utm_medium=readme&utm_campaign=sm-app-template) · [See the phone and desktop walkthrough](https://sourcemedium.com/docs/onboarding/analytics-tools/reporting-app-hosted-by-sourcemedium#compare-ad-creatives)
 
 <details>
 <summary><strong>Compare stores, then drill into one</strong></summary>

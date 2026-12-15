@@ -191,6 +191,19 @@ The data API only reads. A query runs for at most 30 seconds, scans at most
 (`maxRows`); more rows than that fail unless the query passes
 `partial: true`. Values are bound as named parameters, never pasted into SQL.
 
+## Product analytics
+
+SourceMedium's hosting records how a hosted app is used, the way it records
+the rest of SourceMedium: which reports people open, client navigations and
+exports, seen by the hosting gateway, plus three in-page actions the app
+reports itself (`src/lib/analytics.ts`): copying a **Vibe code** prompt,
+switching a chart's measure and opening a chart's table. Each names the page
+path and short labels such as the measure's key, never row values, filter
+values or prompt text. The app sends them to its own origin's `/__sm/event`
+only when the root layout marks SourceMedium hosting; the gateway decides who
+they belong to. A copy you run yourself sends nothing and needs no key, so
+there is nothing to remove from a fork.
+
 ## Local development
 
 An admin or editor of the workspace runs, in the app's folder:

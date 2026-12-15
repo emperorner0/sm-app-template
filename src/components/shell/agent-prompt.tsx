@@ -17,6 +17,7 @@ import {
   type AgentReportContext,
   type AgentTarget,
 } from "@/lib/agent-prompt";
+import { reportAction } from "@/lib/analytics";
 import { useCopy } from "@/lib/use-copy";
 import { USE_AGENT_FIELD, USE_AGENT_METRIC, type AgentField, type AgentMetric } from "@/lib/report-data";
 import { AgentTargetPicker, readAgentTargets } from "./agent-target-picker";
@@ -174,7 +175,14 @@ export function AgentPrompt({
       metric,
     );
     setLastCopied(latestPrompt);
-    await copy(latestPrompt);
+    if (await copy(latestPrompt))
+      reportAction({
+        event: "prompt_copied",
+        properties: {
+          intent: intentId,
+          target: !selected ? "page" : selected.item !== undefined ? "item" : selected.element ? "element" : "section",
+        },
+      });
   }
   // Keep the menu short; a precise picked control/card appears alongside section choices.
   const menuTargets = page.targets.filter((item) => (!item.element && !item.item) || targetKey(item) === targetId);

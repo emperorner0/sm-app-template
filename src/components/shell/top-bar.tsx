@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { DEMO_EXIT_PATH } from "@/lib/analytics";
 import { isPublicDemoVisitor } from "@/lib/auth/authenticate";
 import type { Viewer } from "@/lib/auth/require-viewer";
 import { buildId, instanceInfo, readConfig } from "@/lib/config/env.server";
@@ -50,10 +51,15 @@ export function TopBar({ mode, viewer }: { mode: "sample" | "live"; viewer: View
           </span>
         )}
         {isPublicDemoVisitor(viewer) && (
-          <span className="text-xs text-muted-foreground">
-            <span className="max-sm:sr-only">Public </span>
-            <span className="max-sm:capitalize">demo</span>
-          </span>
+          <>
+            <span className="text-xs text-muted-foreground">
+              <span className="max-sm:sr-only">Public </span>
+              <span className="max-sm:capitalize">demo</span>
+            </span>
+            <Button asChild size="sm">
+              <a href={DEMO_EXIT_PATH}>Book a walkthrough</a>
+            </Button>
+          </>
         )}
         {!probe && viewer.kind === "sourcemedium" && (viewer.name ?? viewer.email) && (
           <span className="hidden truncate text-sm text-muted-foreground sm:inline" title={viewer.email ?? undefined}>
