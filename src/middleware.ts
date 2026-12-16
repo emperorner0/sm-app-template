@@ -61,6 +61,20 @@ export async function middleware(request: NextRequest) {
     );
   }
 
+  if (config.mode === "local-gcloud" && !isLoopbackRequest(request.headers)) {
+    return new NextResponse(
+      "A local preview serves only this computer: open it at http://127.0.0.1:3000. It reads the warehouse as your own gcloud login.\n",
+      {
+        status: 403,
+        headers: {
+          ...SECURITY_HEADERS,
+          "Cache-Control": "private, no-store",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+      },
+    );
+  }
+
   const result = await authenticateRequest(config.guard, request.headers);
   if (result.ok) {
     try {
