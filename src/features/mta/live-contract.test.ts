@@ -73,6 +73,8 @@ it("reads the chosen dimension's struct fields, never one named by the browser",
   const query = fake.submitted().find((call) => call.labels.sm_query === "mta_credit")?.query ?? "";
   expect(query).toContain("dimension_value.landing_page AS touch_value");
   expect(query).toContain("sm_is_purchase_attributable_by.landing_pages AS attributable");
+  // At a minimum of 1, an attributable journey whose distinct count is 0 still counts, as in health.
+  expect(query).toContain("(distinct_values >= @min_values OR @min_values <= 1)");
   expect(query).toContain("unique_dimension_value_count.landing_pages AS distinct_values");
   expect(query).not.toContain("marketing_channel");
 });

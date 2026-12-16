@@ -11,8 +11,12 @@ import "server-only";
 import type { TokenProvider } from "./google-token.server";
 import { WarehouseError } from "./warehouse-error";
 
-/** gcloud reuses its own token until shortly before expiry, so asking again every few minutes stays current. */
-const REUSE_SECONDS = 300;
+/**
+ * gcloud prints a token without its expiry, and may print one that is close to it. Reusing a token
+ * for one minute keeps queries from starting a process each, and a token that ran out lasts no
+ * longer than that.
+ */
+const REUSE_SECONDS = 60;
 /** Bounds one `gcloud auth print-access-token`; each caller's own deadline still applies. */
 const PRINT_TIMEOUT_MS = 15_000;
 const ACCESS_TOKEN = /^[\x21-\x7e]{20,4096}$/;
@@ -35,6 +39,8 @@ export function createGcloudTokenProvider(options: ProviderOptions = {}): TokenP
   return async (signal) => {
     const nowSeconds = Math.floor(now() / 1000);
     if (cached && nowSeconds - cached.fetchedAtSeconds < REUSE_SECONDS) return cached.token;
+    // A caller that already gave up starts no gcloud call: nobody would handle its result.
+    signal.throwIfAborted();
     inFlight ??= print(AbortSignal.timeout(PRINT_TIMEOUT_MS)).finally(() => {
       inFlight = null;
     });
