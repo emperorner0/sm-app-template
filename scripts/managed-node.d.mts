@@ -2,6 +2,7 @@
 export function managedNodeEnvironment(
   env: Readonly<Record<string, string | undefined>>,
   hosting: string | undefined,
+  command?: string,
 ): Record<string, string | undefined>;
 
 export function managedServerBindingRefusal(

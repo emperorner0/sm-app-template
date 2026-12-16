@@ -80,6 +80,10 @@ async function main(): Promise<void> {
       ok(
         "Managed development reads your data through SourceMedium. Run `pnpm diagnose` to check the token and tables.",
       );
+    if (config.mode === "local-gcloud")
+      ok(
+        "Local preview reads the warehouse as your own gcloud login. Run `pnpm diagnose` to check your access and tables (docs/local-preview.md).",
+      );
     return;
   }
 
@@ -91,7 +95,8 @@ async function main(): Promise<void> {
     return;
   }
   setLogEmitter(() => undefined);
-  let warehouse = config.mode === "live" ? warehouseFor(config.live, config.storeId) : null;
+  let warehouse =
+    config.mode === "live" || config.mode === "local-gcloud" ? warehouseFor(config.live, config.storeId) : null;
   if (config.mode === "managed-dev") {
     try {
       warehouse = managedWarehouse(config.managed, await loadManagedContext(config.managed));

@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     });
     return;
   }
-  if (config.status === "ok" && config.mode === "live") {
+  if (config.status === "ok" && (config.mode === "live" || config.mode === "local-gcloud")) {
     const live = config.live;
     const client = bigQueryClientFor(live);
     const datasets = datasetArg ? [datasetArg] : [live.transformedDatasetId, live.metadataDatasetId];
