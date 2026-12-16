@@ -1,7 +1,7 @@
 import { assert, expect, it, vi } from "vitest";
 import { appConfig } from "@/app.config";
 import { documentedIn, goLive, isExperimentalLookup, rowsResponse } from "../../../tests/helpers/live";
-import { AdRow, MAX_ADS } from "./rows";
+import { AdRow, DEPTH_BUCKETS, MAX_ADS } from "./rows";
 
 /** Where the fake data dictionary documents the experimental models: a name no transformed dataset predicts. */
 const EXPERIMENTAL = "journeys_lane_b";
@@ -94,6 +94,24 @@ it("returns at most MAX_ADS ads and marks a longer list partial", async () => {
   const ads = await getAds(filters);
   expect(ads.rows).toHaveLength(MAX_ADS);
   expect(ads.truncated).toBe(true);
+});
+
+it("returns every depth bucket, from 0 to the cap", async () => {
+  const fields = [
+    { name: "distinct_values", type: "INTEGER" },
+    { name: "purchases", type: "INTEGER" },
+    { name: "revenue", type: "NUMERIC" },
+  ];
+  const rows = Array.from({ length: DEPTH_BUCKETS }, (_, index) => ({
+    distinct_values: String(index),
+    purchases: "1",
+    revenue: "1",
+  }));
+  await goLive({
+    submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse(fields, rows)),
+  });
+  const { getDepth } = await import("./queries");
+  await expect(getDepth({ ...model, minValues: 1 })).resolves.toHaveLength(DEPTH_BUCKETS);
 });
 
 it("reports a model the data dictionary does not document in one dataset as not published", async () => {

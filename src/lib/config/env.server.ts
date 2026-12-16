@@ -16,8 +16,8 @@
  *   partial Access pair, bad Basic, or both guards -> error
  *   SM_HOSTING=managed-dev with the data API address -> managed development,
  *     loopback only, no Google key, guard or store restriction (docs/managed.md)
- *   SM_HOSTING=local-gcloud with five warehouse coordinates, under `pnpm dev`
- *     only -> local preview as your own gcloud login, loopback only, no key,
+ *   SM_HOSTING=local-gcloud with five warehouse coordinates, under the
+ *     development server only (`pnpm dev`) -> local preview as your own gcloud login, loopback only, no key,
  *     guard or store restriction (docs/local-preview.md)
  *   SM_HOSTING=managed with the platform's app and deployment ids -> hosted by
  *     SourceMedium: the gateway's viewer, the data API through the outbound
@@ -247,7 +247,7 @@ function parseLocalGcloud(env: Env): AppConfig {
     problems.push({
       variable: "SM_HOSTING",
       message:
-        "SM_HOSTING=local-gcloud is only for `pnpm dev` on your computer; a build or deployment never takes it. Remove it (docs/local-preview.md).",
+        "SM_HOSTING=local-gcloud is only for the development server on your computer (`pnpm dev`); a build or deployment never takes it. Remove it (docs/local-preview.md).",
     });
   }
   for (const name of LOCAL_GCLOUD_REFUSED) {
