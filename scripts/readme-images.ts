@@ -1,13 +1,15 @@
 /**
- * Retakes the screenshots README.md shows, into docs/images:
+ * Retakes the screenshots and animated tours README.md shows, into docs/images:
  *
  *   pnpm readme-images [<name> ...]
  *
  * Builds the app and reads only sample data, so no shot can come from a warehouse.
- * Fixed store and dates keep a retake comparable with the last one.
+ * Fixed store and dates keep a retake comparable with the last one. The tours
+ * need img2webp (macOS: brew install webp).
  */
 import { resolve } from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "@playwright/test";
+import { recordTour } from "./lib/readme-tour";
 import {
   assertPortFree,
   buildSampleApp,
@@ -28,6 +30,8 @@ type Shot = {
   path: string;
   size?: [width: number, height: number];
   theme?: "light" | "dark";
+  /** Room around a pictured element, so its text does not touch the edge of the image. */
+  pad?: number;
   /** Brings the view to the pictured state and returns what to capture. */
   prepare: (page: Page) => Promise<Locator | Page>;
 };
@@ -43,17 +47,31 @@ const SHOTS: Shot[] = [
   {
     name: "about-number",
     path: `/overview?${SCOPE}`,
-    size: [1440, 2000],
+    size: [1120, 2000],
     prepare: async (page) => {
       const summary = page.locator("summary").filter({ hasText: /^About this number$/ });
       await summary.first().click();
-      return summary.first().locator("xpath=ancestor::*[@data-slot='card'][1]");
+      const card = summary.first().locator("xpath=ancestor::*[@data-slot='card'][1]");
+      // The full list runs for screens; stop after the grain, which follows the source and calculation.
+      const last = card.getByText("Grain", { exact: true }).locator("xpath=..");
+      const [from, to] = await Promise.all([card.boundingBox(), last.boundingBox()]);
+      if (!from || !to) throw new Error("The definition panel did not open.");
+      await card.evaluate(
+        (element, height) => {
+          element.style.height = `${height}px`;
+          element.style.overflow = "hidden";
+        },
+        to.y + to.height - from.y + 6,
+      );
+      return card;
     },
   },
   {
     name: "attribution",
     path: `/orders?${SCOPE}`,
     size: [1440, 1600],
+    // No wider than the drawer's own padding, or the page behind it shows.
+    pad: 16,
     prepare: async (page) => {
       const orders = await page
         .getByRole("table", { name: "Orders, newest first" })
@@ -91,6 +109,7 @@ const SHOTS: Shot[] = [
     name: "creatives-compare",
     path: `/creatives?${SCOPE}`,
     size: [1280, 1500],
+    pad: 28,
     prepare: async (page) => {
       const ads = page.getByRole("list", { name: "Ad creatives" }).getByRole("listitem");
       const bar = page.getByRole("complementary", { name: "Your comparison" });
@@ -124,8 +143,12 @@ const SHOTS: Shot[] = [
       return page;
     },
   },
-  // Tall enough to reach the foot of the cohort matrix.
-  { name: "retention", path: "/retention?store=sample-store-a", size: [1440, 1850], prepare: viewport },
+  {
+    name: "retention",
+    path: "/retention?store=sample-store-a",
+    size: [1440, 1400],
+    prepare: (page) => Promise.resolve(page.locator('[data-agent-component="CohortMatrix"]').locator("xpath=..")),
+  },
   {
     name: "vibe-code",
     path: `/overview?${SCOPE}`,
@@ -137,6 +160,25 @@ const SHOTS: Shot[] = [
     },
   },
 ];
+
+/**
+ * Mats a pictured element with its own background and returns the area to capture,
+ * so its text does not touch the edges and no neighbor shows in the margin.
+ */
+async function mat(target: Locator, pad: number) {
+  await target.scrollIntoViewIfNeeded();
+  await target.evaluate((element: HTMLElement, pad) => {
+    let color = "rgba(0, 0, 0, 0)";
+    for (let node: Element | null = element; node && color === "rgba(0, 0, 0, 0)"; node = node.parentElement) {
+      color = getComputedStyle(node).backgroundColor;
+    }
+    const shadow = `0 0 0 ${pad}px ${color}`;
+    Object.assign(element.style, { position: "relative", zIndex: "1000", background: color, boxShadow: shadow });
+  }, pad);
+  const box = await target.boundingBox();
+  if (!box) throw new Error("Nothing to picture.");
+  return { x: box.x - pad, y: box.y - pad, width: box.width + 2 * pad, height: box.height + 2 * pad };
+}
 
 async function take(browser: Browser, shot: Shot): Promise<void> {
   const [width, height] = shot.size ?? [1440, 900];
@@ -156,25 +198,35 @@ async function take(browser: Browser, shot: Shot): Promise<void> {
     await page.evaluate(() => document.fonts.ready);
     await page.mouse.move(0, 0);
     await page.waitForTimeout(800);
-    await target.screenshot({
+    const options = {
       path: resolve(IMAGES, `${shot.name}.jpg`),
       type: "jpeg",
       quality: 85,
       animations: "disabled",
       caret: "hide",
-    });
+    } as const;
+    if (shot.pad) await page.screenshot({ ...options, clip: await mat(target as Locator, shot.pad) });
+    else await target.screenshot(options);
     console.log(`docs/images/${shot.name}.jpg`);
   } finally {
     await context.close();
   }
 }
 
+/** The animated tours, named like the shots so one command retakes any of them. */
+const TOURS = [
+  { name: "reel-light", theme: "light" },
+  { name: "reel-dark", theme: "dark" },
+] as const;
+
 async function main(): Promise<void> {
   const names = process.argv.slice(2);
-  const unknown = names.filter((name) => !SHOTS.some((shot) => shot.name === name));
+  const known: string[] = [...TOURS, ...SHOTS].map(({ name }) => name);
+  const unknown = names.filter((name) => !known.includes(name));
   if (unknown.length) {
-    throw new Error(`Unknown image ${unknown.join(", ")}; the names are ${SHOTS.map((s) => s.name).join(", ")}.`);
+    throw new Error(`Unknown image ${unknown.join(", ")}; the names are ${known.join(", ")}.`);
   }
+  const wanted = ({ name }: { name: string }) => !names.length || names.includes(name);
   await assertPortFree();
   buildSampleApp();
   const server = await serveSampleApp();
@@ -187,7 +239,10 @@ async function main(): Promise<void> {
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch();
-    for (const shot of SHOTS) if (!names.length || names.includes(shot.name)) await take(browser, shot);
+    for (const shot of SHOTS.filter(wanted)) await take(browser, shot);
+    for (const { name, theme } of TOURS.filter(wanted)) {
+      await recordTour(browser, theme, resolve(IMAGES, `${name}.webp`));
+    }
   } finally {
     await browser?.close();
     stopSampleApp(server);
