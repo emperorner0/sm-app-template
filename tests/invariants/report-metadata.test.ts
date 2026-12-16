@@ -5,6 +5,7 @@ import { resetQueryCache, setQueryCacheEnabled, setQueryCacheStore } from "@/lib
 import { googleError } from "../fake-bigquery/fake-bigquery";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { loadReportMetadata } from "@/lib/data/report-metadata.server";
+import { METADATA_WAIT_MS } from "@/lib/data/evidence";
 vi.unmock("@/lib/request-scope");
 const schemaFields = ["table_name", "column_name", "data_type"].map((name) => ({ name, type: "STRING" }));
 const payloadFields = [{ name: "payload", type: "STRING" }];
@@ -128,9 +129,10 @@ it("a slow read finishes for the page that needs it; a status line stops waiting
   release();
   expect((await page).sources[0]).toMatchObject({ metadata: "accessible", observedDate: "2026-10-22" });
   expect(fake.calls.filter((call) => call.kind === "cancel")).toHaveLength(0);
-  // The next request's status line reads what the finished read cached.
+  // The next request's status line reads what the finished read cached, within its real budget:
+  // a cached read is still asynchronous, and a few milliseconds lose to a busy machine.
   requestHeaders.current = new Headers({ authorization: `Basic ${btoa(`viewer:${TEST_PASSWORD}`)}` });
-  const next = await loadReportMetadata("store-a", ["obt_orders"], { waitMs: 5 });
+  const next = await loadReportMetadata("store-a", ["obt_orders"], { waitMs: METADATA_WAIT_MS });
   expect(next.sources[0]?.observedDate).toBe("2026-10-22");
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(3);
 });

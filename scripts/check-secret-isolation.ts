@@ -10,8 +10,8 @@
  * The scan also checks injected environment credentials and local env files,
  * which `next build` reads (a NEXT_PUBLIC_ copy would be inlined).
  *
- * Builds into .next and .cloudflare/output/v1, so stop `pnpm dev` first. Browser and
- * Worker tests reuse these outputs; deployment uploads the checked artifact.
+ * Builds into .next and .cloudflare/output/v1, so stop `pnpm dev` first. Worker tests
+ * reuse the Cloudflare output; deployment uploads the checked artifact.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -80,7 +80,7 @@ const build = spawnSync("pnpm", ["build:cloudflare", ...process.argv.slice(2)], 
 if (build.error) throw build.error;
 if (build.status !== 0) process.exit(build.status ?? 1);
 
-// Browser checks also exercise the supported standalone Next.js server.
+// The standalone Next.js server is supported too, so it is scanned as well.
 const nextBuild = spawnSync(process.execPath, [nextCli, "build"], {
   cwd: root,
   env: { ...process.env, ...cleared, ...connectionEnv },

@@ -57,6 +57,15 @@ it("rejects stale or malformed host metadata", () => {
   expect(() => buildId(dir, { WORKERS_CI_COMMIT_SHA: "not-a-commit" })).toThrow("invalid build commit");
 });
 
+it("reads the commit from the checkout when a Cloudflare dashboard build names the branch instead", () => {
+  const { dir, commit } = checkout();
+  const named = { WORKERS_CI_COMMIT_SHA: "main", WORKERS_CI_BRANCH: "main" };
+  expect(buildId(dir, named)).toBe(commit.slice(0, 12));
+  expect(buildId(directory(), named)).toMatch(/^local-/);
+  // Only the branch name is excused: any other value that is no commit still stops the build.
+  expect(() => buildId(dir, { ...named, WORKERS_CI_BRANCH: "release" })).toThrow("invalid build commit");
+});
+
 it.each(["WORKERS_CI_COMMIT_SHA", "VERCEL_GIT_COMMIT_SHA", "GITHUB_SHA"])("supports %s in source archives", (name) => {
   expect(buildId(directory(), { [name]: "a".repeat(40) })).toBe("a".repeat(12));
 });

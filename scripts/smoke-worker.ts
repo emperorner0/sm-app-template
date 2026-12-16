@@ -248,9 +248,17 @@ try {
   const config = JSON.parse(readFileSync(configPath, "utf8"));
   for (const name of Object.keys(sampleEnvironment)) config.env[name] = { type: "text", value: "" };
   writeFileSync(configPath, JSON.stringify(config));
+  // An owner adds variables to worker-settings.json (live intent, a store restriction, Access
+  // sign-in); a mode sets those up itself. It takes only what makes each Worker that Worker: its
+  // environment name, and a preview's demand for live data.
+  const production: Record<string, string | undefined> = settings.vars;
+  const preview: Record<string, string | undefined> = settings.preview.vars;
   for (const mode of modes) {
-    const defaults = mode.workerEnv === "preview" ? settings.preview.vars : settings.vars;
-    const values = { ...sampleEnvironment, ...defaults, ...parseEnv(mode.env) };
+    const own =
+      mode.workerEnv === "preview"
+        ? { APP_ENVIRONMENT: preview.APP_ENVIRONMENT, APP_REQUIRE_LIVE: preview.APP_REQUIRE_LIVE }
+        : { APP_ENVIRONMENT: production.APP_ENVIRONMENT };
+    const values = { ...sampleEnvironment, ...own, ...parseEnv(mode.env) };
     const envOverrides = Object.fromEntries(
       Object.entries(values).map(([key, value]) => [key, bindings.text(value ?? "")]),
     );

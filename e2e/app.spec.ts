@@ -9,6 +9,7 @@ import {
   chooseAppearance,
   copyReportLink,
   expectNoSeriousA11yViolations,
+  fullReport,
   openDates,
   switchStore,
   watchConsole,
@@ -41,7 +42,7 @@ test("report documentation loads on demand and hands a field to the existing age
   page.on("request", (request) => {
     if (request.url().includes("/data-dictionary?")) requests.push(request.url());
   });
-  await page.goto(home);
+  await page.goto(fullReport);
   const about = page.getByRole("button", { name: "About this data", exact: true });
   test.skip((await about.count()) === 0, "No report sources remain");
   await expect(page.getByRole("status")).toHaveCount(0);
@@ -106,7 +107,7 @@ test("dictionary failure and missing documentation leave the report usable", asy
       ),
     });
   });
-  await page.goto(home);
+  await page.goto(fullReport);
   const about = page.getByRole("button", { name: "About this data", exact: true });
   test.skip((await about.count()) === 0, "No report sources remain");
   await expect(page.getByRole("status")).toHaveCount(0);
@@ -147,7 +148,7 @@ for (const width of [320, 1280])
         });
       });
       try {
-        await page.goto(home);
+        await page.goto(fullReport);
         const about = page.getByRole("button", { name: "About this data", exact: true });
         test.skip((await about.count()) === 0, "No report sources remain");
         await chooseAppearance(page, theme);

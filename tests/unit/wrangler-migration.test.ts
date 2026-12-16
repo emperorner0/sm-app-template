@@ -59,10 +59,20 @@ const FIRST_TEMPLATE = `{
 }
 `;
 
+/**
+ * worker-settings.json as the template ships it, which an update brings to a copy. The
+ * checkout's own file holds what its owner set, so these tests don't start from it.
+ */
+const SHIPPED_SETTINGS = {
+  name: "sm-app",
+  vars: { APP_ENVIRONMENT: "production" },
+  preview: { vars: { APP_ENVIRONMENT: "preview", APP_REQUIRE_LIVE: "true" } },
+};
+
 function copy(wrangler?: string) {
   const dir = mkdtempSync(join(tmpdir(), "sm-wrangler-migration-"));
   directories.push(dir);
-  writeFileSync(join(dir, "worker-settings.json"), readFileSync("worker-settings.json"));
+  writeFileSync(join(dir, "worker-settings.json"), `${JSON.stringify(SHIPPED_SETTINGS, null, 2)}\n`);
   if (wrangler !== undefined) writeFileSync(join(dir, "wrangler.jsonc"), wrangler);
   const settings = () => JSON.parse(readFileSync(join(dir, "worker-settings.json"), "utf8"));
   return { dir, settings, wrangler: () => existsSync(join(dir, "wrangler.jsonc")) };

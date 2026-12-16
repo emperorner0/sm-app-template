@@ -24,7 +24,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "test": "vitest run",
     "test:browser": "node scripts/test-browser.mjs",
-    "test:e2e": "next build && pnpm test:browser",
+    "test:e2e": "pnpm test:browser",
     "test:secrets": "tsx scripts/check-secret-isolation.ts",
     "build": "next build",
     "build:cloudflare": "tsx scripts/build-cloudflare.ts",

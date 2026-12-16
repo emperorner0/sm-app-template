@@ -77,7 +77,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
-      # One sanitized build for secret scans, Playwright + axe, and workerd.
+      # A sanitized build for the secret scan and workerd; test:browser builds its own with the test settings.
       - run: pnpm test:secrets
       - run: pnpm test:browser
       - run: pnpm smoke:worker
