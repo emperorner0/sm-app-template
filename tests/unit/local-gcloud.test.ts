@@ -113,19 +113,28 @@ describe("requireViewer in a local preview", () => {
 });
 
 describe("gcloud token provider", () => {
-  it("shares one gcloud call between concurrent callers and reuses the token for five minutes", async () => {
+  it("shares one gcloud call between concurrent callers and reuses the token for a minute", async () => {
     let now = 1_000_000;
     const print = vi.fn(async () => TOKEN);
     const provider = createGcloudTokenProvider({ print, now: () => now });
     const signal = new AbortController().signal;
     await expect(Promise.all([provider(signal), provider(signal)])).resolves.toEqual([TOKEN, TOKEN]);
     expect(print).toHaveBeenCalledTimes(1);
-    now += 299_000;
+    now += 59_000;
     await provider(signal);
     expect(print).toHaveBeenCalledTimes(1);
     now += 2_000;
     await provider(signal);
     expect(print).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts no gcloud call for a caller that already gave up", async () => {
+    const print = vi.fn(async () => TOKEN);
+    const provider = createGcloudTokenProvider({ print });
+    const controller = new AbortController();
+    controller.abort(new Error("gone"));
+    await expect(provider(controller.signal)).rejects.toThrow("gone");
+    expect(print).not.toHaveBeenCalled();
   });
 
   it("rejects output that is not a token, without repeating it", async () => {

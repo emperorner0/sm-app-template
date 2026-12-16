@@ -7,10 +7,13 @@ developer token and no hosted app.
 
 It is for local development only:
 
-- Only `pnpm dev` accepts it. A build, a Worker, a preview deploy and the test
-  runner refuse `SM_HOSTING=local-gcloud`, so it can never serve a deployment.
-- It answers only this computer: `pnpm dev` binds to 127.0.0.1, and requests
-  with another host or origin are refused.
+- Only the development server accepts it. A build, a Worker, a preview deploy
+  and the test runner refuse `SM_HOSTING=local-gcloud`, so it can never serve a
+  deployment.
+- Start it with `pnpm dev`, which binds to 127.0.0.1; requests with another host
+  or origin are refused. Started another way, for example `next dev -H 0.0.0.0`,
+  the development server also accepts it and could serve your network as your
+  own gcloud login, so use `pnpm dev`.
 - Every query runs with your own permissions, so it reads only what your login
   can read. Each query is capped at 1 GiB billed unless you set
   `BIGQUERY_MAX_BYTES_BILLED`.
@@ -53,7 +56,7 @@ write, and nothing here changes the warehouse.
   `gcloud auth login` again, then reload.
 - **The app cannot read this data**: your login lacks read access to the data
   project, or job access to `BIGQUERY_JOB_PROJECT_ID`.
-- **SM_HOSTING=local-gcloud is only for `pnpm dev`**: you ran a build, preview
+- **SM_HOSTING=local-gcloud is only for the development server on your computer (`pnpm dev`)**: you ran a build, preview
   or test with it set. Remove it from that environment.
 
 Remove the lines from `.env.local` to go back to sample data, `pnpm signin` or
