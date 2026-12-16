@@ -19,7 +19,9 @@ test("switches independently of invalid date drafts and clears campaign drill-th
 });
 test("compares stores separately and drills through with the same dates", async ({ page }) => {
   const errors = watchConsole(page);
-  test.skip(!appConfig.nav.some((item) => item.href === "/overview"), "No Overview view");
+  // A store link opens the first store report, and the checks after it read Overview.
+  const opened = appConfig.nav.find((item) => item.scope !== "all-stores")?.href;
+  test.skip(opened !== "/overview", "Stores opens another report first");
   await page.goto(`/overview?store=sample-store-a&${period}&sales_channel=amazon`);
   await page.getByRole("button", { name: /^(Switch store|Store):/ }).click();
   await page

@@ -20,6 +20,7 @@ import {
   Table2,
   type LucideIcon,
 } from "lucide-react";
+import { TEST_SETTINGS } from "./src/lib/test-settings";
 
 type RequiredRelation = {
   relation: string;
@@ -706,3 +707,6 @@ export const appConfig = {
    */
   defaultSalesChannels: [] as string[],
 };
+
+// Test runs set SM_TEST_SETTINGS (next.config.ts carries it into the browser tests' build).
+if (process.env.SM_TEST_SETTINGS) Object.assign(appConfig, TEST_SETTINGS);

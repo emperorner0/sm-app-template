@@ -39,7 +39,8 @@ While you work, run only what covers your change:
 
 - Touched tests: `pnpm test <path>` (for example `pnpm test src/features/products`).
 - Types and lint: `pnpm typecheck`, `pnpm exec eslint <files>`; `pnpm format` fixes formatting.
-- One view's browser test after a UI change: `pnpm build`, then `pnpm test:browser src/features/<view>/<view>.e2e.ts --project sample`.
+- One view's browser test after a UI change: `pnpm test:browser src/features/<view>/<view>.e2e.ts --project sample` (it builds first).
+  Browser and unit tests run with `src/lib/test-settings.ts` in place of those `app.config.ts` values.
 - Commerce SQL: `uv run --script tests/test_commerce_sql.py`. After editing `.agents/skills`: `pnpm skills:sync`.
 
 Before the change is merged or published, run `pnpm check` once: format, lint, types, auth and store-scope coverage, skill copies,

@@ -1,4 +1,4 @@
-/** Run browser tests, supplying missing Linux libraries only inside Workers Builds. */
+/** Build the app for browser tests and run them, supplying missing Linux libraries only inside Workers Builds. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 
-const cli = createRequire(import.meta.url).resolve("@playwright/test/cli");
+const require = createRequire(import.meta.url);
+const cli = require.resolve("@playwright/test/cli");
 let temporary;
 let browserEnv = process.env;
 
@@ -68,10 +69,18 @@ try {
       await browser.close();
     }
   }
+  // Sample tests are written for fixed values of some app.config.ts settings (src/lib/test-settings.ts),
+  // so the app is built with them and the tests read the same. Live checks use the app you built.
+  const settings = process.env.SM_LIVE_E2E === "1" ? {} : { SM_TEST_SETTINGS: "1" };
+  if (settings.SM_TEST_SETTINGS) {
+    const next = require.resolve("next/dist/bin/next");
+    const built = run(process.execPath, [next, "build"], { env: { ...process.env, ...settings }, stdio: "inherit" });
+    if (built.status !== 0) throw new Error("next build failed, so no browser test ran.");
+  }
   // The environment is scoped to the browser test process; deployment
   // cannot accidentally inherit these temporary libraries.
   const result = run(process.execPath, [cli, "test", ...process.argv.slice(2)], {
-    env: browserEnv,
+    env: { ...browserEnv, ...settings },
     stdio: "inherit",
   });
   process.exitCode = result.status ?? 1;

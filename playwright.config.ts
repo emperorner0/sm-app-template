@@ -4,7 +4,7 @@ import { sampleEnvironment as cleared } from "./scripts/lib/sample-env";
 import { testPortOffset } from "./scripts/lib/test-ports";
 
 /**
- * End-to-end tests against a production build (`pnpm test:e2e` builds first).
+ * End-to-end tests against a production build (`pnpm test:browser` builds it first).
  *
  * - sample / phone: a public sample server.
  * - protected: a sample server behind a test password.

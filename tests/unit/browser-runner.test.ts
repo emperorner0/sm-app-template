@@ -19,7 +19,15 @@ afterEach(() => directories.splice(0).forEach((dir) => rmSync(dir, { recursive: 
 // Execute the real runner with fake OS/package-manager and browser boundaries.
 // The same script also runs against real, non-root Ubuntu during release validation.
 function runBrowser(
-  options: { cloud?: boolean; launch?: string; failure?: string; report?: string; exit?: number } = {},
+  options: {
+    cloud?: boolean;
+    launch?: string;
+    failure?: string;
+    report?: string;
+    exit?: number;
+    build?: number;
+    live?: boolean;
+  } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), "sm-browser-runner-"));
   directories.push(directory);
@@ -27,7 +35,8 @@ function runBrowser(
   const temporary = join(directory, "tmp");
   const bin = join(directory, "bin");
   const playwrightModule = join(directory, "node_modules", "@playwright", "test");
-  for (const dir of [temporary, bin, playwrightModule]) mkdirSync(dir, { recursive: true });
+  const nextBin = join(directory, "node_modules", "next", "dist", "bin");
+  for (const dir of [temporary, bin, playwrightModule, nextBin]) mkdirSync(dir, { recursive: true });
   writeFileSync(log, "");
   copyFileSync(resolve("scripts/test-browser.mjs"), join(directory, "test-browser.mjs"));
   writeFileSync(join(directory, "platform.mjs"), 'Object.defineProperty(process, "platform", { value: "linux" });');
@@ -54,10 +63,19 @@ function runBrowser(
   `,
   );
   writeFileSync(
+    join(nextBin, "next"),
+    `const { appendFileSync } = require('node:fs');
+    const call = { command: 'next', args: process.argv.slice(2), settings: process.env.SM_TEST_SETTINGS };
+    appendFileSync(${JSON.stringify(log)}, JSON.stringify(call) + '\\n');
+    process.exit(${options.build ?? 0});
+  `,
+  );
+  writeFileSync(
     join(playwrightModule, "cli.js"),
     `${record}
     const [command, ...args] = process.argv.slice(2);
-    record({ command, args, libraries: process.env.LD_LIBRARY_PATH, fonts: process.env.FONTCONFIG_FILE, apt: process.env.APT_CONFIG });
+    const settings = process.env.SM_TEST_SETTINGS;
+    record({ command, args, settings, libraries: process.env.LD_LIBRARY_PATH, fonts: process.env.FONTCONFIG_FILE, apt: process.env.APT_CONFIG });
     if (command === 'install-deps') {
       console.log(${JSON.stringify(options.report ?? "Missing system dependencies (2):\n  libatk1.0-0t64\n  libatspi2.0-0t64")});
       process.exit(1);
@@ -94,6 +112,9 @@ function runBrowser(
         TMPDIR: temporary,
         LD_LIBRARY_PATH: "",
         APT_CONFIG: "",
+        // This test run has the settings itself; the runner must set them on its own.
+        SM_TEST_SETTINGS: "",
+        SM_LIVE_E2E: options.live ? "1" : "",
         WORKERS_CI_COMMIT_SHA: options.cloud === false ? "" : "a".repeat(40),
       },
     },
@@ -107,7 +128,14 @@ function runBrowser(
       .filter(Boolean)
       .map(
         (line) =>
-          JSON.parse(line) as { command: string; args?: string[]; libraries?: string; fonts?: string; apt?: string },
+          JSON.parse(line) as {
+            command: string;
+            args?: string[];
+            settings?: string;
+            libraries?: string;
+            fonts?: string;
+            apt?: string;
+          },
       ),
   };
 }
@@ -139,13 +167,13 @@ describe.skipIf(process.platform === "win32")("browser test runner", () => {
   it("does not download libraries when Chromium already works", () => {
     const result = runBrowser({ launch: "ready" });
     expect(result.status, result.stderr).toBe(0);
-    expect(result.calls.map((call) => call.command)).toEqual(["launch", "test"]);
+    expect(result.calls.map((call) => call.command)).toEqual(["launch", "next", "test"]);
   });
 
   it("leaves ordinary local browser behavior intact and preserves test failures", () => {
     const result = runBrowser({ cloud: false, exit: 37 });
     expect(result.status).toBe(37);
-    expect(result.calls.map((call) => call.command)).toEqual(["test"]);
+    expect(result.calls.map((call) => call.command)).toEqual(["next", "test"]);
   });
 
   it("does not mistake a missing browser download for a library failure", () => {
@@ -171,6 +199,27 @@ describe.skipIf(process.platform === "win32")("browser test runner", () => {
     expect(result.stderr).toContain("Could not resolve Chromium libraries");
     expect(result.calls.some((call) => call.args?.[0] === "download")).toBe(false);
     expect(readdirSync(result.temporary)).toEqual([]);
+  });
+
+  it("builds the app with the test settings and runs the tests with the same ones", () => {
+    const result = runBrowser({ cloud: false });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toMatchObject([
+      { command: "next", args: ["build"], settings: "1" },
+      { command: "test", settings: "1" },
+    ]);
+  });
+
+  it("does not test a build that failed", () => {
+    const result = runBrowser({ cloud: false, build: 1 });
+    expect(result.status).toBe(1);
+    expect(result.calls.map((call) => call.command)).toEqual(["next"]);
+  });
+
+  it("leaves live checks on the build and settings you made", () => {
+    const result = runBrowser({ cloud: false, live: true });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toMatchObject([{ command: "test", settings: "" }]);
   });
 
   it("cleans up after failing tests and preserves their exit status", () => {
