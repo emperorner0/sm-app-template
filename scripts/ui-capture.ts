@@ -18,13 +18,19 @@
  * that never shows its heading fails the run. The packet is staged beside <out>
  * and renamed into place, so a failed run leaves nothing at <out>.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { appConfig } from "../app.config";
-import { sampleEnvironment } from "./lib/sample-env";
-import { testPortOffset } from "./lib/test-ports";
+import {
+  assertPortFree,
+  buildSampleApp,
+  LOADING_SELECTOR,
+  ORIGIN,
+  serveSampleApp,
+  stopSampleApp,
+} from "./lib/sample-server";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const RUBRIC = ["PRODUCT.md", "DESIGN.md"];
@@ -38,10 +44,6 @@ type Viewport = keyof typeof VIEWPORTS;
 // The tallest a screenshot gets: every reviewer must decode it (one refused 390x7996).
 const MAX_SCREENSHOT_HEIGHT = 4000;
 const CLIPPED_LIMIT = 20;
-const LOADING_SELECTOR = '[data-slot="skeleton"], [aria-busy="true"]';
-// Beside the browser tests' sample (3105) and protected (3106) servers, moved by the same offset.
-const PORT = 3107 + testPortOffset();
-const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 const ROUTES = appConfig.nav.map((item, index) => ({ id: item.href.slice(1), path: item.href, priority: index + 1 }));
 
@@ -106,49 +108,6 @@ function register(): string {
   const value = /^## Register\s+(\w+)/m.exec(readFileSync(join(ROOT, "PRODUCT.md"), "utf8"))?.[1];
   if (value !== "product" && value !== "brand") throw new Error("PRODUCT.md must declare its register.");
   return value;
-}
-
-const sampleEnv = { ...process.env, ...sampleEnvironment };
-
-function build(): void {
-  const result = spawnSync("pnpm", ["exec", "next", "build"], { cwd: ROOT, env: sampleEnv, stdio: "inherit" });
-  if (result.status !== 0) throw new Error("next build failed.");
-}
-
-/** Whether anything already answers on the capture's port; a leftover server would serve an older build. */
-async function portTaken(): Promise<boolean> {
-  try {
-    await fetch(ORIGIN);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function serve(): Promise<ChildProcess> {
-  const server = spawn("pnpm", ["exec", "next", "start", "--hostname", "127.0.0.1", "--port", String(PORT)], {
-    cwd: ROOT,
-    env: sampleEnv,
-    stdio: ["ignore", "ignore", "inherit"],
-    detached: true,
-  });
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (server.exitCode !== null)
-      throw new Error(`The sample server exited (${server.exitCode}); is port ${PORT} free?`);
-    try {
-      if ((await fetch(`${ORIGIN}/healthz`)).ok) return server;
-    } catch {
-      // Not listening yet.
-    }
-    await new Promise((done) => setTimeout(done, 250));
-  }
-  stop(server);
-  throw new Error(`The sample server did not answer on ${ORIGIN} within a minute.`);
-}
-
-function stop(server: ChildProcess): void {
-  if (server.pid && server.exitCode === null) process.kill(-server.pid, "SIGTERM");
 }
 
 /** The visible h1 and the overflow probe, as urchin's review sweep reads them. */
@@ -254,8 +213,7 @@ async function capture(
 async function main() {
   const { routes, themes, viewports, out } = parseArgs(process.argv.slice(2));
   if (existsSync(out)) throw new Error(`${out} already exists; choose a new directory for each capture.`);
-  if (await portTaken())
-    throw new Error(`Something already answers on ${ORIGIN}; stop it so the capture reads this build.`);
+  await assertPortFree();
   const manifest = {
     v: 1,
     repo: JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).name as string,
@@ -268,11 +226,10 @@ async function main() {
   rmSync(staging, { recursive: true, force: true });
 
   // Everything that writes to staging runs in the try, so any failure removes it.
-  // The server runs in its own process group, so an interrupt reaches it only through this process.
   let server: ChildProcess | undefined;
   let browser: Browser | undefined;
   const interrupted = (code: number) => () => {
-    if (server) stop(server);
+    if (server) stopSampleApp(server);
     rmSync(staging, { recursive: true, force: true });
     process.exit(code);
   };
@@ -281,8 +238,8 @@ async function main() {
   try {
     mkdirSync(join(staging, "rubric"), { recursive: true });
     for (const file of RUBRIC) copyFileSync(join(ROOT, file), join(staging, "rubric", file));
-    build();
-    server = await serve();
+    buildSampleApp();
+    server = await serveSampleApp();
     browser = await chromium.launch();
     for (const route of routes)
       for (const viewport of viewports)
@@ -299,7 +256,7 @@ async function main() {
     throw error;
   } finally {
     await browser?.close();
-    if (server) stop(server);
+    if (server) stopSampleApp(server);
   }
   console.log(`Wrote ${manifest.items.length} screenshots to ${out}`);
 }

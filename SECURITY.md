@@ -7,27 +7,27 @@ Report security issues privately through GitHub: on this repository's
 public issue.
 
 If your report involves a live credential, do not include it. If you believe
-an app key or password was exposed, follow the replacement instructions in [operations](docs/operations.md)
-and contact SourceMedium immediately. An editor or admin replaces or revokes
-the app in **Dashboards**.
+an app key or password was exposed, follow
+[replacing secrets](docs/operations.md#replacing-secrets) and contact
+SourceMedium immediately. For an exposed developer token, an admin or editor
+revokes it under **Manage developer tokens** in the app's settings.
 
 ## Supported versions
 
 Until the first release, security fixes go to `main`; afterward they go to the
-latest release of this template. Your copy is your
-code: to take a fix, commit your work and run `pnpm template:update`, which
-brings the template's changes into your copy and keeps yours
-([docs/managed.md](docs/managed.md#update-from-the-template)). The files that
-carry a "Template version" header (the configuration parser, the viewer
-guards, the Google token exchange, and the BigQuery client) are where fixes
-usually land.
+latest release of this template. An app SourceMedium hosts takes them on its own
+while it runs the standard template. Your copy is your code: to take a fix,
+commit your work and run `pnpm template:update`
+([how](docs/managed.md#update-from-the-template)). The files that carry a
+"Template version" header are where fixes usually land.
 
 ## Scope and design limits
 
 The app is built for trusted internal viewers who may all see the app's whole
-warehouse scope. The shared password is one identity for everyone. These are
-design limits, documented in `docs/auth.md`, not vulnerabilities. Changes you
-make to your copy are outside SourceMedium's support.
+warehouse scope. On a copy you deploy yourself, the shared password is one
+identity for everyone. These are design limits, documented in
+[docs/auth.md](docs/auth.md), not vulnerabilities. Changes you make to your copy
+are outside SourceMedium's support.
 
 ## Dependency review (2026-12-10)
 

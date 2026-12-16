@@ -37,6 +37,7 @@
     "test:timing": "SM_TIMING=1 node scripts/test-browser.mjs --project timing",
     "test:hosted": "node scripts/test-hosted.mjs",
     "ui-capture": "tsx scripts/ui-capture.ts",
+    "readme-images": "tsx scripts/readme-images.ts",
     "check:deploy": "node scripts/check-deploy.mjs",
     "reconcile": "tsx scripts/reconcile.ts",
     "app:setup": "tsx --conditions=react-server scripts/setup.ts",

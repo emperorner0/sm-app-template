@@ -56,24 +56,11 @@ never run in CI; use only SourceMedium's demo tenant for template validation.
 
 ## README screenshots
 
-Capture the running app with **Sample data** visible. Never use warehouse data
-in public screenshots. Keep the light and dark Overview images on the same
-store and dates; the current set uses Sample Store A, September 1–28, 2026,
-with the previous-period comparison.
-
-The other images show the All stores picker, Creatives filtered by campaign
-name containing `[retargeting]`, and Retention through September 2026.
-
-The README opens with an actual customization: replacing Impressions with
-Cost / conversion on Delivery cards. Capture the first creative on Sample
-Store A for the dates above, without a name filter. Use the same crop before
-and after applying the README's code change, and capture its request in Vibe
-code with Card 1 selected. Restore the default source after capturing the
-example; the screenshots must not imply that the customized card ships by default.
-
-Save captures in `docs/images/`, check the README image links and alt text,
-and remove any images no longer referenced. Keep close-ups readable at GitHub's
-README width and check that the before/after images stack on a narrow screen.
+After a visible change, run `pnpm readme-images` and look at what it wrote to
+`docs/images/` before committing. It builds the app and reads only sample data,
+so never replace a shot with warehouse data. Name one or more images to retake
+only those. Shots live in `scripts/readme-images.ts`; when you add or remove
+one, update the README's image and alt text with it.
 
 ## Rules for changes
 
@@ -104,5 +91,6 @@ list every changed file that carries a "Template version" header, any change
 to configuration or the deploy flow, and the tested versions of Node.js,
 Next.js, vinext, cf, and the Workers compatibility date.
 Before a release: `pnpm check`, `pnpm test:e2e`, `pnpm test:secrets`,
-`pnpm build:cloudflare && pnpm smoke:worker`, and a scan of the repository for
+`pnpm build:cloudflare && pnpm smoke:worker`, a review of `pnpm audit` for
+anything that reaches the Worker bundle, and a scan of the repository for
 private URLs, customer identifiers, values, and credentials.

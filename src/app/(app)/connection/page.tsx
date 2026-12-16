@@ -77,14 +77,20 @@ export default async function ConnectionPage() {
           <h2 id="connect-heading" className="font-semibold">
             Connect this app
           </h2>
+          <p>
+            SourceMedium can host this app for your workspace; then run <code>pnpm signin</code> to work on it here with
+            your own data (docs/managed.md).
+          </p>
+          <p>To host it yourself:</p>
           <ol className="list-decimal space-y-2 pl-5">
             <li>
               Choose sign-in and targets with your coding agent using <code>pnpm app:setup plan</code>. Choose live data
               before publishing a connected app.
             </li>
             <li>
-              In SourceMedium, create a Production app for production and a Development app for local use and previews.
-              Save their configuration blocks privately.
+              In SourceMedium, open Dashboards and choose Host it yourself on the Reporting App, or Customize the code
+              and then You if SourceMedium already hosts your app. Create a Production key for production and a
+              Development key for local use and previews, and save their blocks privately.
             </li>
             <li>
               {auth === "access" ? (

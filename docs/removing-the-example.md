@@ -16,8 +16,9 @@ home page: delete `src/app/page.tsx` and add `src/app/(app)/page.tsx`, which
 renders inside the app shell. The redirect sits outside the shell so it
 answers before the shell's reads.
 
-To remove them all, repeat the steps for `overview`, `performance`, `stores`, `paid-marketing`,
-`creatives`, `products`, `retention`, `orders`, `geography`, `data`, `commerce` and `templates`, and add your own page first. Keep the shell
+To remove them all, repeat the steps for `overview`, `live`, `performance`, `stores`,
+`paid-marketing`, `creatives`, `products`, `retention`, `orders`, `geography`, `data`, `commerce`
+and `templates`, and add your own page first. Keep the shell
 (`src/components/shell`), the patterns (`src/components/patterns`,
 `src/components/charts`), and `src/lib`; they are what new pages use.
 
@@ -29,8 +30,9 @@ Then point the guidance that names example views at your own pages:
   `pnpm skills:sync`.
 - `src/lib/agent-prompt.ts` and `docs/prompts.md`: the new-page instruction to
   "copy the closest example view".
-- `docs/data.md`: the relations table and the sections describing each example,
-  such as comparisons copying Overview's `getOverviewReport`.
+- `docs/data.md`: the relations table, and comparisons copying Overview's
+  `getOverviewReport`.
+- `docs/reports.md`: the section for each view you removed.
 - `README.md`: the Reports table.
 
 The store picker reads `dim_stores` (`src/lib/data/store-roster.server.ts`),
@@ -46,6 +48,10 @@ The Products example owns `public/sample-products/` and its generation prompts i
 `docs/images/sample-product-prompts.json`; remove them with Products.
 Both folders also hold SourceMedium's public demo media: when you delete either,
 delete `contracts/demo-media-v1/` and `tests/static/demo-media.test.ts` too.
+
+`live` owns Today (Live). Also delete the Live page cases in
+`src/lib/data/module-readiness.test.ts`, and remove its store-scope predicate
+(`LIVE_FILE`) from `scripts/lib/store-scope.ts`.
 
 `performance` owns its business/platform queries, fixtures, tables and CSV route. Remove `src/app/(app)/performance` and its feature and navigation entry together. Summary date bounds and multi-channel controls are shared with Overview and remain useful without Performance.
 

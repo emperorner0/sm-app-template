@@ -1,7 +1,7 @@
 /**
  * Maintainer timing (`pnpm test:timing`): how fast each report becomes usable
  * on the sample fixture, cold and repeated, and how much the layout shifts.
- * Numbers print as one JSON line per page for docs/maintainers; they are
+ * Numbers print as one JSON line per page; they are
  * local evidence from the sample server, not production percentiles, and say
  * nothing about warehouse or cache latency.
  */

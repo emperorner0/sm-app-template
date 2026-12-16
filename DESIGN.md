@@ -70,9 +70,10 @@ All colors come from `src/styles/tokens.css` through theme classes
 ## Layout
 
 - The shell: a sidebar of views grouped by job (Business, Marketing, Sales,
-  Reference) with the theme control and a fixed SourceMedium Admin link at the
-  bottom. The top bar keeps a labeled Admin link when the sidebar is collapsed
-  or closed, alongside the navigation toggle, store, Vibe code, and data chip.
+  Reference, Operations), with views whose data a store lacks under Needs data,
+  and the theme control and a fixed SourceMedium Admin link at the bottom. The
+  top bar keeps a labeled Admin link when the sidebar is collapsed or closed,
+  alongside the navigation toggle, store, Vibe code, and data chip.
 - A report reads top to bottom: its header (the view's `h1` and its three
   actions: About this data, refresh, Share), the filter bar (dates,
   comparisons, the view's own filters), the comparison switch, KPI cards, then
@@ -88,6 +89,11 @@ All colors come from `src/styles/tokens.css` through theme classes
 - Segmented switches (the comparison switch, Chart / Table) raise the selected
   option on `--segment`, lighter than the muted track in both themes.
 - No nested cards, no floating decorative panels, no empty hero space.
+- Today (Live) has no date controls: it says figures are provisional, states each
+  section's source status, and compares only with a settled day.
+- Operations views group sections as Right now, Selected period and Signup
+  cohorts. A worklist filters from its own section header and says how many
+  records match.
 
 ## Components
 

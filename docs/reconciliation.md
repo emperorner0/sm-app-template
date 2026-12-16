@@ -1,8 +1,38 @@
-# Reconcile a reference before calling a report correct
+# Check numbers and reconcile a reference
 
-Connection verifies access, not metric definitions or freshness. Before replacing an existing dashboard, choose a completed reference period and freeze its store, calendar dates and time zone, reporting currency, selected sales channels, advertising platform and attribution window. Copy the app's scoped CSV after querying live data, and keep both references privately under `.sm/`.
+Passing tests, `pnpm check` and a successful connection check do not verify
+warehouse numbers. They do not establish definitions or freshness either. When
+you cannot compare with an independent source, report the number as unverified
+and name the comparison that remains.
 
-Start with one business period and one platform period. Record each expected total and its source field definition in a JSON reference like this:
+## Check one number
+
+1. Fix the scope: metric, store, dates in the store's time zone, sales channel or
+   ad platform, and reporting currency (with the conversion rules and
+   source-account exceptions in [money and
+   currency](data.md#money-and-currency)).
+2. Compare with the SourceMedium MCP's `query_metrics` for the same scope, or
+   with a number someone has reviewed.
+3. If they differ, explain why from the SQL and the catalog definition before
+   changing any code. A catalog formula is not an independently verified total.
+4. Without `query_metrics`, use an existing read-only BigQuery login only with
+   the person's authorization: inspect the schema, constrain the query to the
+   agreed project, store and dates, use typed parameters and a maximum bytes
+   billed. Never read or copy the app key. SourceMedium publishes the [SM
+   BigQuery Analyst skill
+   (v1.1.0)](https://github.com/source-medium/skills/tree/v1.1.0/skills/sm-bigquery-analyst)
+   for this; it uses your own `gcloud` login.
+
+## Reconcile a reference period
+
+Before replacing an existing dashboard, choose a completed reference period and
+freeze its store, calendar dates and time zone, reporting currency, selected
+sales channels, advertising platform and attribution window. Copy the app's
+scoped CSV after querying live data, and keep both references privately under
+`.sm/`.
+
+Start with one business period and one platform period. Record each expected total
+and its source field definition in a JSON reference like this:
 
 ```json
 {
@@ -31,18 +61,57 @@ Start with one business period and one platform period. Record each expected tot
 }
 ```
 
-These values are illustrative, not verified business data. Replace every scope value, expected total and definition with reviewed reference evidence. `report` is `overview`, `business` or `platforms`; use the exact exported column names. For an individual advertising platform, use its source_system value in `platform`; empty means combined platforms. An empty channel array means all channels, not an inferred brand-specific subset.
+These values are illustrative, not verified business data. Replace every scope
+value, expected total and definition with reviewed reference evidence. `report` is
+`overview`, `business`, `platforms` or `geography`; use the exact exported column
+names. For one advertising platform, use its `source_system` value in `platform`;
+empty means combined platforms. An empty channel array means all channels, not an
+inferred brand-specific subset.
 
 ```sh
 pnpm reconcile .sm/reference.json .sm/live-export.csv
 ```
 
-The command requires live data, matching scope and exactly one full-selection total. It compares decimal text exactly at up to nine fractional places, with only the tolerance you provide. Platform FLOAT64 values with greater precision or exponent notation remain unresolved; review their precision explicitly rather than silently rounding them. It writes a private `.sm/reconciliation-report.json`, prints MATCH or UNRESOLVED per measure and exits unsuccessfully for unresolved measures. A match only covers the recorded definition, scope and tolerance. It does not prove the definition was chosen correctly or establish freshness.
+The command requires live data, matching scope and exactly one full-selection
+total. It compares decimal text exactly at up to nine fractional places, with only
+the tolerance you provide. Platform FLOAT64 values with greater precision or
+exponent notation stay unresolved; review their precision rather than rounding
+them silently. It writes a private `.sm/reconciliation-report.json`, prints MATCH
+or UNRESOLVED per measure and exits with an error while any measure is
+unresolved. A match covers only the recorded definition, scope and tolerance.
 
-Investigate scope first, then field definitions, null handling, row grain, attribution windows and click measures. Do not add deduplication to platform data whose hidden breakdowns are additive. Do not alter SQL to force a reference value. Keep unresolved differences visible with the likely cause and evidence needed to close them.
+A geography reference uses `"report": "geography"`, `"grain": "day"` and an
+explicit `date_basis` of `created` or `processed`, plus `country` and `region`
+when filtered. Its CSV always names `population: valid` and must match every
+destination and date-basis field. Compare with `/geography/export` and its
+independent total, not a sum of visible map groups. Explicit processed uses the
+created date as a fallback, so a processed-only external reference is not
+equivalent.
 
-Summary order counts are published FLOAT64 measures and can differ from valid-order detail. Summary revenue and order measures count only SourceMedium's valid sales channels, as the catalog's summary metrics do, while spend counts every row; record the same definition in the reference. New and repeat purchase counts are order measures, not unique customers. Unique customer totals are not additive across periods or channel groups; CAC needs a separately reviewed customer denominator. Demand before returns uses published gross revenue after discounts. MER uses store net revenue. Platform revenue and conversions sum platform claims, which can overlap and are not deduplicated store sales.
+## Explain differences
 
-The summary reports offer independent daily, Monday-weekly and monthly grains, full-selection totals, partial edge-period labels and CSV. Summary ranges are deliberately bounded by `appConfig.summaryMaxDays`; detail views keep `dateRange.maxDays`. `defaultSalesChannels` is an optional customer-owned list, empty in the starter. Choosing All writes an explicit empty URL value so defaults cannot silently reapply. Existing one-channel links remain valid; multiple selections use a canonical JSON array in `sales_channel` and bound SQL parameters.
+Check scope first, then field definitions, null handling, row grain, attribution
+windows and click measures. Do not add deduplication to platform data whose hidden
+breakdowns are additive. Do not change SQL to force a reference value. Keep
+unresolved differences visible with the likely cause and the evidence needed to
+close them.
 
-Geography references use `report: "geography"`, `grain: "day"`, and an explicit `date_basis: "created" | "processed"`; include `country` and `region` when filtered. Its CSV always names `population: valid` and must match every destination and date-basis field. Explicit processed uses the catalog's created-date fallback; a processed-only external reference is not equivalent. Use the new `/geography/export` endpoint and its independent total, not a sum of visible map groups. A missing or empty authorized reference remains unresolved.
+- Summary order counts are published FLOAT64 measures and can differ from
+  valid-order detail. New and repeat purchase counts are order measures, not
+  unique customers.
+- Summary order measures count valid [sales
+  channels](data.md#sales-channels-and-ad-platforms) only and spend counts every
+  row; record the same definition in the reference.
+- Unique customer totals are not additive across periods or channel groups; CAC
+  needs a separately reviewed customer denominator.
+- Demand before returns is published gross revenue after discounts. MER uses
+  store net revenue. Platform revenue and conversions add platform claims, which
+  can overlap and are not deduplicated store sales.
+
+## Demo warehouse
+
+SourceMedium's demo warehouse masks numeric metric columns, including summary
+order counts, without multiplying order rows. Demo summary orders therefore need
+not match a count of valid order rows. Compare Overview with the catalog's summary
+metrics for the same store, dates and every channel, and never divide by a fixed
+factor or apply a demo adjustment to customer queries.
