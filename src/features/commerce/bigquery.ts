@@ -58,8 +58,8 @@ const closedTicket = "LOWER(ticket_status) = 'closed' AND ticket_closed_at IS NO
 /**
  * History tables are partitioned by a UTC time (creation, or an order's processing). A local date is within a
  * day of the UTC one, so these bounds keep every record whose time falls on the period's days widened by
- * `before` and `after` days, and let the warehouse skip other months. They match the Metabase template's
- * @since_filter and @in_filter.
+ * `before` and `after` days, and let the warehouse skip other months. The Metabase template's local_day_cover
+ * widens its Date filter the same way.
  */
 const utcSince = (column: string, before = 1) => `${column} >= TIMESTAMP_SUB(TIMESTAMP(@from), INTERVAL ${before} DAY)`;
 const utcNear = (column: string, before = 1, after = 1) =>
@@ -367,7 +367,7 @@ GROUP BY day HAVING COUNT(sm_ticket_key)>0 OR ANY_VALUE(close_gaps.closed_withou
     // runningMedian() explains the rule. A ticket still waits for its first reply while it has none and
     // is not closed; a ticket closed without one has no reply time, so it leaves the median. The cutoff reads
     // tickets created since the day before the period, so older partitions are skipped; while a store still
-    // receives tickets, they hold its latest activity. The Metabase template uses the same cutoff.
+    // receives tickets, they hold its latest activity. The Metabase template reads every ticket the store has.
     "first-reply": `WITH recent AS (
  SELECT sm_store_id,sm_ticket_key,source_system,ticket_created_at,ticket_created_at_local_datetime,ticket_communication_channel,ticket_status,is_ticket_from_agent,is_ticket_spam,
   ${observedUntil("ticket_created_at", "ticket_updated_at", "ticket_closed_at", "ticket_last_message_at")} AS observed_until
@@ -411,8 +411,9 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
     // runningMedian() explains the rule. An order still waits for its first shipment while it has none
     // and is open in the fulfillment queue; any other order without one (fulfilled with no time, or with
     // nothing left to ship) has no duration, and a shipment before creation is invalid, so they leave it.
-    // The cutoff reads orders created since the day before the period, as the Metabase template does: the
-    // table is clustered by creation time within each status, so older orders are skipped.
+    // The cutoff reads orders created since the day before the period, as first reply does with tickets: the
+    // table is clustered by creation time within each status, so older orders are skipped. The Metabase
+    // template reads every order the store has.
     "shipping-speed": `WITH store_orders AS (
  SELECT order_created_at, first_fulfilled_at, first_in_transit_at, first_delivered_at, order_fulfillment_status, fulfillable_quantity,
   ${observedUntil("order_created_at", "first_fulfilled_at", "first_in_transit_at", "first_delivered_at")} AS observed_until

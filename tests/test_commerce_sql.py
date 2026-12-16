@@ -790,8 +790,9 @@ def unbounded_reads(key):
             where = select.args.get("where")
             if where is not None and bounds(where.this, columns):
                 break
-            # A wrapping query bounds the same rows through the names this one projects them as.
-            if not isinstance(select.parent, exp.Subquery):
+            # A wrapping query bounds the same rows through the names this one projects them as, unless
+            # this one computes a window: BigQuery reads every row the window spans before the filter.
+            if not isinstance(select.parent, exp.Subquery) or select.find(exp.Window):
                 select = None
                 break
             columns = {projection.alias_or_name for projection in select.expressions
