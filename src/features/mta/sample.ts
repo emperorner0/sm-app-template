@@ -1,0 +1,243 @@
+/**
+ * Synthetic purchase journeys, aggregated the way the live statements aggregate them, so
+ * the sample's sections agree with each other as the warehouse's do. Never customer data.
+ */
+import { fromUnits } from "@/lib/data/decimal";
+import { datesInRange, type ReportFilters } from "@/lib/filters";
+import { samplePaidSource } from "@/lib/sample/ad-delivery";
+import { randomInt, seededRandom } from "@/lib/sample/random";
+import { SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
+import type { ModelFilters } from "./queries";
+import {
+  DEPTH_CAP,
+  MAX_ADS,
+  MAX_NAMED_VALUES,
+  MTA_DIMENSIONS,
+  type Ad,
+  type Credit,
+  type Days,
+  type Depth,
+  type Health,
+  type MtaDimension,
+} from "./rows";
+
+const PURCHASES_PER_DAY = 40;
+const MAX_TOUCHES = 4;
+const MAX_DAYS = 21;
+const MIN_ORDER_CENTS = 2_500;
+const MAX_ORDER_CENTS = 18_000;
+const CENTS = 100;
+/** Synthetic credit: a fixed share of platform revenue per model. */
+const MODEL_SHARE = { first: 0.55, linear: 0.6, last: 0.62 } as const;
+/** Most sample purchases come from the first tracking source. */
+const PRIMARY_SOURCE_SHARE = 0.9;
+/** How likely a purchase has at least one touch of the dimension. */
+const ATTRIBUTABLE_SHARE: Record<MtaDimension, number> = {
+  marketing_channel: 0.6,
+  ad: 0.3,
+  campaign: 0.35,
+  ad_group: 0.32,
+  landing_page: 0.9,
+  email_sms: 0.4,
+};
+const VALUES: Record<MtaDimension, readonly string[]> = {
+  marketing_channel: ["meta", "google_search_non_brand", "organic_search", "affiliate", "email", "tiktok"],
+  ad: ["UGC | evergreen", "Static | test", "Founder video", "Bundle carousel"],
+  campaign: ["Prospecting – Broad", "Performance Max", "Spark Ads – Creators", "Pinterest Shopping"],
+  ad_group: ["Core audience | 30d", "Expansion | 90d", "Lookalike 1%"],
+  landing_page: ["/", "/products/starter-kit", "/collections/best-sellers", "/pages/quiz"],
+  email_sms: ["Welcome flow", "Abandoned cart", "Weekly newsletter", "SMS promo"],
+};
+
+type Journey = { source: string; cents: bigint; touches: Record<MtaDimension, string[]>; days: number };
+
+function sampleJourneys(storeId: string, range: ReportFilters["range"]): Journey[] {
+  const scale = SAMPLE_STORE_SCALE.get(storeId);
+  if (scale === undefined) return [];
+  return datesInRange(range).flatMap((date) =>
+    Array.from({ length: Math.round(PURCHASES_PER_DAY * scale) }, (_, index) => {
+      const random = seededRandom(`mta|${storeId}|${date}|${index}`);
+      const touches = Object.fromEntries(
+        MTA_DIMENSIONS.map(({ value }) => {
+          const length = random() < ATTRIBUTABLE_SHARE[value] ? randomInt(random, 1, MAX_TOUCHES) : 0;
+          const pool = VALUES[value];
+          return [value, Array.from({ length }, () => pool[randomInt(random, 0, pool.length - 1)] ?? "")];
+        }),
+      ) as Record<MtaDimension, string[]>;
+      return {
+        source: random() < PRIMARY_SOURCE_SHARE ? "elevar" : "ga4",
+        cents: BigInt(randomInt(random, MIN_ORDER_CENTS, MAX_ORDER_CENTS)),
+        touches,
+        days: randomInt(random, 0, MAX_DAYS),
+      };
+    }),
+  );
+}
+
+const money = (cents: bigint) => fromUnits(cents * 10_000_000n);
+const sumCents = (journeys: readonly Journey[]) => journeys.reduce((total, journey) => total + journey.cents, 0n);
+const distinctValues = (touches: readonly string[]) => new Set(touches).size;
+
+export function sampleHealth(filters: ReportFilters): Health[] {
+  const journeys = sampleJourneys(filters.storeId, filters.range);
+  const sources = [...new Set(journeys.map((journey) => journey.source))];
+  return sources
+    .map((source) => {
+      const mine = journeys.filter((journey) => journey.source === source);
+      const byDimension = Object.fromEntries(
+        MTA_DIMENSIONS.flatMap(({ value }) => {
+          const attributable = mine.filter((journey) => journey.touches[value].length > 0);
+          return [
+            [`${value}_purchases`, BigInt(attributable.length)],
+            [`${value}_revenue`, money(sumCents(attributable))],
+          ];
+        }),
+      );
+      return { source_system: source, purchases: BigInt(mine.length), revenue: money(sumCents(mine)), ...byDimension };
+    })
+    .sort((a, b) => Number(b.purchases - a.purchases)) as Health[];
+}
+
+function modeled(filters: ModelFilters): Journey[] {
+  return sampleJourneys(filters.storeId, filters.range).filter(
+    (journey) =>
+      journey.touches[filters.dimension].length > 0 &&
+      distinctValues(journey.touches[filters.dimension]) >= filters.minValues,
+  );
+}
+
+export function sampleDepth(filters: ModelFilters): Depth[] {
+  const journeys = modeled(filters);
+  const depth = (journey: Journey) => Math.min(distinctValues(journey.touches[filters.dimension]), DEPTH_CAP);
+  return [...new Set(journeys.map(depth))]
+    .sort((a, b) => a - b)
+    .map((value) => {
+      const mine = journeys.filter((journey) => depth(journey) === value);
+      return { distinct_values: BigInt(value), purchases: BigInt(mine.length), revenue: money(sumCents(mine)) };
+    });
+}
+
+type Tally = {
+  first: bigint;
+  linear: number;
+  last: bigint;
+  firstCount: bigint;
+  linearCount: number;
+  lastCount: bigint;
+};
+
+export function sampleCredit(filters: ModelFilters): Credit[] {
+  const tallies = new Map<string, Tally>();
+  const add = (value: string, change: Partial<Tally>) => {
+    const tally = tallies.get(value) ?? {
+      first: 0n,
+      linear: 0,
+      last: 0n,
+      firstCount: 0n,
+      linearCount: 0,
+      lastCount: 0n,
+    };
+    tallies.set(value, {
+      first: tally.first + (change.first ?? 0n),
+      linear: tally.linear + (change.linear ?? 0),
+      last: tally.last + (change.last ?? 0n),
+      firstCount: tally.firstCount + (change.firstCount ?? 0n),
+      linearCount: tally.linearCount + (change.linearCount ?? 0),
+      lastCount: tally.lastCount + (change.lastCount ?? 0n),
+    });
+  };
+  for (const journey of modeled(filters)) {
+    const touches = journey.touches[filters.dimension];
+    const share = 1 / touches.length;
+    add(touches[0] ?? "", { first: journey.cents, firstCount: 1n });
+    add(touches.at(-1) ?? "", { last: journey.cents, lastCount: 1n });
+    for (const touch of touches) add(touch, { linear: (Number(journey.cents) * share) / CENTS, linearCount: share });
+  }
+  const ranked = [...tallies.entries()].sort(([a, x], [b, y]) => y.linear - x.linear || a.localeCompare(b));
+  return rollUp(ranked, (value, rows) => ({
+    dimension_value: value,
+    first_revenue: money(rows.reduce((total, [, row]) => total + row.first, 0n)),
+    linear_revenue: rows.reduce((total, [, row]) => total + row.linear, 0),
+    last_revenue: money(rows.reduce((total, [, row]) => total + row.last, 0n)),
+    first_conversions: rows.reduce((total, [, row]) => total + row.firstCount, 0n),
+    linear_conversions: rows.reduce((total, [, row]) => total + row.linearCount, 0),
+    last_conversions: rows.reduce((total, [, row]) => total + row.lastCount, 0n),
+    value_count: BigInt(rows.length),
+  }));
+}
+
+export function sampleDays(filters: ModelFilters): Days[] {
+  const groups = Map.groupBy(modeled(filters), (journey) => journey.touches[filters.dimension][0] ?? "Unknown");
+  const ranked = [...groups.entries()].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b));
+  return rollUp(ranked, (value, rows) => {
+    const journeys = rows.flatMap(([, mine]) => mine);
+    return {
+      first_value: value,
+      purchases: BigInt(journeys.length),
+      total_days: BigInt(journeys.reduce((total, journey) => total + journey.days, 0)),
+      revenue: money(sumCents(journeys)),
+      value_count: BigInt(rows.length),
+    };
+  });
+}
+
+/** Named rows up to MAX_NAMED_VALUES + 1; past that, the rest share one row with a null value. */
+function rollUp<T, R>(ranked: [string, T][], build: (value: string | null, rows: [string, T][]) => R): R[] {
+  if (ranked.length <= MAX_NAMED_VALUES + 1) return ranked.map((row) => build(row[0], [row]));
+  return [
+    ...ranked.slice(0, MAX_NAMED_VALUES).map((row) => build(row[0], [row])),
+    build(null, ranked.slice(MAX_NAMED_VALUES)),
+  ];
+}
+
+/** Ad-level credit from the sample's paid delivery: brand campaigns get none, as in the warehouse. */
+export function sampleAds(filters: ReportFilters): { rows: Ad[]; truncated: boolean } {
+  const rows = samplePaidSource(filters.storeId, filters.range).filter((row) => row.campaign.tactic !== "Brand");
+  const groups = Map.groupBy(rows, (row) => `${row.source_system}|${row.campaign.id}|${row.names.ad}`);
+  const ads = [...groups.entries()].map(([key, mine]) => {
+    const [first] = mine;
+    const spend = mine.reduce((total, row) => total + row.spendCents, 0n);
+    const platform = mine.reduce((total, row) => total + row.platformRevenue, 0);
+    return {
+      source: first?.source_system ?? null,
+      ad_id: key,
+      ad_name: first?.names.ad ?? null,
+      campaign: first?.campaign.name ?? null,
+      tactic: first?.campaign.tactic.toLowerCase() ?? null,
+      image_url: null,
+      spendCents: spend,
+      platformRevenue: platform,
+    };
+  });
+  const sorted = ads.toSorted((a, b) => Number(b.spendCents - a.spendCents) || a.ad_id.localeCompare(b.ad_id));
+  const creditCents = (platform: number, share: number) => BigInt(Math.round(platform * share * CENTS));
+  const listed = sorted.map((ad) => ({
+    platform: ad.source,
+    ad_id: ad.ad_id,
+    ad_name: ad.ad_name,
+    campaign: ad.campaign,
+    tactic: ad.tactic,
+    image_url: ad.image_url,
+    spend: money(ad.spendCents),
+    first_revenue: money(creditCents(ad.platformRevenue, MODEL_SHARE.first)),
+    linear_revenue: Number(creditCents(ad.platformRevenue, MODEL_SHARE.linear)) / CENTS,
+    last_revenue: money(creditCents(ad.platformRevenue, MODEL_SHARE.last)),
+    platform_revenue: ad.platformRevenue,
+  }));
+  const totals = {
+    total_spend: money(sorted.reduce((total, ad) => total + ad.spendCents, 0n)),
+    total_first_revenue: money(
+      sorted.reduce((total, ad) => total + creditCents(ad.platformRevenue, MODEL_SHARE.first), 0n),
+    ),
+    total_linear_revenue: listed.reduce((total, ad) => total + (ad.linear_revenue ?? 0), 0),
+    total_last_revenue: money(
+      sorted.reduce((total, ad) => total + creditCents(ad.platformRevenue, MODEL_SHARE.last), 0n),
+    ),
+    total_platform_revenue: listed.reduce((total, ad) => total + (ad.platform_revenue ?? 0), 0),
+    ad_count: BigInt(listed.length),
+  };
+  return {
+    rows: listed.slice(0, MAX_ADS).map((ad) => ({ ...ad, ...totals })),
+    truncated: listed.length > MAX_ADS,
+  };
+}

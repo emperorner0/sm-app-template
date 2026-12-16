@@ -1,0 +1,351 @@
+import { ChartCard, type ChartDatum } from "@/components/charts/chart-card";
+import { CardImage } from "@/components/patterns/card-image";
+import { DataTable, type DataTableColumn, type DataTableRow } from "@/components/patterns/data-table";
+import { KpiCard, kpiStrip } from "@/components/patterns/kpi-card";
+import { SectionHeader } from "@/components/patterns/section-header";
+import { decimalToNumber, ratio, shareOfPositiveTotal, sumDecimals } from "@/lib/data/decimal";
+import { formatCount, formatLabel, formatMeasure, formatMultiple, formatShare, moneyAxis } from "@/lib/format";
+import { MAX_ADS, MTA_DIMENSIONS, type Ad, type Credit, type Days, type Depth, type Health } from "./rows";
+import { DEPTH_CAP } from "./rows";
+
+type Money = (value: string | number | null) => string;
+/** The chart shows this many values; the table lists them all. */
+const CHART_VALUES = 10;
+
+const right = (key: string, header: string, definition?: string): DataTableColumn => ({
+  key,
+  header,
+  align: "right",
+  definition,
+});
+const cell = (display: string, sort: string | number | bigint | null) => ({ display, sort });
+const amount = (value: string | null) => decimalToNumber(value);
+const rollupLabel = (count: bigint) => `All other values (${formatCount(count)})`;
+
+export function HealthView({ heading, rows, money }: { heading: string; rows: Health[]; money: Money }) {
+  const purchases = rows.reduce((total, row) => total + row.purchases, 0n);
+  const revenue = sumDecimals(rows.map((row) => row.revenue));
+  const table: DataTableRow[] = MTA_DIMENSIONS.map(({ value, label }) => {
+    const count = rows.reduce((total, row) => total + row[`${value}_purchases`], 0n);
+    const dimensionRevenue = sumDecimals(rows.map((row) => row[`${value}_revenue`]));
+    return {
+      id: value,
+      cells: {
+        dimension: cell(label, label),
+        purchases: cell(formatCount(count), count),
+        purchase_share: cell(formatShare(ratio(Number(count), Number(purchases))), Number(count)),
+        revenue: cell(money(dimensionRevenue), amount(dimensionRevenue)),
+        revenue_share: cell(formatShare(shareOfPositiveTotal(dimensionRevenue, revenue)), amount(dimensionRevenue)),
+      },
+    };
+  });
+  const sources: DataTableRow[] = rows.map((row) => ({
+    id: row.source_system ?? "(none)",
+    cells: {
+      source: cell(formatLabel(row.source_system), row.source_system),
+      purchases: cell(formatCount(row.purchases), row.purchases),
+      purchase_share: cell(formatShare(ratio(Number(row.purchases), Number(purchases))), row.purchases),
+      revenue: cell(money(row.revenue), amount(row.revenue)),
+    },
+  }));
+  return (
+    <div className="flex flex-col gap-4">
+      <SectionHeader
+        title={heading}
+        description="How many tracked purchases each dimension can credit. A dimension can credit a purchase when its journey has a valid touch of that dimension."
+      />
+      <div className={`${kpiStrip} sm:grid-cols-2`}>
+        <KpiCard
+          label="Tracked purchases"
+          value={formatCount(purchases)}
+          description="Purchases the event tracking recorded in these dates, by purchase date. This is not the order count."
+        />
+        <KpiCard
+          label="Tracked purchase revenue"
+          value={money(revenue)}
+          description="Order revenue of the tracked purchases, as the journeys table carries it."
+        />
+      </div>
+      <DataTable
+        caption="Attributable purchases by dimension"
+        columns={[
+          { key: "dimension", header: "Dimension" },
+          right("purchases", "Attributable purchases"),
+          right("purchase_share", "Share of tracked purchases"),
+          right("revenue", "Attributable revenue"),
+          right("revenue_share", "Share of tracked revenue"),
+        ]}
+        rows={table}
+        paginate={false}
+      />
+      {sources.length > 1 && (
+        <DataTable
+          caption="Tracked purchases by tracking source"
+          columns={[
+            { key: "source", header: "Tracking source" },
+            right("purchases", "Tracked purchases"),
+            right("purchase_share", "Share"),
+            right("revenue", "Revenue"),
+          ]}
+          rows={sources}
+          paginate={false}
+        />
+      )}
+    </div>
+  );
+}
+
+export function ModelView({
+  heading,
+  dimension,
+  depth,
+  credit,
+  money,
+  currency,
+}: {
+  heading: string;
+  dimension: string;
+  depth: Depth[];
+  credit: Credit[];
+  money: Money;
+  currency: string | null;
+}) {
+  const purchases = depth.reduce((total, row) => total + row.purchases, 0n);
+  const revenue = sumDecimals(depth.map((row) => row.revenue));
+  const valueLabel = (row: Credit) => row.dimension_value ?? rollupLabel(row.value_count);
+  const chart: ChartDatum[] = credit
+    .filter((row) => row.dimension_value !== null)
+    .slice(0, CHART_VALUES)
+    .map((row) => ({
+      label: valueLabel(row),
+      first: amount(row.first_revenue),
+      linear: row.linear_revenue,
+      last: amount(row.last_revenue),
+    }));
+  const table: DataTableRow[] = credit.map((row) => ({
+    id: row.dimension_value ?? "(all other values)",
+    cells: {
+      value: cell(valueLabel(row), row.dimension_value),
+      first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
+      linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
+      last_revenue: cell(money(row.last_revenue), amount(row.last_revenue)),
+      first_conversions: cell(formatCount(row.first_conversions), row.first_conversions),
+      linear_conversions: cell(formatMeasure(row.linear_conversions), row.linear_conversions),
+      last_conversions: cell(formatCount(row.last_conversions), row.last_conversions),
+    },
+  }));
+  const depthRows: DataTableRow[] = depth.map((row) => ({
+    id: String(row.distinct_values),
+    cells: {
+      depth: cell(
+        Number(row.distinct_values) >= DEPTH_CAP ? `${DEPTH_CAP} or more` : formatCount(row.distinct_values),
+        row.distinct_values,
+      ),
+      purchases: cell(formatCount(row.purchases), row.purchases),
+      share: cell(formatShare(ratio(Number(row.purchases), Number(purchases))), row.purchases),
+      revenue: cell(money(row.revenue), amount(row.revenue)),
+    },
+  }));
+  return (
+    <div className="flex flex-col gap-4">
+      <SectionHeader
+        title={`${heading}: ${dimension.toLowerCase()}`}
+        description={`Each model's credit for purchases that ${dimension.toLowerCase()} can attribute. First touch gives a purchase to its first valid touch, last touch to its last, and linear splits it evenly across its touches.`}
+      />
+      <div className={`${kpiStrip} sm:grid-cols-2`}>
+        <KpiCard
+          label="Modeled purchases"
+          value={formatCount(purchases)}
+          description="Tracked purchases the selected dimension can attribute, with at least the minimum number of distinct values."
+        />
+        <KpiCard
+          label="Attributable revenue"
+          value={money(revenue)}
+          description="Order revenue of the modeled purchases. Each model divides this same revenue."
+        />
+      </div>
+      <ChartCard
+        title={`Revenue credit by ${dimension.toLowerCase()}`}
+        description={`The ${CHART_VALUES} values with the most linear credit.`}
+        definition="Last-touch credit counts only purchases in this population, so it can be lower than the ad report's last-touch total."
+        kind="bar"
+        horizontal
+        series={[
+          { key: "first", label: "First touch", color: "var(--chart-1)" },
+          { key: "linear", label: "Linear", color: "var(--chart-2)" },
+          { key: "last", label: "Last touch", color: "var(--chart-3)" },
+        ]}
+        data={chart}
+        categoryHeader={dimension}
+        valueFormat={moneyAxis(currency)}
+        tableView={
+          <DataTable
+            caption={`Credit by ${dimension.toLowerCase()}`}
+            columns={[
+              { key: "value", header: dimension },
+              right("first_revenue", "First-touch revenue"),
+              right("linear_revenue", "Linear revenue"),
+              right("last_revenue", "Last-touch revenue"),
+              right("first_conversions", "First-touch purchases"),
+              right(
+                "linear_conversions",
+                "Linear purchases",
+                "Linear credit splits a purchase, so this can be fractional.",
+              ),
+              right("last_conversions", "Last-touch purchases"),
+            ]}
+            rows={table}
+            defaultSortLabel="Linear revenue, highest first"
+          />
+        }
+      />
+      <DataTable
+        caption="Modeled purchases by distinct values in the journey"
+        columns={[
+          { key: "depth", header: "Distinct values" },
+          right("purchases", "Purchases"),
+          right("share", "Share"),
+          right("revenue", "Revenue"),
+        ]}
+        rows={depthRows}
+        paginate={false}
+      />
+    </div>
+  );
+}
+
+export function DaysView({
+  heading,
+  dimension,
+  rows,
+  money,
+}: {
+  heading: string;
+  dimension: string;
+  rows: Days[];
+  money: Money;
+}) {
+  const table: DataTableRow[] = rows.map((row) => {
+    const average = ratio(Number(row.total_days), Number(row.purchases));
+    return {
+      id: row.first_value ?? "(all other values)",
+      cells: {
+        value: cell(row.first_value ?? rollupLabel(row.value_count), row.first_value),
+        purchases: cell(formatCount(row.purchases), row.purchases),
+        average: cell(formatMeasure(average), average),
+        revenue: cell(money(row.revenue), amount(row.revenue)),
+      },
+    };
+  });
+  return (
+    <div className="flex flex-col gap-4">
+      <SectionHeader
+        title={heading}
+        description={`How long modeled purchases took from their first valid ${dimension.toLowerCase()} touch, by that first-touch value.`}
+      />
+      <DataTable
+        caption={`Days to conversion by first-touch ${dimension.toLowerCase()}`}
+        columns={[
+          { key: "value", header: `First-touch ${dimension.toLowerCase()}` },
+          right("purchases", "Purchases"),
+          right("average", "Average days", "Days from the first valid touch to the purchase, averaged over purchases."),
+          right("revenue", "Revenue"),
+        ]}
+        rows={table}
+      />
+    </div>
+  );
+}
+
+function AdThumbnail({ src }: { src: string | null }) {
+  return (
+    <span aria-hidden className="flex size-10 shrink-0 overflow-hidden rounded-md bg-muted">
+      {src && <CardImage src={src} alt="" fallback={null} className="size-full object-cover" />}
+    </span>
+  );
+}
+
+export function AdsView({
+  heading,
+  data,
+  money,
+}: {
+  heading: string;
+  data: { rows: Ad[]; truncated: boolean };
+  money: Money;
+}) {
+  const [first] = data.rows;
+  const spend = amount(first?.total_spend ?? null);
+  const roas = (value: number | null, cost: number | null) => formatMultiple(ratio(value, cost));
+  const table: DataTableRow[] = data.rows.map((row) => ({
+    id: `${row.platform}|${row.ad_id}`,
+    cells: {
+      ad: {
+        ...cell(row.ad_name ?? "Unnamed ad", row.ad_name ?? row.ad_id),
+        leading: <AdThumbnail src={row.image_url} />,
+        secondary: row.ad_id,
+      },
+      platform: cell(formatLabel(row.platform), row.platform),
+      campaign: cell(row.campaign ?? "—", row.campaign),
+      tactic: cell(formatLabel(row.tactic), row.tactic),
+      spend: cell(money(row.spend), amount(row.spend)),
+      first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
+      linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
+      last_revenue: cell(money(row.last_revenue), amount(row.last_revenue)),
+      linear_roas: cell(roas(row.linear_revenue, amount(row.spend)), ratio(row.linear_revenue, amount(row.spend))),
+      platform_revenue: cell(money(row.platform_revenue), row.platform_revenue),
+    },
+  }));
+  return (
+    <div className="flex flex-col gap-4">
+      <SectionHeader
+        title={heading}
+        description={`Ad-level credit for non-brand ads, by the date of the credited touch, beside spend and what the platform reports. The list keeps the ${MAX_ADS} ads with the most spend; the totals cover all ${formatCount(first?.ad_count ?? 0n)}.`}
+      />
+      <div className={`${kpiStrip} sm:grid-cols-2 lg:grid-cols-4`}>
+        <KpiCard
+          label="Ad spend"
+          value={money(first?.total_spend ?? null)}
+          description="Spend on ad-level, non-brand rows."
+        />
+        <KpiCard
+          label="First-touch ROAS"
+          value={roas(amount(first?.total_first_revenue ?? null), spend)}
+          description="First-touch revenue credit divided by ad spend."
+        />
+        <KpiCard
+          label="Linear ROAS"
+          value={roas(first?.total_linear_revenue ?? null, spend)}
+          description="Linear revenue credit divided by ad spend."
+        />
+        <KpiCard
+          label="Last-touch ROAS"
+          value={roas(amount(first?.total_last_revenue ?? null), spend)}
+          description="Last-touch revenue credit divided by ad spend."
+        />
+      </div>
+      <DataTable
+        caption="Ads by spend"
+        columns={[
+          { key: "ad", header: "Ad" },
+          { key: "platform", header: "Platform" },
+          { key: "campaign", header: "Campaign" },
+          { key: "tactic", header: "Tactic" },
+          right("spend", "Spend"),
+          right("first_revenue", "First-touch revenue"),
+          right("linear_revenue", "Linear revenue"),
+          right("last_revenue", "Last-touch revenue"),
+          right("linear_roas", "Linear ROAS"),
+          right(
+            "platform_revenue",
+            "Platform-reported revenue",
+            "What the ad platform reports with its own attribution window; not comparable one to one.",
+          ),
+        ]}
+        rows={table}
+        truncated={data.truncated}
+        defaultSortLabel="Spend, highest first"
+      />
+    </div>
+  );
+}

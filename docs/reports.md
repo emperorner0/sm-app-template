@@ -287,6 +287,29 @@ conversion may fall outside those dates. Check the credit scope before reading a
 row as ad-level. Platform conversions can overlap. Journeys and paid credit come
 from experimental models, and a section says so when yours does not publish them.
 
+## Multi-touch attribution
+
+`/multi-touch-attribution` reads the experimental purchase-journey and ad
+attribution models. Its dates are purchase dates, except **Ad creatives**, which
+dates credit by the touch. **Attribution health** counts tracked purchases (one
+purchase event each, not orders) and how many each of the six dimensions can
+credit: a journey with a valid touch of that dimension.
+
+**Model dimension** and **Minimum distinct values** choose the modeled purchases:
+those the dimension can credit, with a single purchase event, that touched at
+least that many distinct values. **Credit by model**, its depth table and **Days
+to conversion** all count that one population, so their purchases agree. Each
+model divides the same revenue, so do not add the columns. Last-touch credit can
+reach purchases the dimension cannot otherwise credit; this view leaves those
+out, so its last-touch totals can be lower than the ad report's. Linear credit
+and platform revenue are FLOAT64. Lists show 99 values and sum the rest into one
+row.
+
+**Ad creatives** keeps ad-level rows outside brand campaigns and lists the 200
+ads with the most spend; its totals and ROAS cover every ad. Platform-reported
+revenue uses the platform's own window, so it is shown beside the models, not
+compared with them.
+
 ## Templates and Explore your data
 
 **Templates** (`/templates`) are a destination view plus fixed URL parameters

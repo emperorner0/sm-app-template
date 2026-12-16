@@ -60,7 +60,8 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
   const content = cell.leading ? (
     <div className="flex min-w-0 items-center gap-3">
       {cell.leading}
-      <span className="min-w-0">{cell.display}</span>
+      {/* The first column is capped and a table cell ignores max-width, so a long unspaced name (an ad name, a SKU) breaks to fit instead of spilling into the next column. */}
+      <span className="min-w-0 wrap-anywhere">{cell.display}</span>
     </div>
   ) : cell.tone ? (
     <span className={cn("font-medium", CHANGE_TONE_CLASS[cell.tone])}>{cell.display}</span>
