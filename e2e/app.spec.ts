@@ -709,6 +709,14 @@ test("connection checks reject cross-origin requests", async ({ request }) => {
   expect(response.headers()["cache-control"]).toContain("no-store");
 });
 
+test("sample mode offers both ways to connect your data", async ({ page }) => {
+  await page.goto("/connection");
+  const connect = page.getByRole("region", { name: "Connect this app" });
+  await expect(connect).toContainText("pnpm signin");
+  await expect(connect).toContainText("Host it yourself on the Reporting App");
+  await expect(connect).toContainText("SM_CONNECTION");
+});
+
 test("connection failures can be retried without leaving stale success on screen", async ({ page }) => {
   await page.goto("/connection");
   await page.route("**/connection/check", (route) => route.fulfill({ status: 503, body: "Unavailable" }), { times: 1 });

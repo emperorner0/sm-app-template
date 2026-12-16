@@ -1,8 +1,9 @@
 # Starter prompts
 
-**Getting started in Codex Cloud or Claude Code in the cloud?** Use the
-[shared starter message](cloud.md#your-first-message-in-either-agent).
-Both agents follow the same [preview and publish loop](cloud.md#4-change-review-publish).
+**Getting started in Codex Cloud or Claude Code in the cloud?** For a hosted
+app, follow [cloud agents](managed.md#cloud-agents). For a copy you deploy
+yourself, use the [shared starter message](cloud.md#your-first-message-in-either-agent)
+and the [preview and publish loop](cloud.md#4-change-review-publish).
 
 For anything about a page you are looking at, use **Vibe code** in the app's
 top bar. Choose the kind of help you need first, because it decides whether the
@@ -82,40 +83,40 @@ its filter context is unavailable.
 The prompts below cover work that starts outside a page.
 
 Copy one into your coding agent. These are starting instructions, not proven
-end-to-end onboarding flows. "Connect my data" needs an already provisioned
-app block issued by a workspace editor or admin from SourceMedium's Dashboards page. "Check a number" needs an
-independent, authorized source; a passing code check does not validate a metric.
+end-to-end onboarding flows. "Connect my data" is for a copy you host yourself;
+[hosted apps](managed.md) need no connection setup. "Check a number" needs an independent, authorized source; a passing code
+check does not validate a metric.
 
 ## Connect my data
 
-**You provide:** an app-specific block, entered privately in Cloudflare runtime settings
-(or the previews' Development block in cloud environment settings; `.env.local` for local development).
+**You provide:** your app block ([get your keys](connect.md#get-your-keys)), entered privately in Cloudflare runtime
+settings (or the previews' Development block in cloud environment settings;
+`.env.local` for local development).
 **Expected result:** a verified live connection, or a clear explanation of the missing prerequisite.
 
 ```text
-Help me connect this app to my SourceMedium warehouse. Follow docs/connect.md.
-If the app is hosted, use "Connect a hosted app": I will enter the block in
-Cloudflare's production runtime settings myself. Do not ask me to create a
-local file, run a terminal command, or give you the key. Help verify sign-in,
-Live data, and the intended store on the hosted app. Guide me through
-Live data → Check connection; I can share its safe report here. If I need a
-block, direct a workspace editor or admin to Dashboards in SourceMedium, not Google Cloud.
+Help me connect my deployed copy of this app to my SourceMedium warehouse.
+Follow docs/connect.md. I will enter the block in
+Cloudflare's production runtime settings myself. Do not ask me to create a local
+file, run a terminal command, or give you the key. Help verify sign-in, Live
+data, and the intended store on the deployed app. Guide me through Live data →
+Check connection; I can share its safe report here. If I have no key, walk me
+through "Get your keys" in docs/connect.md and keep sample mode until I have one;
+do not invent a configuration block.
 Connect protected previews too, following docs/cloud.md#connect-preview-data;
 use Production for the live site and Development for previews and debugging.
 For cloud-agent debugging, follow docs/cloud.md#debug-with-live-data. I will
 enter the same Development app block in environment settings and authorize
 read-only warehouse checks. Then run pnpm diagnose and the relevant schema and
 live tests yourself. For local development, I will fill .env.local privately;
-run pnpm diagnose without reading that file. Never print environment values.
-Never ask for secrets in chat. If provisioning is unavailable, explain that prerequisite and
-keep sample mode; do not invent a configuration block. Store names, brand groups,
-time zones and reporting currency come from dim_stores automatically. Use
-storeLabels or reportingCurrencies only for a deliberate display override.
-Leave missing or invalid currency codes unlabeled. Do not infer a currency from
-the locale or add client-side FX.
-If sources differ, resolve that upstream before trusting combined totals or
-MER. Run pnpm check and report separately whether live connection was actually
-verified.
+run pnpm diagnose without reading that file. Never print environment values or
+ask for secrets in chat. Store names, brand groups, time zones and reporting
+currency come from dim_stores automatically. Use storeLabels or
+reportingCurrencies only for a deliberate display override. Leave missing or
+invalid currency codes unlabeled. Do not infer a currency from the locale or add
+client-side FX. If sources differ, resolve that upstream before trusting
+combined totals or MER. Run pnpm check and report separately whether the live
+connection was actually verified.
 ```
 
 ## Rebrand it
@@ -174,20 +175,11 @@ any SQL. Keep sample.ts in the same shape, and run pnpm check.
 
 ```text
 The <metric> on the <view> page shows <value> for <store> from <date> to
-<date>. Check it against the SourceMedium MCP's query_metrics for the same
-store and dates. If they differ, explain why from the SQL and the catalog
-definition, without changing anything yet. Do not treat a catalog formula as
-an independently verified total. Match the reporting currency as well as the
-metric and dates; check conversion status and source-account exceptions in
-docs/data.md. If query_metrics is unavailable, say the comparison needs another
-independent, authorized source. Use an existing
-read-only BigQuery login only with my authorization, after inspecting the
-schema; constrain the query to the agreed project, store and dates, use typed
-parameters and a maximum bytes billed limit. Never read or copy the app key.
-If neither source is available, report the comparison as unverified. For demo
-data, check whether privacy masking scales metric columns without multiplying
-rows before comparing summary counts with order-row counts. Run pnpm check
-and report it separately from the numerical comparison.
+<date>. Check it as docs/reconciliation.md "Check one number" describes, against
+the same store, dates, filters and reporting currency. If the numbers differ,
+explain why before changing anything. If you have no independent, authorized
+source, report the comparison as unverified. Run pnpm check and report it
+separately from the numerical comparison.
 ```
 
 ## Build something unrelated

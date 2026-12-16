@@ -105,4 +105,4 @@ if (!browserReady) {
     `Agent setup ready without a test browser (${String(browserError?.message ?? browserError).split("\n")[0]}). pnpm check and pnpm dev work; browser tests need Chromium. Allow the browser download (docs/cloud.md#setup-help), then run pnpm exec playwright install chromium.`,
   );
 }
-console.log("Agent setup ready. Follow sm-cloud for first setup, then protected previews on your actual data.");
+console.log("Agent setup ready. Follow sm-cloud to preview and publish.");

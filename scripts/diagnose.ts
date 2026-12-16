@@ -73,7 +73,9 @@ async function main(): Promise<void> {
   }
   if (offline) {
     if (!devVars && config.mode === "sample")
-      ok("Sample data needs no setup. To connect your warehouse, see docs/connect.md.");
+      ok(
+        "Sample data needs no setup. For your own data, see docs/managed.md (SourceMedium hosts) or docs/connect.md (you host).",
+      );
     if (config.mode === "managed-dev")
       ok(
         "Managed development reads your data through SourceMedium. Run `pnpm diagnose` to check the token and tables.",
@@ -84,7 +86,7 @@ async function main(): Promise<void> {
   if (tracked) ok("No secrets tracked in git");
   if (config.mode === "sample") {
     ok(
-      "Sample mode makes no warehouse calls. For live debugging, enter a Development app block privately in environment settings (docs/cloud.md#debug-with-live-data), or .env.local for local development.",
+      "Sample mode makes no warehouse calls. If SourceMedium hosts the app, run `pnpm signin` (docs/managed.md#local-development). On your own hosting, enter a Development app block privately in environment settings (docs/cloud.md#debug-with-live-data), or .env.local for local development.",
     );
     return;
   }

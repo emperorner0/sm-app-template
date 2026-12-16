@@ -1,8 +1,10 @@
-# Operating the app
+# Operating a copy you deploy yourself
 
-App credentials are managed in your SourceMedium workspace's **Dashboards** page,
-separately from this template. If that page says credentials are still being
-enabled, keep sample data and ask SourceMedium support.
+For an app SourceMedium hosts, see [managed.md](managed.md).
+
+Create, replace and revoke your app keys on your workspace's **Dashboards** page,
+on the **Reporting App** ([where to find them](connect.md#get-your-keys)). A key
+made before the tool was recorded is under **Run it yourself → Other tools**.
 
 ## Replacing secrets
 
@@ -11,24 +13,30 @@ enabled, keep sample data and ask SourceMedium support.
 | **Replace key**                    | A new connection; the old key is deleted | Every deployment stops reading data until you update its connection and redeploy |
 | **Generate new viewer password**   | A new `APP_BASIC_AUTH`                   | Nothing until you update your hosts; then viewers need the new password          |
 | **Copy dataset and project names** | The app's recorded non-secret values     | Nothing; update the values and redeploy                                          |
+| **Revoke access**                  | The app's warehouse identity is removed  | Every deployment using the key stops reading data, permanently                   |
 
-There is no overlap window in this version: plan a key replacement for a quiet
-moment and update every host right away. Google may honor access tokens issued
-before the replacement for a short while.
+A replaced key or password is shown once. A new connection is `SM_CONNECTION`
+(`SM_APP_KEY` with [separate settings](connect.md#existing-deployments)) and
+leaves viewer sign-in unchanged. There is no overlap window: plan a key
+replacement for a quiet moment and update every host right away. Google may
+honor access tokens issued before the replacement for a short while, so if a
+key is compromised and that window is too long, revoke it instead. Revoking
+cannot be undone: to restore access, create a new key and deploy its block. It
+does not delete your deployed code or change its viewer password.
 
 Share the key only with people who maintain the app. When one of them leaves,
-issue a replacement key.
+replace it.
 
 For the **Development** app, update **Previews Base** and any coding-agent
 environment using its key or password. Start a new agent task/session after
 updating its settings. Revoking Development affects both preview queries and
 agent debugging, while Production keeps its own credential.
 
-Base changes apply only to newly created previews; rebuilding an existing
-branch does not refresh its secrets. Updating a preview's own secrets changes
-its branch URL, but earlier immutable deployment URLs keep their old secrets.
-Our hosted rehearsal also found that deleting a branch preview left an old
-immutable URL accessible. Do not treat branch deletion as access revocation.
+Changing Previews Base does not update
+[existing previews](cloud.md#connect-preview-data). Updating a preview's own
+secrets changes its branch URL, but earlier immutable deployment URLs keep their
+old secrets, and can stay reachable after the branch preview is deleted. Do not
+treat branch deletion as access revocation.
 
 When replacing Development credentials or tightening viewer/store access, have
 the agent prepare a reset of the **preview Worker only**. Keep the replacement
@@ -46,10 +54,10 @@ Use [Cloudflare setup](cloud.md#3-connect-cloudflare-once) and
 
 ## Paused or revoked apps
 
-When SourceMedium pauses your organization or revokes the app, its data
-credential stops working; pages show **The app key was rejected**. A paused app
-resumes on its own when the organization does. A revoked app never resumes;
-create a new app and deploy its block.
+When SourceMedium pauses your organization or a key is revoked, the data
+credential stops working and pages show **The app key was rejected**. A paused
+app resumes on its own when the organization does. A revoked key never works
+again.
 
 ## Query allowance
 
@@ -80,9 +88,11 @@ agent. Hosted onboarding does not require a local file.
 | Configuration needs attention (503)      | Missing or malformed values, or no viewer guard     | Fix the named variables; see `docs/connect.md`                          |
 | The app key was rejected                 | Google refused `SM_APP_KEY`                         | Replace the key in Dashboards; an issued key cannot be retrieved        |
 | The app cannot read this data            | A permission is missing                             | Retry provisioning from Dashboards; contact SourceMedium if it persists |
-| Table or dataset not found               | Wrong coordinates or location                       | Recopy the configuration from Dashboards; check `BIGQUERY_LOCATION`     |
+| Table or dataset not found               | Wrong coordinates or location                       | Copy the dataset and project names again; check `BIGQUERY_LOCATION`     |
 | Query allowance used up                  | A BigQuery quota was reached                        | Check the project's limits with SourceMedium; do not rotate the key     |
 | Query too large                          | The scan would exceed the byte ceiling              | Narrow the date range or columns                                        |
+| The query took too long                  | No answer from the warehouse within 30 seconds      | Try a shorter date range, then reload                                   |
+| Too much data for this view              | Over the row bound or the response size limit       | Narrow the filters or aggregate more in SQL                             |
 | The data no longer matches this view     | A column changed type or disappeared                | `pnpm schema <relation>`, then update the view's row schema             |
 | The query may not have started           | The connection dropped before BigQuery confirmed it | Reload once; the app never resubmits automatically                      |
 | The warehouse is temporarily unavailable | A temporary error or a short-term rate limit        | Reload in a minute                                                      |
@@ -102,14 +112,9 @@ served a result (`hit`, or `stale` past its fresh age), could not store one
 newer entry (`revalidate`) or a caller stopped waiting for a run (`miss` with
 `error_reason: wait_ended`), `viewer_denied`, and `config_error`. Every line a
 request produces shares its `app_request_id`. They never contain SQL, rows,
-keys, passwords, headers or cache keys. Managed queries also log the data API's
-`request_id`. Refused managed context
-loads emit `managed_context_refused` with the request ID, status and error
-kind, even though the explanation page intentionally returns HTTP 200.
-Search that event as well as query errors; HTTP status alone misses it.
-Search them in Cloudflare's Workers Logs, for example
-by `"event":"bq_query"` and `"error_kind"`. To forward them to an error
-tracker, replace `emit` in `log.ts`.
+keys, passwords, headers or cache keys. Search them in Cloudflare's Workers
+Logs, for example by `"event":"bq_query"` and `"error_kind"`. To forward them
+to an error tracker, replace `emit` in `log.ts`.
 
 `/healthz` answers with the build id. It shows the Worker is up, not that the
 warehouse is reachable; Connection or `pnpm diagnose` checks that.

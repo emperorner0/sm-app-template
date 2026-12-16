@@ -1,10 +1,14 @@
 # Who can see the app
 
-Every viewer of a deployment sees the same data. Both shipped viewer guards decide
+This page is for a copy you host yourself.
+An app SourceMedium hosts signs viewers in with their SourceMedium accounts and
+needs none of this; see [managed.md](managed.md).
+
+Every viewer of a deployment sees the same data. Both viewer guards decide
 **who may open the app**. Set `APP_STORE_ID` to limit a deployment to one store;
-leave it empty or unset to allow all stores in the configured warehouse. A
-deployment where individual viewers must see different data needs a separate
-authorization design that this starter does not provide.
+leave it empty or unset to allow all stores in the configured warehouse.
+Showing different data to different people needs a separate authorization
+design that this template does not provide.
 
 ## One deployment per store
 
@@ -39,8 +43,8 @@ sharing a restricted deployment, test an allowed request and an authenticated
 request with another store id, including a CSV URL. The latter must return 403.
 
 Live data always needs exactly one viewer guard, even on localhost. With no
-live values, a guard is optional for the initial sample app. Hosted previews
-require live data and a guard.
+live values, a guard is optional for a sample app. Preview deployments require
+live data and a guard.
 
 The guard covers every page, data request, and file in `public/`, on every
 host. Only `/healthz` (the build id), the app icon (`/icon.svg`, `/favicon.ico`),
@@ -49,48 +53,34 @@ carry no data.
 
 ## Choose sign-in with your agent
 
-Make this one short choice before live setup, not a separate interview. Reuse
-known preferences. Otherwise recommend a fit and explain the tradeoff:
+A running deployment keeps its sign-in through redeploys and key replacement.
+Never switch methods to get past a setup or verification failure. If the
+audience changes, choose again:
 
-- **Individual sign-in:** recommend for ongoing team use or existing company
-  SSO. People sign in separately; removing someone does not affect everyone
-  else. Cloudflare Access needs initial policy setup, which the agent handles
-  within its authorization and available account access.
-- **Shared password:** offer for a small trusted demo. Faster setup, but
-  removing someone means changing the password for everyone.
+- **Individual sign-in** (Cloudflare Access): for ongoing team use or existing
+  company SSO. Removing someone does not affect everyone else. It needs initial
+  policy setup.
+- **Shared password**: for a small trusted demo. Faster to set up, but removing
+  someone means changing the password for everyone.
 
-For a team, for example: “I recommend individual email sign-in. Who should
-have access? List emails or a company domain, or choose a shared password for
-this demo.” Adapt to the audience; do not make the user choose protocol names
-or configuration fields. Establish the allowed viewers before creating an
-Access policy; never infer a company-wide allowlist.
-
-Explain once that the choice covers new production and preview setup; keep
-preview access within the agreed reviewers. Ask again only for a real
-difference in audience or requirements. The agent handles authorized setup
-and verification, showing only the exact private entry or account step it
-cannot complete. Keep existing sign-in during redeploys and key replacement;
-never switch methods to bypass a setup or verification failure.
+Agree who may view before creating an Access policy; never infer a
+company-wide allowlist.
 
 ### Configure the chosen sign-in
 
-Every live deployment needs the `SM_CONNECTION` secret plus exactly one of
-these viewer guards. Existing separate data settings also remain supported.
+Every live deployment needs the `SM_CONNECTION` secret
+([or the separate data settings](connect.md#existing-deployments)) plus exactly
+one viewer guard:
 
-| Choice            | Runtime settings                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared password   | Add the issued `APP_BASIC_AUTH` as a **Secret**. Leave both `CF_ACCESS_*` settings unset.                                                                                             |
-| Cloudflare Access | Configure the Access application and allowed viewers, then set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`. Omit or remove `APP_BASIC_AUTH`. These two identifiers are not passwords. |
+| Choice            | Runtime settings                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Shared password   | Add the issued `APP_BASIC_AUTH` as a **Secret**. Leave both `CF_ACCESS_*` settings unset.                          |
+| Cloudflare Access | Set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`. Omit or remove `APP_BASIC_AUTH`. These two values are not secret. |
 
-Both guards at once, or neither with live data, are configuration errors.
-Cloudflare hosting alone does not enable Access; an issued password does not
-select Basic. **Replace key** leaves viewer settings unchanged and does not
-include `APP_BASIC_AUTH`.
-
-Neither method provides different data permissions for different viewers.
-Sign in with SourceMedium is not available. If the app grows actions tied to a
-person, it needs a separate authorization design; `requireViewer()` in
-`src/lib/auth/require-viewer.ts` is the integration seam.
+With Access, add only the `SM_CONNECTION` value from your configuration block,
+never the whole block: the block also carries a shared password. Both guards at
+once, or neither with live data, are configuration errors. Cloudflare hosting
+alone does not turn Access on, and holding a password does not select it.
 
 ## The shared password
 
@@ -105,10 +95,10 @@ per-person removal; browsers have no "log out"; and it is not a design for
 writes, which would need real accounts and CSRF protection. Hosted apps are
 HTTPS; plain HTTP is only for the local dev server on 127.0.0.1.
 
-To remove someone, use **Generate new viewer password** on the Dashboards page of your
-SourceMedium workspace and update every deployment (`docs/operations.md`).
-SourceMedium cannot change your host's secrets, so the old password works
-until you do.
+To remove someone, generate a new viewer password
+([replacing secrets](operations.md#replacing-secrets)) and update every
+deployment. SourceMedium cannot change your host's secrets, so the old password
+works until you do.
 
 ## Cloudflare Access
 
@@ -142,16 +132,15 @@ database to build in this app.
    dashboard can be undone by your next deploy; see
    [Cloudflare's hostname guide](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/).
 8. Open the app in a private browser window. Sign in with an allowed email and
-   confirm the app loads and shows your email in the desktop top bar. Confirm
-   an email outside the policy cannot get in. Test each hostname you kept enabled.
+   confirm the app loads and shows your email in the top bar on a desktop-width
+   window. Confirm an email outside the policy cannot get in. Test each hostname
+   you kept enabled.
 
 The app also verifies the token Access attaches (issuer, audience, RS256
 signature, expiry) against your team's published keys, and refuses everything
 if those keys cannot be fetched. That catches a request that skipped Access,
 but a valid token replayed against a hostname Access does not cover still
 verifies, so covering every hostname matters.
-
-The top bar shows the signed-in viewer's email.
 
 **Adding someone:** add their email to the application's Allow policy and send
 them the app link. They enter their email and the code they receive. If you
@@ -164,14 +153,14 @@ already issued; the one-hour session duration bounds how long one lasts.
 
 ## Preview sign-in
 
-Hosted previews read actual data and need the same level of protection as
+Preview deployments read actual data and need the same level of protection as
 production. Carry the chosen sign-in method into preview setup; do not silently
 substitute a shared password. If a different method fits the review audience,
 explain the tradeoff and agree on it first. Keep access limited to reviewers.
 
-When a shared password is chosen, use the password issued with the Development
-app block. It protects every branch and immutable preview URL without
-configuring each hostname individually.
+With a shared password, use the one issued with your Development key. It
+protects every branch and immutable preview URL without configuring each
+hostname.
 
 For Cloudflare Access, create an Access application covering **all** of the
 preview Worker's branch and immutable hostnames (and any preview custom domains).
@@ -179,19 +168,16 @@ Use that application's team domain and AUD in Previews Base and remove
 `APP_BASIC_AUTH`; do not assume production's AUD covers previews. Follow
 [Cloudflare's preview access guidance](https://developers.cloudflare.com/workers/previews/custom-domains/#protect-preview-content).
 Verify an allowed reviewer can open both URL forms and an anonymous request
-cannot. Existing previews need their own settings updated when Base changes.
-
-Preview credentials and `APP_STORE_ID` are separate from production. Match the
-intended store restriction in Previews Base before creating previews. Anyone
-able to deploy preview code is a trusted warehouse reader; app guards cannot
-make untrusted pull-request code safe to run with credentials.
+cannot. [Connect preview data](cloud.md#connect-preview-data) covers the rest of
+the preview settings. Anyone able to deploy preview code is a trusted warehouse
+reader; app guards cannot make untrusted pull-request code safe to run with
+credentials.
 
 ## Leaving SourceMedium's organization is separate
 
 Removing a member from your SourceMedium organization changes neither who can
-open your app nor any key someone already copied. Rotate the password (or
-update Access) and, if they held the configuration block, issue a replacement
-key.
+open your app nor any key someone already copied. Change the password (or
+update Access) and, if they held the configuration block, replace the key.
 
 ## Extending the app safely
 

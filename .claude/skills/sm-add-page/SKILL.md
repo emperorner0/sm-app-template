@@ -6,10 +6,8 @@ description: Use when adding, replacing, or removing a page or view in this app 
 Follow "Add a page" in `AGENTS.md`, and `docs/removing-the-example.md` when deleting a view:
 
 1. A route file in `src/app/(app)/<route>/page.tsx` and one `nav` entry in `app.config.ts`.
-2. A feature folder copied from the closest example view. For a simple page (a few
-   KPIs, one chart, one table), start from `products`: the simplest view with KPI
-   cards. Copy `overview` only for multi-measure daily summaries
-   with grains, comparisons and CSV; it is about twice the size.
+2. A feature folder copied from the closest example view; `AGENTS.md`, "Add a
+   page", says which. `products` is the simplest.
 3. The patterns in `src/components/patterns` (KPI card, data table, card grid,
    ranked breakdown, cohort matrix) and the chart card in `src/components/charts`,
    each region inside `<Suspense>` and `<DataRegion timestamp={timeZone}>` for its
@@ -20,7 +18,10 @@ Follow "Add a page" in `AGENTS.md`, and `docs/removing-the-example.md` when dele
    `warehouse.table(...)` keeps `sm_store_id = @store_id`; `pnpm check` fails without it.
 5. Reuse `SelectFilter` for choices; it applies on change. Typed inputs use
    `form={REPORT_FILTER_FORM_ID}` from `lib/filters` inside `TypedFilters` with their
-   own submit button, which applies only them. See `docs/data.md#applying-report-filters`.
+   own submit button, which applies only them. See `docs/reports.md#filter-controls`.
+   For several sales channels, wrap `MultiChannelFilter` in `SalesChannelFilter`
+   outside the roster's Suspense boundary, filter with `SALES_CHANNEL_PREDICATE`,
+   and keep an explicit All as `sales_channel=` in links and exports.
 6. Pass the feature's parsed, shareable filters as `ReportPage agentFilters`; never raw
    `searchParams`, searches, or row IDs. Shared patterns expose prompt targets automatically.
    See `docs/prompts.md` for custom targets and named omissions.
@@ -31,6 +32,8 @@ Follow "Add a page" in `AGENTS.md`, and `docs/removing-the-example.md` when dele
 
 Run checks as `AGENTS.md`, Checks, describes: the view's own tests and browser spec while you work, then `pnpm check` once before the page is merged or published.
 
-Copy Performance for business metric groups and compact platform comparison with one selected platform detail. Wrap `MultiChannelFilter` in `SalesChannelFilter` outside the roster Suspense boundary so one canonical form value survives loading; use the shared channel predicate for summary multi-selection; a single channel stays a plain URL value. Larger summary ranges need explicit aggregate bounds and the same page, client and CSV maximum. Keep partial-period labels and full-selection totals.
+A summary view with a range longer than the default passes the same maximum to
+`ReportPage` and `csvExport`, bounds its aggregate rows, and keeps partial-period
+labels and full-selection totals.
 
 For browser checks of native selects, use `choose` from e2e/helpers.ts; it waits until the control is hydrated and interactive. Controls whose choices are fixed should render outside query Suspense boundaries. Keep applied values available while loading any data-dependent roster.

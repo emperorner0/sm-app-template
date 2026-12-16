@@ -1,0 +1,326 @@
+# Reports
+
+What each view shows, what it reads and what it needs. Code owns the details:
+each view is a folder in `src/features`, and the operations views share
+`src/features/commerce`. Query rules, the relation list and comparison rules are
+in [data.md](data.md). A view whose source has nothing for the store moves under
+**Needs data** in the sidebar.
+
+## Overview
+
+Reads `rpt_executive_summary_daily`. Net revenue is `SUM(order_net_revenue)`,
+revenue per summary order is net revenue divided by summary orders, and MER is
+net revenue divided by ad spend. These implement the catalog's Executive Summary
+metrics (`order_net_revenue_summary`, `order_count_summary`,
+`total_ad_spend_summary`), which is not an independent reconciliation. Orders are
+published summary measures, so do not present revenue per order as valid-order
+AOV. The Looker template may open on `online_dtc`; match its channel before
+comparing.
+
+- **Performance trends** shows each KPI daily or cumulative. Cumulative ratios
+  divide the running totals, and a missing date leaves the rest of that series
+  unknown.
+- **Biggest changes**, with a comparison on, ranks the largest daily revenue
+  changes across matched dates. It describes dates, not causes.
+- **New vs repeat purchases** sums the `new_customer_*` and `repeat_customer_*`
+  order measures. They are not customer counts, and the two groups need not add
+  to the headline.
+- **Revenue and deductions** shows gross revenue, discounts and refunds with
+  their published signs. Any gap to net revenue is an **Unreconciled
+  difference**, not an invented category. Summary dates do not say when a refund
+  was issued.
+- **Daily summary and downloads** offers day, week (from Monday) or month rows
+  (`?grain=`), with full-period totals and partial edge dates labeled. CSV rows
+  are `row_type=period` followed by one `row_type=total`; filter on it before
+  summing. **Download JSON with context** (`/overview/export.json`) adds filters,
+  sources, time zone, currency and query times.
+
+## Today (Live)
+
+Today so far in each store's local day. Figures are provisional until the day is
+final: sales keep Shopify's checkout tax treatment, and refunds and edits settle
+in the daily reports. It reads `rpt_live_status` and one relation per section,
+through SourceMedium's SQL contract in `contracts/live-data-v1`
+(`src/features/live/sql.ts` binds it).
+
+| Section     | Shows                                                                                          | Needs connected in SourceMedium    |
+| ----------- | ---------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Sales       | Orders, gross checkout sales, discounts, gross after discounts                                 | Shopify                            |
+| Sessions    | Sessions                                                                                       | GA4 BigQuery Export or Audiense    |
+| Advertising | Spend, impressions, clicks and **Provisional MER** (gross after discounts divided by ad spend) | Meta Ads, Google Ads or TikTok Ads |
+
+Live publishes Audiense as `elevar`. Provisional MER is unavailable when either
+number is missing, spend is zero, or the ad accounts' days do not line up with
+the store's. Orders and gross after discounts compare with the same local time
+yesterday or on the same weekday last week, read from settled `obt_orders`, and
+only when the section is ready. **Sales through the day** draws both by local
+hour. The sales channel filter narrows sales only; sessions and ads ignore it.
+**All stores** (`?scope=all`) shows one block per store with no totals, and names
+the stores that have no Live. Live queries are cached for at most 60 seconds and
+the page refreshes itself. It has no date range or download.
+
+## Performance tables
+
+Business performance (`rpt_executive_summary_daily`) has three metric groups:
+revenue and orders, marketing efficiency, and new and repeat purchases. Platform
+performance (`rpt_ad_performance_daily`) compares ad platforms, with one
+platform's detail or all combined. Both offer day, week or month rows over up to
+a year, comparisons and CSV.
+
+## All stores
+
+`/stores` lists every store in the store list, including those without rows, with
+net revenue, orders and ad spend from the daily summary. Each row uses its own
+currency and its own comparison coverage; money is never totaled or ranked across
+stores. Explicit dates are the same calendar dates in each store's local time.
+The `store` URL parameter only sets the default dates and the way back. A
+fixed-store deployment hides this view.
+
+## Paid marketing
+
+Reads `rpt_ad_performance_daily`. CPC is spend divided by clicks, and platform
+ROAS is platform-reported revenue divided by spend. Every ratio divides period
+sums. Platform attribution can overlap, so these are not blended MER or
+incremental revenue.
+
+- **Spend breakdown** ranks ad platforms, campaigns, campaign types or tactics
+  (`?breakdown=`), top 10, with spend in the selected period. Shares use all
+  spend; a zero total or negative spend hides them.
+- The movement groups match campaigns by platform and campaign ID against the
+  first comparison, by whether spend and ROAS rose or fell. A campaign needs
+  spend and a ROAS in both periods.
+- The campaign list and CSV hold up to 200 campaigns by spend; a cut CSV is
+  marked `export_truncated` and named `-partial-`.
+
+### Advertising name filters
+
+Paid marketing and Creatives filter by campaign, ad set or group, and ad name:
+Contains, Does not contain, Equals or Starts with, ignoring case and matching
+punctuation literally. Values in one rule are OR, separate rules are AND, and a
+missing name matches no rule. Rules live in the `names` URL parameter (up to 5
+rules of 10 values, 4,000 characters encoded) and apply to delivery rows before
+aggregation, including comparisons and CSV. **Matching names** lists up to 50
+combinations and does not limit totals. No naming taxonomy is inferred.
+
+## Creatives
+
+Reads `rpt_ad_performance_daily` for results and `rpt_ad_creative_assets` for the
+asset inventory. See [creative media](data.md#creative-media) for what loads in
+the browser.
+
+- KPIs, spend and results by format, and spend by launch week come from one query
+  over every creative in scope, never from the bounded list. Spend without a
+  creative ID is named, not counted.
+- A creative's first spend is its first day with spend on its ad platform, on any
+  campaign, from 365 days before the range (`LAUNCH_LOOKBACK_DAYS`). One already
+  spending on the first of those days reads as running for over a year, never as
+  launched. New creatives are not compared with an earlier period.
+- `?view=returns` (performance cards, the default), `delivery` or `table`. The
+  list holds the top 48. Minimum spend and conversions apply after aggregation
+  and shape only the list. Up to four creatives can be compared.
+- **Open ad** appears only for an HTTPS URL on a known platform host
+  (`POST_HOSTS` in `creatives/rows.ts`); URLs are never built from IDs.
+- **Browse creative assets** lists current inventory, 24 per page, including
+  assets without delivery in the selected dates. Spend and ROAS come only from
+  the daily performance table.
+
+Platform models, attribution windows and conversion events are unknown unless you
+verify them.
+
+## Products
+
+Groups valid-order lines from `obt_order_lines` by product or variant, with the
+source system in the key; lines without a product stay as a named group. Shows
+net revenue, net units and product gross profit (net revenue minus product cost,
+not after shipping, fulfillment or fees). It also ranks by refund amount or
+refunded units, shown as positive deductions; the refund rate is refunded units
+divided by originally ordered units, and changes when later refunds arrive.
+
+Ranking by profit shows cost coverage, counting lines with no published cost
+apart from lines with a zero cost. Rankings are by largest value, in the selected
+period only, or in the comparison only. The table pages 50 rows up to 500
+matches, search matches a title or an exact product, variant or SKU ID without
+changing totals, and a cut CSV is marked. Thumbnails come from
+`dim_product_variants` and never affect ranking or totals.
+
+## Retention
+
+Reads the cohort report: twelve acquisition months through `?as_of=YYYY-MM` (the
+last completed month by default), for one acquisition sales channel (`?channel=`)
+and one dimension/value slice. The default slice is all acquisition orders;
+**Segment cohorts by** first-order type, discount code, source/medium, campaign
+or survey attribution. Month 0 is the acquisition calendar month, not 30 days.
+
+- Monthly retention: that month's purchasing customers divided by cohort size. It
+  is not subscription survival.
+- Purchased a second time: `cumulative_second_order_count` divided by cohort size.
+- LTR and LTV: cumulative net revenue, or gross profit, divided by cohort size.
+  Missing costs overstate LTV, and no CAC or payback claim is made.
+
+`?age=1|3|6|9` compares cohorts at one age, `?measure=` sets the matrix and
+`?cohorts=recent|earliest` picks six curves. Unelapsed months are blank, missing
+values say **No data**, and nothing is averaged across cohorts, stores or
+channels. Source values are FLOAT64, so per-customer ratios are approximate. See
+the [published cohort
+schema](https://sourcemedium.com/docs/data-activation/data-tables/sm_transformed_v2/rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters).
+
+## Geography
+
+Valid orders from `obt_orders` by shipping country and state, which is neither
+customer residence nor ad delivery. `?date_basis=processed` uses the processed
+time, falling back to created; `created` uses the created time. Totals cover
+every order; the table holds up to 500 destinations plus a remainder, with unknown
+and unmapped places kept. No ROAS or AOV. `/geography/export` downloads raw
+values with an independent total. Maps are local Natural Earth paths for the world
+and US states; provenance is in the feature's `assets/provenance.json`, and
+`scripts/build-geography-maps.py` rebuilds them.
+
+## Orders
+
+Lists `obt_orders` newest first by processed time, 25 per page, searchable by
+order number or ID. It opens on valid orders; `?population=all` adds drafts,
+exchanged, excluded and other orders. **Why attributed here?** reads up to 100
+rows from `fct_order_attribution_signals` on request. Priority 1 is the published
+winner; a missing or multiple winner is shown as such. Order queries are never
+cached.
+
+## Operations reports
+
+Sections are grouped as **Right now**, **Selected period** and **Signup cohorts**;
+only the selected-period group follows the date picker. The fulfillment, customer
+service and inventory worklists filter and search every open record on the
+server, then list the first 100 matches with the match count. An order opens in
+the Shopify admin (`order_admin_url`), a ticket in its help desk (`ticket_url`)
+and a SKU as its stock at every location.
+
+**Ages and targets.** Age runs from creation; a missing or future creation time
+is **Age unknown**. A median that includes unfinished records counts each at its
+age so far, measured to the latest time the store's records show, so it is a
+lower bound while any record runs. A share within target counts only records whose
+target has passed by then, finished or not, so it does not move as records finish.
+The targets are shipping within 48 hours and a first reply within 24 hours
+(`TARGET_HOURS`).
+
+Backlog history is one observation per UTC date, starting on the first observed
+day; a missing observation stays blank.
+
+## Fulfillment
+
+- **Open orders**: unfulfilled or partially fulfilled with units left to fulfill
+  or an unknown count, oldest first, and their age bands.
+- **Backlog by day** (`rpt_fulfillment_backlog_daily`): Shopify header statuses
+  for uncancelled, non-test orders.
+- **Fulfillment and delivery times** (`rpt_shopify_order_fulfillment`), by order
+  creation week: median hours to first shipment, median transit hours of that
+  shipment, and the share shipped within 48 hours.
+
+## Customer service
+
+Tickets come from the Gorgias and Richpanel help desks. Spam never counts.
+
+- **Open tickets**, oldest first, and their age bands; tickets received by
+  creation date; tickets closed by close date, with the count of closed tickets
+  that have no close time.
+- **Open tickets by day** is blank on a day when a help desk seen in the period
+  has no observation.
+- **Resolution and satisfaction** by help desk, team and channel. Median
+  resolution covers tickets with a public agent message between creation and
+  close, so auto-closes do not set the pace. Single-message closures count one
+  message in total, including tickets with no agent response.
+- **First reply**: customer-opened tickets created in the period, to the first
+  public agent message. A ticket closed without one leaves the median.
+  Richpanel marks all messages public, and Gorgias can default missing
+  visibility to public.
+
+## Inventory
+
+Stock counts positions eligible for the default total where a source classifies
+its locations, and quantity-eligible positions otherwise. **Latest observation**
+is the snapshot time, not warehouse freshness.
+
+- Stock summary, lowest available stock by item and location, and units by
+  location.
+- **Days of cover**: available units against the last 28 completed days of
+  valid-order sales through the sources that hold that stock; other sources'
+  units show beside it.
+- **Upcoming renewals**: units due in the next 30 days against available stock.
+
+## Subscriptions
+
+The standardized subscription feed covers Recharge, Skio and Medusa; Stay AI is
+absent from it. Counts use the provider's grain, so Recharge bundle components can
+each count as a subscription. Payment reports use Recharge charges. Cancellation
+reasons can be missing, and a save rate needs recorded cancellation-flow entries
+and outcomes.
+
+- Right now: monthly run rate by currency and provider, with unknown run rates
+  and excluded bundle components counted. Payment recovery is shown for Recharge
+  and Skio; recovery inside active MRR is already in the total. Upcoming charges
+  (30 days) and failed charges, 50 listed per status with full totals.
+- Selected period: daily subscription and subscriber movement (opening
+  subscriptions are the previous day's close; pauses and returns can move a
+  balance without a start or an ending), why subscriptions ended, collected
+  revenue net of refunds, and recently created subscriptions.
+- Signup cohorts: subscriber retention by signup month, first paid renewal within
+  90 days, and 90-day net revenue per subscriber (Recharge).
+
+## Attribution
+
+Uses three populations. Primary-channel assignment includes every valid order,
+with or without a signal. Online purchase journeys start from valid online DTC
+orders by local processed date; missing and incomplete journeys stay in coverage.
+Channel roles compare only purchases with one purchase event and one full unit of
+named channel credit under each model. First, linear and last touch each allocate
+the same purchase, so adding the columns triple counts it.
+
+**Paid creative** ranks the top 100 placements by spend on touch dates; a
+conversion may fall outside those dates. Check the credit scope before reading a
+row as ad-level. Platform conversions can overlap. Journeys and paid credit come
+from experimental models, and a section says so when yours does not publish them.
+
+## Templates and Explore your data
+
+**Templates** (`/templates`) are a destination view plus fixed URL parameters
+(`src/features/templates/presets.ts`); they add no query. A template whose view is
+not in `nav` is not offered, and the store comparison needs more than one store.
+Readiness comes from the data dictionary: **Required data available**,
+**Limited**, **Unavailable** or **Availability unknown**. It does not check rows
+within a period. The IDs match the Metabase template's Start here list; keep the
+two in step.
+
+**Explore your data** (`/data`) lists each published metric once, folding aliases
+into the preferred name; a name with two definitions is listed for review, not
+shown. **View in report** uses `nav[].metrics`, and **Use in Vibe code** passes
+the name and definition, never values. **Fields** lists the dictionary and **Data
+health** shows what it publishes per source.
+
+## Sales channel and ad platform filters
+
+Overview, Performance tables, Products, Geography and Orders filter by sales
+channel (`?sales_channel=`). Retention picks one acquisition channel and Today
+(Live) has its own filter. Paid marketing and Creatives filter by ad platform
+(`?channel=`). The default is every valid channel, except on Retention, which
+shows one. `defaultSalesChannels` in `app.config.ts` (empty by default) narrows
+Overview, Performance tables, Products and Geography; choosing All writes an
+explicit empty `sales_channel=` so the default cannot reapply.
+
+## Filter controls
+
+All of a report's controls belong to one GET form, `report-filters`, which
+`FilterBar` owns. Inputs rendered outside it use `REPORT_FILTER_FORM_ID`; never
+add a second form or hidden copies. A choice (`SelectFilter`) applies when it
+changes and changes only its own URL keys; typed fields sit inside
+`TypedFilters` with their own button; channel checkboxes apply with **Apply
+channels** and dates with **Apply**. Filter-option loaders use `DataRegion
+timestamp={false}`.
+
+## Downloads
+
+Overview, Performance tables, Paid marketing, Products and Geography export CSV.
+A download applies the page's store, dates and filters behind the same viewer
+guard, returns HTTP 400 for dates the page would refuse, keeps raw values (ratios
+numeric, CTR as a fraction), escapes spreadsheet formulas and is `private,
+no-store`. Import large amounts and IDs as text, and treat a CSV as data: saving
+it again from a spreadsheet can remove the formula escaping. To add one, copy
+`paid-marketing/download.ts` and its route: wrap it in `csvExport()`, use
+`csvResponse()`, mark numeric columns and keep the route under the view's folder.

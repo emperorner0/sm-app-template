@@ -163,7 +163,7 @@ export function composeAgentPrompt(
             "This is synthetic sample data. Trace the fixtures, decoding, and calculations for this report; validate against the fixture contracts. Do not compare these values with a live warehouse.",
           ]
         : [
-            "Compare with an independent, authorized source for the same warehouse, store, dates, dimension filters, and reporting currency (docs/data.md). If that source is unavailable, report the number as unverified.",
+            "Compare with an independent, authorized source for the same warehouse, store, dates, dimension filters, and reporting currency (docs/reconciliation.md). If that source is unavailable, report the number as unverified.",
           ];
   return [
     intent.lead,

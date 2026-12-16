@@ -1,7 +1,8 @@
 # SourceMedium App Starter: agent instructions
 
 This customer-owned Next.js app reads a SourceMedium BigQuery warehouse on the server for trusted viewers.
-Every viewer sees the same data; optional runtime `APP_STORE_ID` restricts a deployment to one store. Without configuration it runs on clearly labeled sample data.
+SourceMedium hosts it by default (docs/managed.md). You can also host a copy on your own Cloudflare with your own app
+keys (docs/connect.md, docs/cloud.md). Without configuration it runs on clearly labeled sample data.
 
 Publishing live data, production deploys, and destructive actions need the person's explicit go-ahead. Never ask for a SourceMedium admin credential.
 
@@ -18,19 +19,20 @@ Keep only UI components the app uses; add more when a view needs them.
 - Setup: Node.js and pnpm as in [README.md](README.md#run-it-locally), then `pnpm install --frozen-lockfile`.
 - `pnpm dev`: checks configuration, then serves on http://127.0.0.1:3000.
 - Check a change: see Checks below.
-- Deploy: push a task branch for a preview and the reviewed `main` for production (docs/cloud.md, "Change, review, publish").
-  By hand: `pnpm run deploy:preview` or `pnpm run deploy`, never `pnpm deploy` (a pnpm built-in). Both run `pnpm check:deploy`
-  before uploading; do not bypass that gate, and do not run it again first.
+- Publish: on a hosted copy, push a task branch for a preview; a workspace admin or editor publishes it
+  (docs/managed.md#change-a-hosted-app). On a self-hosted copy, follow the `sm-cloud` skill and docs/cloud.md; deploy by
+  hand only with `pnpm run deploy:preview` or `pnpm run deploy` (never `pnpm deploy`, a pnpm built-in). Both run
+  `pnpm check:deploy` first; do not bypass that gate or run it again before them.
 
 ## Commands
 
-- `pnpm app:setup plan|status|credentials`: owner setup intent, current readiness and exact private-entry destination (docs/setup.md).
+- `pnpm signin`: read a hosted app's data locally as yourself (docs/managed.md#local-development).
+- `pnpm app:setup plan|status|credentials`: self-hosted setup intent, readiness and private-entry destination (docs/setup.md).
 - `pnpm reconcile <reference.json> <export.csv>`: compare a reviewed reference with a scoped live CSV (docs/reconciliation.md).
 - `pnpm schema <relation>`: a relation's columns and types (never rows).
 - `pnpm skills:sync`: run after editing anything in `.agents/skills`.
 - `pnpm template:update`: bring in the template's newer changes as one commit, keeping yours; on conflicts it commits nothing and prints how to finish (docs/managed.md#update-from-the-template).
 
-Cloud setup/previews/publishing: use the `sm-cloud` skill and `docs/cloud.md`. Default to Cloudflare Artifacts + Workers Builds; GitHub is optional. Hosted previews use guarded live data; samples are for first setup and tests.
 Also: `pnpm diagnose`, `pnpm build`, `pnpm build:cloudflare`.
 
 ## Checks
@@ -86,13 +88,12 @@ Never edit SourceMedium's copied files: `contracts/*` (except `contracts/demo-me
    plus the view's own). Read them in the page's `searchParams`; there is no client data store.
    Pass parsed, shareable view filters as `ReportPage agentFilters` (docs/prompts.md).
 4. **Inspect the schema before writing SQL**: the SourceMedium MCP
-   (`search_data_catalog` with `tables`, or `describe_table` where a connection
-   lists it) or `pnpm schema <relation>`. Never guess a column.
+   (`search_data_catalog` with `tables`) or `pnpm schema <relation>`. Never guess a column.
 5. **Never paste a secret** into chat, code, a commit, or a log. Do not inspect
    `.env*` (except `.env.example`), `.dev.vars*`, or dump environment values.
    Run `pnpm diagnose` yourself; it consumes configuration without printing it.
-   For authorized cloud debugging, reuse the previews' Development app credential
-   entered privately by the person (docs/cloud.md#debug-with-live-data).
+   For authorized debugging on a self-hosted copy, reuse the previews' Development app
+   credential entered privately by the person (docs/cloud.md#debug-with-live-data).
 
 ## Add a page
 
@@ -113,6 +114,8 @@ Never edit SourceMedium's copied files: `contracts/*` (except `contracts/demo-me
    has loading, empty, error, and incompatible-schema states. In a report of
    several sections, wrap each in `<SectionBoundary key={…the filters it reads…} heading>` so one failure stays in its section; the key lets new filters retry it (Next resets a caught error only on a new pathname) and remounts the Suspense inside, which then needs no key of its own. A bounded aggregate view may opt into `maxDays={appConfig.summaryMaxDays}`; pass the same maximum to its `csvExport`. Keep detail views at the shorter default. A view with no date
    range (current state, such as inventory) passes `dates={false}` to `ReportPage`.
+   **About this data** lists each `KpiCard description`; mark any other metric
+   explanation `data-metric-definition="Metric label"` so it is listed too.
 5. Add tests beside the view: `fixture-contract.test.ts` (sample shape and
    totals), `live-contract.test.ts` (the SQL, the `store_id` and other parameters,
    and truncation against the fake BigQuery; copy an example view's), and
@@ -136,7 +139,7 @@ each thing said once, and a store owner's words.
 - SQL is written by developers, never built from browser input. Browser input
   becomes typed named parameters (`@store_id`), or picks from a fixed map in code.
 - Store names and brands come from `dim_stores` via `loadStores()`; keep IDs in URLs.
-- Keep `sm_store_id = @store_id` on every single-store data source read (`pnpm check` enforces it). The All stores feature is the sole reviewed exception: it rejects fixed-store deployments and filters a bounded canonical roster through `@store_ids`; see `docs/data.md#store-scope`.
+- Keep `sm_store_id = @store_id` on every single-store data source read (`pnpm check` enforces it). The reviewed exceptions are All stores and Today (Live), which filter a bounded canonical roster through `@store_ids`; see `docs/data.md#store-scope`.
 - Fully qualified names come from `warehouse.table("<relation>")`; your own
   datasets in the warehouse project: `warehouse.table("customized_views.my_table")`.
 - Aggregate in SQL. Every query has `maxRows`; more rows fail with
@@ -209,12 +212,11 @@ acts for a person needs a real per-person authorization design first.
 
 ## Guides
 
-- `docs/cloud.md`: Cloudflare source, automatic deploys, previews, coding agents.
-- `docs/connect.md`: configuration/deploying; `docs/auth.md`: sign-in and store access.
-- `docs/managed.md`: apps SourceMedium hosts; `pnpm signin` for local development (`SM_HOSTING=managed-dev`), cloud agents.
-- `docs/data.md`: schemas/SQL/money; `docs/operations.md`: quotas/errors/secrets.
-- `docs/removing-the-example.md`: deleting views; `docs/prompts.md`: composer context and starter prompts.
-- `CONTRIBUTING.md`, `docs/maintainers/`: SourceMedium maintainer work (cloud agents, release evidence, demo media); not customer setup.
+- `docs/managed.md`: apps SourceMedium hosts, local development with `pnpm signin`, cloud agents, template updates.
+- `docs/data.md`: relations, SQL, money, dates, comparisons, cache; `docs/reports.md`: what each report counts.
+- `docs/reconciliation.md`: checking a number; `docs/removing-the-example.md`: deleting views; `docs/prompts.md`: composer context and starter prompts.
+- Self-hosted copies only: `docs/cloud.md`, `docs/connect.md`, `docs/auth.md`, `docs/setup.md`; `docs/operations.md`: errors and secrets.
+- `CONTRIBUTING.md`, `docs/maintainers/`: SourceMedium maintainer work (cloud agents, release checklist, demo media); not customer setup.
 - `PRODUCT.md`, `DESIGN.md`: who the app serves and how it looks; follow them when you add or restyle a view. `pnpm ui-capture --out <dir>` screenshots the views on sample data for a design review.
 
 <!-- BEGIN:nextjs-agent-rules -->

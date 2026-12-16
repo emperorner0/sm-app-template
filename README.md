@@ -12,14 +12,22 @@ rework a view, or build your next report. The app and its source code are yours.
 [Open the demo](https://app-demo.sourcemedium.app)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/reel-dark-still.webp">
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/reel-light-still.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reel-dark.webp">
-  <img alt="A 21-second tour of the app: Overview cards compare each number with the previous period and the same period last year; switching the comparison redraws the cards' sparklines and the trend chart without a new query; About this number shows the published definition and calculation; a map shows sales by shipping destination; and Vibe code prepares a change request for your coding agent." src="docs/images/reel-light.webp" width="1280">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.jpg">
+  <img alt="The Overview report: net revenue against the previous period and last year, revenue change by sales channel, the split between order volume and revenue per order, then orders, ad spend and marketing efficiency." src="docs/images/overview-light.jpg" width="1440">
 </picture>
 
-_The comparison screenshot shows the public DemoCo warehouse. The other
-screenshots and the tour use the starter's sample data._
+_Screenshots use the starter's sample data._
+
+## Use it hosted
+
+SourceMedium hosts this app for every active workspace that has an Admin or
+Editor, once the warehouse has delivered data. Open **Dashboards** and sign in
+with SourceMedium; there is nothing to install. If the app is not there yet,
+choose **Set up** on **Reporting App**.
+
+To change it, choose **Customize the code** and connect your own copy on GitHub.
+Every push builds a private preview, and an Admin or Editor publishes it. See
+[the hosted app guide](docs/managed.md).
 
 ## What you get
 
@@ -60,57 +68,16 @@ screenshots and the tour use the starter's sample data._
   minutes, then shown for up to 12 hours (a day for settings such as the store
   list), labeled with when it was queried, while one background run replaces
   it. A Refresh button bypasses the cache.
-- **Exports with context.** CSV downloads keep raw values. A JSON export adds
-  the filters, timezone, currency verification, metric identities, and
-  limitations from the same request.
-
-### A report should answer your question
-
-Say you want to compare creative efficiency. Open **Vibe code**, pick a card,
-and describe the change:
-
-> On Delivery cards, replace Impressions with Cost / conversion so I can compare spend efficiency.
-
-**Before: impressions. After: cost per conversion.**
-
-<p>
-  <img src="docs/images/customize-before.jpg" width="390" alt="Before: the default Delivery card shows $5,456.90 spend, 477,662 impressions, 1.24% CTR, and 249.5 conversions.">
-  <img src="docs/images/customize-after.jpg" width="390" alt="After customization: the same card shows $21.87 cost per conversion in place of impressions. The other metrics stay the same.">
-</p>
-
-Copy the prepared prompt into your coding agent. It includes the selected element,
-page, and applied filters. Your agent edits the repo; you review the result in a
-preview before publishing.
-
-_Real captures of a local customization using sample data. The starter keeps the
-default card; this example shows what you can change._
-
-<details>
-<summary><strong>See the prompt and the code change</strong></summary>
-
-<img src="docs/images/vibe-code.jpg" width="448" alt="Vibe code with the request written out and Ad creatives, Card 1, Impressions selected as its target.">
-
-The metric already exists in the Performance view. This customization reuses it
-in Delivery cards. In [`src/features/creatives/page.tsx`](src/features/creatives/page.tsx),
-replace the Impressions entry in the Delivery metrics:
-
-```diff
-- { label: "Impressions", display: formatCount(creative.impressions) },
-+ { label: "Cost / conversion", display: formatMoney(creative.cpo, currency) },
-```
-
-The existing calculation uses period spend / platform-reported conversions and
-shows an empty value when there are no conversions. No query or schema change
-is needed.
-
-The Vibe code panel prepares context for an agent working in your repo. It does
-not run an agent inside the dashboard. See [more things to ask](docs/prompts.md).
-
-</details>
+- **Today so far.** A provisional view of today's sales, sessions and ad spend,
+  paced against settled days, where the store's live feeds are connected.
+- **Exports with context.** CSV downloads keep raw values. Overview also
+  downloads JSON with the filters, timezone, currency verification, metric
+  identities, and limitations from the same request.
 
 ## Run it locally
 
-Use Node.js 24.22 or later in the 24.x series and pnpm 10.34.5.
+Sample data needs no account. Use Node.js 24 (24.22 or later; 22.23+ and 26.12+
+also work) and pnpm 10.34.5.
 
 ```sh
 git clone https://github.com/source-medium/sm-app-template.git my-data-app
@@ -120,8 +87,9 @@ pnpm dev
 ```
 
 Open **http://127.0.0.1:3000**. Sample data works immediately, with no credentials,
-database setup, or AI API key. Or give your agent the [setup prompt](docs/cloud.md#your-first-message-in-either-agent)
-and let it guide you through connecting your warehouse and hosting the app.
+database setup, or AI API key. To see your own data, run `pnpm signin` if
+SourceMedium hosts your app ([local development](docs/managed.md#local-development)),
+or [connect your own copy](docs/connect.md).
 
 ## Reports
 
@@ -136,31 +104,30 @@ browser, where the sidebar lists it under **Saved views**, including rolling dat
 presets and chart choices. It saves applied filters, not unfinished edits or
 warehouse results. Appearance (light, dark or system) is at the foot of the sidebar.
 Every report keeps its own filters under one **Filters** button that says what
-is applied. Products summarizes the selected measure above the results and
-links product photos to scoped detail reports.
+is applied.
 
 | Report                 | Start with this question                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------ |
 | **Overview**           | How did revenue, orders, and spend change, and which channels moved?                 |
+| **Today (Live)**       | How is today going so far, against how a settled day usually goes?                   |
 | **Performance tables** | How do business metrics and platform totals compare by day, week or month?           |
 | **All stores**         | Which stores are growing, and which need a look?                                     |
 | **Paid marketing**     | Where is spend going, and what returns do platforms report?                          |
 | **Creatives**          | Which ads are delivering, at what cost, and how do they compare side by side?        |
 | **Products**           | Which products and variants drive sales, and which gained or declined?               |
 | **Retention**          | How do customers from each cohort return over time?                                  |
-| **Orders**             | What happened with a particular order, and why was it attributed where it was?       |
 | **Geography**          | Where are valid-order sales happening, and which shipping destinations are changing? |
+| **Orders**             | What happened with a particular order, and why was it attributed where it was?       |
 | **Subscriptions**      | How are active subscriptions, starts and cancellations changing?                     |
 | **Inventory**          | Which items have the least stock, and where are the remaining units?                 |
-| **Fulfillment**        | Which outstanding Shopify orders have been waiting longest?                          |
 | **Customer service**   | When do tickets arrive, and which open tickets are oldest?                           |
 | **Attribution**        | How many eligible orders have a primary channel, conflicting evidence or no signals? |
+| **Fulfillment**        | Which outstanding Shopify orders have been waiting longest?                          |
 | **Explore your data**  | What do these metrics mean, where do they appear, and which evidence is available?   |
 | **Templates**          | Which report answers a common question, and is it ready for this store?              |
 
-Subscription counts use the provider’s published grain. Recharge bundle components can each count as a subscription. The run-rate table excludes identified components and reports the number excluded. The standardized subscription feed covers Recharge, Skio and Medusa. Stay AI is absent from this feed. Payment reports use Recharge charges. Cancellation reasons can be missing from a provider. A save rate requires recorded cancellation-flow entries and outcomes.
-
-Inventory cover uses 28 completed days of store-level variant sales. Renewal demand includes the next scheduled quantity on active subscriptions within 30 days. Fulfillment backlog counts are current snapshots. Historical timing covers orders with observed shipment events and includes the observation counts. Attribution includes valid orders with missing signals and compares journey-model credit where the store has that dataset.
+[What each report counts](docs/reports.md) covers the sources it needs, its
+populations and date bases, and its known limits.
 
 ### Where sales are happening
 
@@ -199,7 +166,7 @@ platform, format, start date or creative ID. Choose **View comparison** to see
 spend, conversions and platform ROAS for the same store, dates and filters.
 Choose **Preview** to enlarge the media and browse any additional images or video.
 
-<img src="docs/images/creatives-compare.jpg" width="1084" alt="DemoCo compares Behind the seams on Meta with The gift edit on Google. Each column shows the ad preview above its spend, conversions, cost per conversion and platform ROAS.">
+<img src="docs/images/creatives-compare.jpg" width="1084" alt="Two sample ads compared side by side. Each column shows the ad preview above its spend, conversions, cost per conversion, platform ROAS, platform revenue, impressions and CTR.">
 
 The gallery ranks ads with a creative ID. Spend reported only against a campaign
 or affiliate still counts in **Paid marketing**. Use **Performance summary** to
@@ -225,7 +192,7 @@ Filter campaign, ad set, or ad names by text such as `[retargeting]`. Combine
 contains, does not contain, equals, and starts with rules, then inspect matching
 names. Your text is treated literally, with no tag taxonomy to configure.
 
-![Creative Performance cards filtered to campaign names containing “[retargeting]”, with minimum spend and minimum conversion thresholds available.](docs/images/creatives.jpg)
+![Creative Performance filtered to campaign names containing “[retargeting]”: the rule, minimum spend and conversion thresholds, the names it matched and the summary for those ads.](docs/images/creatives.jpg)
 
 Filters travel with the report link. Creative metrics reflect the matching
 ad delivery, including when one creative appears in several campaigns.
@@ -281,26 +248,25 @@ the photographed colorways there and the campaign photos and videos in
 - **Private by default.** Pages are `private, no-store`, queries run on the
   server, and nothing sensitive reaches telemetry or agent prompts.
 
-## Put your version online
+## Make it yours
 
-Your agent follows the [Cloudflare guide](docs/cloud.md) to connect the app and
-set up automatic deployments:
+Pick **Vibe code**, choose a card or the whole page, and describe the change.
+Copy the prepared prompt into Codex or Claude Code. It includes the selected
+element, page and applied filters. Your agent edits the repository; you review
+the result in a preview before publishing. The panel prepares context for an
+agent working in your repository; it does not run one inside the dashboard. See
+[more things to ask](docs/prompts.md).
 
-1. **Connect your data.** An editor or admin creates an app in your SourceMedium
-   workspace's **Dashboards** page. Enter its configuration block privately.
-2. **Choose who can view it.** Use a shared password for a small trusted group,
-   or Cloudflare Access for individual sign-in. Your agent helps you choose.
-3. **Review, then publish.** Push a task branch for a protected preview against
-   your data. Approve the change, then push `main` to deploy.
+<img src="docs/images/vibe-code.jpg" width="448" alt="The Vibe code panel with a request to add new-customer revenue beside Orders, targeting the Overview page with its store and dates.">
 
-The default path uses **Cloudflare Artifacts + Workers Builds**. GitHub is
-optional. Workers Paid is required; see the guide for Artifacts availability and
-[current costs](docs/cloud.md).
+## Host it yourself
 
-Every viewer of a deployment sees the same data. For separate store audiences,
-use separate deployments with `APP_STORE_ID`. See [sign-in and store access](docs/auth.md).
-If **Dashboards** says credentials are still being enabled, use sample data and
-[contact support](SUPPORT.md). Do not use an admin credential.
+Run your own copy on your own Cloudflare account. Create a key in SourceMedium
+under **Dashboards**: on the Reporting App, choose **Host it yourself**
+([already hosted?](docs/connect.md#get-your-keys)). Then follow the
+[Cloudflare guide](docs/cloud.md) and choose [who can sign in](docs/auth.md).
+You pay Cloudflare for hosting (Workers Paid, from US$5 a month).
+[Connect a copy](docs/connect.md) covers keys, local runs and deploying by hand.
 
 ## Keep building
 
@@ -315,23 +281,17 @@ pnpm check      # Format, lint, types, guardrails, and unit tests
 pnpm test:e2e   # Production build and browser tests
 ```
 
-| Guide                               | Read it when you need to…                                   |
-| ----------------------------------- | ----------------------------------------------------------- |
-| [Cloud setup](docs/cloud.md)        | Set up source hosting, previews, and automatic deploys      |
-| [Data connection](docs/connect.md)  | Connect a warehouse or replace a configuration block        |
-| [Queries and metrics](docs/data.md) | Work with schemas, SQL, money, dates, and freshness         |
-| [Sign-in and access](docs/auth.md)  | Choose a viewer guard or restrict a deployment to one store |
-| [Operations](docs/operations.md)    | Diagnose errors, rotate secrets, or roll back a release     |
-| [Agent prompts](docs/prompts.md)    | Add a report, change a component, or check a number         |
+| Guide                                    | Read it when you need to…                                    |
+| ---------------------------------------- | ------------------------------------------------------------ |
+| [Hosted app](docs/managed.md)            | Change the hosted app, sign in locally, update from template |
+| [Reports](docs/reports.md)               | Know what a report counts and what data it needs             |
+| [Queries and metrics](docs/data.md)      | Work with schemas, SQL, money, dates, and freshness          |
+| [Check a number](docs/reconciliation.md) | Compare a changed dashboard with a reviewed reference        |
+| [Agent prompts](docs/prompts.md)         | Add a report, change a component, or check a number          |
+| [Cloudflare setup](docs/cloud.md)        | Host your own copy and deploy it                             |
+| [Operations](docs/operations.md)         | Diagnose errors, rotate secrets, or roll back a release      |
 
-**0.1.0 preview.** The tested hosting target is Cloudflare Workers. Fresh-account
-onboarding and self-service credential issuance still need end-to-end verification.
-See [release evidence and remaining checks](docs/maintainers/release-readiness.md).
+This is a 0.1.0 preview with no stable release yet; see
+[release readiness](docs/maintainers/release-readiness.md).
 
 [MIT license](LICENSE) · [Security](SECURITY.md) · [Support](SUPPORT.md) · [Contributing](CONTRIBUTING.md)
-
-For a resumable local, preview and production setup, start with [the setup guide](docs/setup.md). `pnpm app:setup plan` records sign-in and live intent; `pnpm app:setup status` checks current progress. [Reconcile a reference period](docs/reconciliation.md) before treating an adapted dashboard as numerically verified.
-
-Daily backlog history starts on the first observed UTC day. Fulfillment history uses native Shopify header statuses for uncancelled, non-test orders. The current worklist also checks line eligibility. Support history uses observed open Gorgias and Richpanel tickets. A missing observation stays blank.
-
-The fulfillment, customer service and inventory worklists filter and search every open record on the server, then list the first 100 matches. An order opens in the Shopify admin (`order_admin_url`) and a ticket in its help desk (`ticket_url`). A SKU opens its stock at every location. Commerce reports group their sections by what they cover: right now, the selected period, or signup cohorts. Only the selected-period group follows the date picker.

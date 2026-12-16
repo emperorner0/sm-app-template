@@ -6,13 +6,17 @@ product
 
 ## Users
 
-The App Starter is a reporting app a brand owns and runs on its own SourceMedium
-warehouse. Three people use it:
+The App Starter is a reporting app for a brand's own SourceMedium warehouse,
+hosted by SourceMedium or from a copy the brand changes. Four people use it:
 
-- A store owner or operator checking how the business did: revenue, orders,
-  marketing efficiency, products, customers and orders, against an earlier period.
+- A store owner or operator checking how the business did (revenue, orders,
+  marketing efficiency, products and customers, against an earlier period) and
+  how today is going, on provisional numbers.
 - A marketer deciding where spend goes: ad platforms, campaigns and creatives,
-  what is new, what is growing and what is wasting money.
+  what is new, what is growing, what is wasting money and which channels get
+  credit.
+- Someone running operations, support or subscriptions: what is waiting to ship,
+  which tickets are open, what will run out of stock, and which charges failed.
 - A developer, or the coding agent working for one, changing the app: adding a
   view, changing a query, restyling it.
 
@@ -36,6 +40,8 @@ Success looks like:
   neither by the measure's meaning, never by its direction alone.
 - A marketer can find the creatives that carry spend, the ones that just launched
   and the formats that work, and drill from a summary to the creative.
+- An operator can find the oldest waiting order or ticket and open it where it is
+  worked, in Shopify or the help desk.
 - Someone who wants a change knows how to make it: the composer writes the
   request, and a hosted app says where its code lives and what to do first.
 - Removing a view or rebranding the app is a small, documented change.
@@ -44,16 +50,16 @@ Success looks like:
 
 Store -> Date range -> View -> Section -> Measure.
 
-| Term          | Meaning                                                                   | Viewer usage                                   |
-| ------------- | ------------------------------------------------------------------------- | ---------------------------------------------- |
-| Store         | A storefront in the warehouse, named from `dim_stores`.                   | Store switcher, All stores.                    |
-| View          | One page in the sidebar answering one question.                           | Overview, Creatives, Orders, Retention.        |
-| Compare with  | The earlier period a change is measured against; a second one is allowed. | "Previous period", "Same period last year".    |
-| Sales channel | Where an order was sold (Online DTC, Amazon, Retail, Wholesale).          | Channel filter and breakdowns.                 |
-| Ad platform   | The platform that delivered an ad (Meta, Google, TikTok).                 | Paid marketing and Creatives filters.          |
-| Creative      | One ad creative on one platform, with its format and first day of spend.  | Creative cards, "New", "Running since".        |
-| Sample data   | Deterministic example rows shown until a warehouse is connected.          | The "Sample data" chip; never mixed with live. |
-| Vibe code     | The composer that turns a request into a prompt for a coding agent.       | Top bar button and its panel.                  |
+| Term          | Meaning                                                                   | Viewer usage                                    |
+| ------------- | ------------------------------------------------------------------------- | ----------------------------------------------- |
+| Store         | A storefront in the warehouse, named from `dim_stores`.                   | Store switcher, All stores.                     |
+| View          | One page in the sidebar answering one question.                           | Overview, Today (Live), Creatives, Fulfillment. |
+| Compare with  | The earlier period a change is measured against; a second one is allowed. | "Previous period", "Same period last year".     |
+| Sales channel | Where an order was sold (Online DTC, Amazon, retail, marketplaces).       | Channel filter and breakdowns.                  |
+| Ad platform   | The platform that delivered an ad (Meta, Google, TikTok).                 | Paid marketing and Creatives filters.           |
+| Creative      | One ad creative on one platform, with its format and first day of spend.  | Creative cards, "New", "Running since".         |
+| Sample data   | Deterministic example rows shown until a warehouse is connected.          | The "Sample data" chip; never mixed with live.  |
+| Vibe code     | The composer that turns a request into a prompt for a coding agent.       | Top bar button and its panel.                   |
 
 ## Brand Personality
 
