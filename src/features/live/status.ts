@@ -4,7 +4,7 @@ import type { Family } from "./sql";
 /** What each Live family reads, shown when a store has no source for it today. */
 export const liveSourceNeeds: Record<Family, string> = {
   orders: "Needs Shopify connected in SourceMedium.",
-  sessions: "Needs GA4 BigQuery Export or Elevar connected in SourceMedium.",
+  sessions: "Needs GA4 BigQuery Export or Audiense connected in SourceMedium.",
   ads: "Needs Meta Ads, Google Ads or TikTok Ads connected in SourceMedium.",
 };
 
@@ -13,7 +13,7 @@ export const liveSourceNeeds: Record<Family, string> = {
 const connectedNames: Record<string, string> = {
   shopify: "Shopify",
   ga4_streaming: "GA4 BigQuery Export",
-  elevar: "Elevar",
+  elevar: "Audiense",
   Facebook: "Meta Ads",
   TikTok: "TikTok Ads",
 };
