@@ -71,7 +71,8 @@ GROUP BY source_system ORDER BY purchases DESC, source_system`;
 
 /**
  * The modeled journeys: one row per purchase with a single purchase row that the dimension can
- * attribute and that touched at least @min_values distinct values. First- and last-touch values
+ * attribute and that touched at least @min_values distinct values. At 1 every attributable journey
+ * counts, including one whose distinct count is 0, as the health section counts it. First- and last-touch values
  * come from the touches that carry the credit, so they agree with the credit sums.
  */
 function modeledJourneys(warehouse: Warehouse, dataset: string, value: MtaDimension) {
@@ -96,7 +97,7 @@ SELECT order_key, COUNTIF(is_purchase) AS purchase_rows,
  MAX(IF(NOT is_purchase AND first_conversions = 1, touch_value, NULL)) AS first_value
 FROM touches GROUP BY order_key
 ), modeled AS (
-SELECT * FROM journeys WHERE purchase_rows = 1 AND attributable AND distinct_values >= @min_values
+SELECT * FROM journeys WHERE purchase_rows = 1 AND attributable AND (distinct_values >= @min_values OR @min_values <= 1)
 )`;
 }
 

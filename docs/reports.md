@@ -302,8 +302,8 @@ to conversion** all count that one population, so their purchases agree. Each
 model divides the same revenue, so do not add the columns. Last-touch credit can
 reach purchases the dimension cannot otherwise credit; this view leaves those
 out, so its last-touch totals can be lower than the ad report's. Linear credit
-and platform revenue are FLOAT64. Lists show 99 values and sum the rest into one
-row.
+and platform revenue are FLOAT64. Lists show up to 100 values; above that, they
+show the first 99 and sum the rest into one row.
 
 **Ad creatives** keeps ad-level rows outside brand campaigns and lists the 200
 ads with the most spend; its totals and ROAS cover every ad. Platform-reported
