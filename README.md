@@ -12,11 +12,13 @@ rework a view, or build your next report. The app and its source code are yours.
 [Open the demo](https://app-demo.sourcemedium.app)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.jpg">
-  <img alt="The Overview report: net revenue against the previous period and last year, revenue change by sales channel, the split between order volume and revenue per order, then orders, ad spend and marketing efficiency." src="docs/images/overview-light.jpg" width="1440">
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/overview-dark.jpg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/overview-light.jpg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/reel-dark.webp">
+  <img alt="A short tour of the app: see which ads earn their spend and how customers come back by cohort, then point at a card, ask your coding agent for a change, and see the new number appear on the Overview." src="docs/images/reel-light.webp" width="1440">
 </picture>
 
-_Screenshots use the starter's sample data._
+_The tour and screenshots use the starter's sample data._
 
 ## Use it hosted
 
@@ -145,7 +147,7 @@ population as the total.
 
 ### Every number explains itself
 
-<img src="docs/images/about-number.jpg" width="1440" alt="The net revenue trend chart with About this number open: canonical identity, the published definition, the report's calculation, source fields, grain, population, date basis, timezone, currency, attribution, and applied filters.">
+<img src="docs/images/about-number.jpg" width="1440" alt="The net revenue trend chart with About this number open: canonical identity, the published definition, the report's calculation, its source table and grain.">
 
 Definitions come from your warehouse's published semantic metric catalog, with
 the report's own population, filters, and date basis stated beside them. A
@@ -206,7 +208,7 @@ Compare cohorts at the same age, filter acquisition channels, and switch the
 matrix between retention, repeat purchase, revenue, and gross profit measures.
 Ages that are not yet observable are marked distinctly from months with no data.
 
-![Retention curves and a cohort matrix, using synthetic sample data.](docs/images/retention.jpg)
+![Monthly retention for twelve acquisition cohorts, using synthetic sample data.](docs/images/retention.jpg)
 
 </details>
 

@@ -62,6 +62,11 @@ so never replace a shot with warehouse data. Name one or more images to retake
 only those. Shots live in `scripts/readme-images.ts`; when you add or remove
 one, update the README's image and alt text with it.
 
+The tours end on a change a coding agent made. To show it running, they also
+build a throwaway copy of the app with `scripts/lib/readme-tour-change.patch`
+applied. If the patch no longer applies, redo that change against the current
+Overview and save its `git diff` there.
+
 ## Rules for changes
 
 - Follow [AGENTS.md](AGENTS.md); its five rules apply to template code too.
