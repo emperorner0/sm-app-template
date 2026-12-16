@@ -109,6 +109,20 @@ const resolveViewer = requestScoped(async (requestHeaders): Promise<ViewerAccess
     }
     return managedAccess(config.managed, { kind: "developer" }, request);
   }
+  if (config.mode === "local-gcloud") {
+    // A local preview reads as the developer's own gcloud login: this computer only, never a guard of its own.
+    if (!isLoopbackRequest(requestHeaders)) {
+      logEvent({ event: "viewer_denied", level: "warn", guard: "loopback", error_reason: "foreign_host" });
+      throw new ViewerDeniedError();
+    }
+    return {
+      mode: "live",
+      viewer: { kind: "developer" },
+      storeId: null,
+      request,
+      warehouse: warehouseFor(config.live, null, request),
+    };
+  }
   const result = await authenticateRequest(config.guard, requestHeaders);
   if (!result.ok) {
     logEvent({ event: "viewer_denied", level: "warn", guard: result.guard, error_reason: result.reason });

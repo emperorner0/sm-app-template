@@ -213,6 +213,7 @@ acts for a person needs a real per-person authorization design first.
 ## Guides
 
 - `docs/managed.md`: apps SourceMedium hosts, local development with `pnpm signin`, cloud agents, template updates.
+- `docs/local-preview.md`: run `pnpm dev` against a real warehouse as your own gcloud login (`SM_HOSTING=local-gcloud`), this computer only.
 - `docs/data.md`: relations, SQL, money, dates, comparisons, cache; `docs/reports.md`: what each report counts.
 - `docs/reconciliation.md`: checking a number; `docs/removing-the-example.md`: deleting views; `docs/prompts.md`: composer context and starter prompts.
 - Self-hosted copies only: `docs/cloud.md`, `docs/connect.md`, `docs/auth.md`, `docs/setup.md`; `docs/operations.md`: errors and secrets.

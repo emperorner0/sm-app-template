@@ -1,6 +1,6 @@
 /** Privileged, bounded diagnostics. Requests reach this only through a guarded Warehouse. */
 import "server-only";
-import type { LiveConfig } from "@/lib/config/env.server";
+import type { WarehouseConfig } from "@/lib/config/env.server";
 import type { Warehouse } from "./warehouse.server";
 import type { ConnectionCheck, ConnectionReport } from "./connection-report";
 import { dryRunQuery, getDatasetMetadata, type BigQueryClient } from "./bigquery-rest.server";
@@ -111,7 +111,7 @@ async function metadataChecks(
 }
 
 export async function checkWarehouseConnection(
-  live: LiveConfig,
+  live: WarehouseConfig,
   client: BigQueryClient,
   warehouse: Warehouse,
   storeId: string | null,
