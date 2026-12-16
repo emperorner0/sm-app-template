@@ -33,8 +33,9 @@ export function ChangeBridge({
   totalLabel: string;
 }) {
   const { zero, steps } = bridgeSteps(items.map((item) => item.value));
+  // One grid for every row, so the value column fits the longest number and the bars still line up.
   return (
-    <dl className="min-w-0 text-sm tabular-nums">
+    <dl className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-sm tabular-nums sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_auto]">
       {steps.map(({ left, width, end, value }, i) => {
         const last = i === items.length;
         const label = items[i]?.label ?? totalLabel;
@@ -42,7 +43,7 @@ export function ChangeBridge({
           <div
             key={label}
             className={cn(
-              "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)]",
+              "col-span-full grid grid-cols-subgrid items-center gap-y-1 py-2",
               last && "mt-1 border-t pt-3 font-semibold",
             )}
           >
@@ -72,7 +73,7 @@ export function ChangeBridge({
               </span>
               <span
                 className={cn(
-                  "text-right font-medium wrap-anywhere",
+                  "text-right font-medium whitespace-nowrap",
                   last ? "font-semibold" : value > 0n ? "text-success" : value < 0n && "text-destructive",
                 )}
               >
