@@ -1,5 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { appConfig } from "../app.config";
+
+/**
+ * A report with filters, comparisons and documented sources: Overview in the template. The home
+ * page is the first nav entry, which an owner may set to a view without them.
+ */
+export const fullReport =
+  appConfig.nav.find((item) => item.comparisons && item.scope !== "all-stores")?.href ?? appConfig.nav[0]?.href ?? "/";
 
 /** Page-level overflow misses text clipped by a card or colliding with its next metric cell. */
 export async function expectTextContained(locator: Locator) {

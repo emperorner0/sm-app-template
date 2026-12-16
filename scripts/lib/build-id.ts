@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 
 /** Build metadata only. Application configuration still comes from runtime bindings. */
 export function buildId(cwd = process.cwd(), env: Record<string, string | undefined> = process.env): string {
-  const hosted = env.WORKERS_CI_COMMIT_SHA || env.VERCEL_GIT_COMMIT_SHA || env.GITHUB_SHA;
+  // A build started from the Cloudflare dashboard, such as a new Worker's first one, puts the
+  // branch name where the commit belongs. That names no commit, so the checkout answers.
+  const workers = env.WORKERS_CI_COMMIT_SHA !== env.WORKERS_CI_BRANCH ? env.WORKERS_CI_COMMIT_SHA : undefined;
+  const hosted = workers || env.VERCEL_GIT_COMMIT_SHA || env.GITHUB_SHA;
   if (hosted && !/^[a-f0-9]{40}$/i.test(hosted)) throw new Error("The host supplied an invalid build commit.");
 
   const git = (args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true });

@@ -217,6 +217,8 @@ test("creatives: compares totals and each creative, and drills into a format", a
   await expect(page).not.toHaveURL(/format=/);
   // With comparisons off, no change shows anywhere.
   await page.goto("/creatives?store=sample-store-a&from=2026-09-29&to=2026-10-26&compare=off");
+  // Wait for a card: the checks below count once or expect nothing, and a loading page has nothing.
+  await expect(first.locator("dt").first()).toBeVisible();
   await expect(deltas(page.getByRole("region", { name: "Creative totals" }))).toHaveCount(0);
   await expect(first.locator("dd")).toHaveCount(await first.locator("dt").count());
 });

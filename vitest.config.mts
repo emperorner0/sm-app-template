@@ -7,6 +7,9 @@ import { sampleEnvironment } from "./scripts/lib/sample-env";
 /** Absolute path with forward slashes: Vite's alias matching needs them on Windows too. */
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url)).replace(/\\/g, "/");
 
+// Blank app variables, and the settings the tests are written for (src/lib/test-settings.ts).
+const testEnvironment = { ...sampleEnvironment, SM_TEST_SETTINGS: "1" };
+
 const resolve = {
   alias: {
     "@/app.config": path("./app.config.ts"),
@@ -28,7 +31,7 @@ export default defineConfig({
         resolve,
         test: {
           name: "node",
-          env: sampleEnvironment,
+          env: testEnvironment,
           testTimeout: 30_000,
           environment: "node",
           include: [...INVARIANTS, "tests/unit/**/*.test.ts", "tests/static/**/*.test.ts", "src/**/*.test.ts"],
@@ -40,7 +43,7 @@ export default defineConfig({
         plugins: [react()],
         test: {
           name: "dom",
-          env: sampleEnvironment,
+          env: testEnvironment,
           testTimeout: 30_000,
           environment: "jsdom",
           // Node 25+ defines its own localStorage global, unusable without --localstorage-file,
@@ -64,7 +67,7 @@ export default defineConfig({
         ],
         test: {
           name: "workerd",
-          env: sampleEnvironment,
+          env: testEnvironment,
           // tests/workerd holds checks that need the Workers runtime itself, such as a KV namespace.
           include: [...INVARIANTS, "tests/workerd/**/*.test.ts"],
           setupFiles: [SERVER_SETUP],

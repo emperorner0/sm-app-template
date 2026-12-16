@@ -1,6 +1,6 @@
 /**
  * Every release check with stage durations, then upload of the checked Worker build.
- * Browser tests run on a separate Next.js build (scripts/check-secret-isolation.ts);
+ * Browser tests run on their own Next.js build (scripts/test-browser.mjs);
  * the Worker smoke test runs the build that uploads. Never skip a stage on a cache hit.
  */
 import { spawnSync } from "node:child_process";

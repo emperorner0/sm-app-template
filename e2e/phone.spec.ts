@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { appConfig } from "../app.config";
-import { appearanceControl, watchConsole, expectNoSeriousA11yViolations, choose, openFilters } from "./helpers";
+import {
+  appearanceControl,
+  watchConsole,
+  expectNoSeriousA11yViolations,
+  choose,
+  openFilters,
+  fullReport,
+} from "./helpers";
 
 test("Overview fits a 320px viewport before chart hydration", async ({ page }) => {
   test.skip(!appConfig.nav.some((item) => item.href === "/overview"), "Example view removed");
@@ -84,7 +91,7 @@ for (const route of ["overview", "performance"]) {
 
 test("the data dictionary and field handoff fit a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto(appConfig.nav[0]?.href ?? "/");
+  await page.goto(fullReport);
   const about = page.getByRole("button", { name: "About this data", exact: true });
   test.skip((await about.count()) === 0, "No report sources remain");
   await about.click();
@@ -197,7 +204,7 @@ test("store switching is visible and usable on a small touch screen", async ({ p
 
 test("report fields have room for their values on the smallest phones", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto(`${appConfig.nav[0]?.href ?? "/"}?from=2026-09-01&to=2026-09-28`);
+  await page.goto(`${fullReport}?from=2026-09-01&to=2026-09-28`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const form = page.getByRole("form", { name: "Report filters" });
   await expect(form).toBeVisible();

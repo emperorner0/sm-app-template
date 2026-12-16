@@ -1,4 +1,4 @@
-/** Run browser tests, supplying missing Linux libraries only inside Workers Builds. */
+/** Build the app for browser tests and run them, supplying missing Linux libraries only inside Workers Builds. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 
-const cli = createRequire(import.meta.url).resolve("@playwright/test/cli");
+const require = createRequire(import.meta.url);
+const cli = require.resolve("@playwright/test/cli");
 let temporary;
 let browserEnv = process.env;
 
@@ -22,13 +23,27 @@ function checked(command, args, options) {
   return result;
 }
 
+/** Why Chromium will not start, or undefined when it does. */
+async function launchFailure() {
+  try {
+    const browser = await chromium.launch();
+    await browser.close();
+  } catch (error) {
+    return error;
+  }
+}
+
 try {
   if (process.platform === "linux" && process.env.WORKERS_CI_COMMIT_SHA) {
-    try {
-      const browser = await chromium.launch();
-      await browser.close();
-    } catch (error) {
-      // Missing downloads and unrelated launch failures need their own fix.
+    let error = await launchFailure();
+    // Workers Builds runs the build command for the production branch; a new branch build has none,
+    // so no browser was downloaded.
+    if (/Executable doesn't exist/.test(String(error))) {
+      checked(process.execPath, [cli, "install", "--only-shell", "chromium"], { stdio: "inherit" });
+      error = await launchFailure();
+    }
+    if (error) {
+      // Unrelated launch failures need their own fix.
       if (!/error while loading shared libraries:|Host system is missing dependencies/.test(String(error))) throw error;
 
       console.log("Preparing Chromium libraries in a temporary directory (no system install).");
@@ -68,10 +83,18 @@ try {
       await browser.close();
     }
   }
+  // Sample tests are written for fixed values of some app.config.ts settings (src/lib/test-settings.ts),
+  // so the app is built with them and the tests read the same. Live checks use the app you built.
+  const settings = process.env.SM_LIVE_E2E === "1" ? {} : { SM_TEST_SETTINGS: "1" };
+  if (settings.SM_TEST_SETTINGS) {
+    const next = require.resolve("next/dist/bin/next");
+    const built = run(process.execPath, [next, "build"], { env: { ...process.env, ...settings }, stdio: "inherit" });
+    if (built.status !== 0) throw new Error("next build failed, so no browser test ran.");
+  }
   // The environment is scoped to the browser test process; deployment
   // cannot accidentally inherit these temporary libraries.
   const result = run(process.execPath, [cli, "test", ...process.argv.slice(2)], {
-    env: browserEnv,
+    env: { ...browserEnv, ...settings },
     stdio: "inherit",
   });
   process.exitCode = result.status ?? 1;
