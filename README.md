@@ -15,7 +15,7 @@ rework a view, or build your next report. The app and its source code are yours.
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/overview-dark.jpg">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/overview-light.jpg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/reel-dark.webp">
-  <img alt="A short tour of the app: see which ads earn their spend, point at a card and describe a change to get a prompt for your coding agent, then follow monthly retention by cohort." src="docs/images/reel-light.webp" width="1440">
+  <img alt="A short tour of the app: see which ads earn their spend and how customers come back by cohort, then point at a card, ask your coding agent for a change, and see the new number appear on the Overview." src="docs/images/reel-light.webp" width="1440">
 </picture>
 
 _The tour and screenshots use the starter's sample data._

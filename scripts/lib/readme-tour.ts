@@ -3,7 +3,8 @@
  *
  * Each frame is composed on a stage page (camera, cursor, captions) from real
  * screenshots of the app, so a slow machine makes a take slower to record and
- * never choppier to watch.
+ * never choppier to watch. The last scene is the second copy of the app that
+ * changed-app.ts builds, so the change it shows is real and running.
  *
  * The file holds, for each frame, only the rectangle that changed since the one
  * before. That rectangle is computed exactly and assembled here because img2webp
@@ -15,7 +16,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "@playwright/test";
-import { LOADING_SELECTOR, ORIGIN } from "./sample-server";
+import { CHANGED_ORIGIN, LOADING_SELECTOR, ORIGIN } from "./sample-server";
 
 export type TourTheme = "light" | "dark";
 type Point = { x: number; y: number };
@@ -28,6 +29,8 @@ const FRAME = { x: 40, y: 92, width: 1200, height: 604 };
 // Laid out at the frame's aspect ratio and captured at 2x, so a zoom stays sharp.
 const APP = { width: 1280, height: Math.round((1280 * FRAME.height) / FRAME.width) };
 const TICK = 66;
+/** The room the camera leaves around whatever it is asked to look at, on each side. */
+const MARGIN = 24;
 const WIDE: Camera = { scale: FRAME.width / APP.width, x: APP.width / 2, y: APP.height / 2 };
 const SCOPE = "store=sample-store-a&from=2026-09-01&to=2026-09-28";
 
@@ -223,7 +226,7 @@ class Film {
         ? WIDE
         : {
             scale: clamp(
-              Math.min(FRAME.width / (target.width + 48), FRAME.height / (target.height + 48)),
+              Math.min(FRAME.width / (target.width + 2 * MARGIN), FRAME.height / (target.height + 2 * MARGIN)),
               WIDE.scale,
               zoomLimit,
             ),
@@ -333,8 +336,8 @@ export async function hideAdminLink(app: Page): Promise<void> {
     .evaluateAll((links) => links.forEach((link) => ((link.closest("li") ?? link).style.display = "none")));
 }
 
-async function open(app: Page, path: string): Promise<void> {
-  await app.goto(`${ORIGIN}${path}`, { waitUntil: "networkidle" });
+async function open(app: Page, path: string, origin = ORIGIN): Promise<void> {
+  await app.goto(`${origin}${path}`, { waitUntil: "networkidle" });
   await app.locator("h1").first().waitFor({ state: "visible", timeout: 60_000 });
   await app.evaluate(() => document.fonts.ready);
   await hideAdminLink(app);
@@ -346,6 +349,12 @@ async function open(app: Page, path: string): Promise<void> {
 async function settle(app: Page): Promise<void> {
   await app.waitForLoadState("networkidle");
   await app.waitForTimeout(600);
+}
+
+/** A target that puts exactly this part of the page in the frame, so no neighbor shows partway. */
+function windowOn(left: number, right: number, top: number): Box {
+  const height = ((right - left) * FRAME.height) / FRAME.width;
+  return { x: left + MARGIN, y: top + MARGIN, width: right - left - 2 * MARGIN, height: height - 2 * MARGIN };
 }
 
 /** A band of the page as wide as an element, for a zoom that crops no line of it. */
@@ -366,8 +375,19 @@ async function perform(film: Film, app: Page): Promise<void> {
   const first = await boxOf(ads.first());
   const third = await boxOf(ads.nth(2));
   // Down to the changes under the second row of numbers, which costs a few pixels off the top of the pictures.
-  await film.look(band({ ...first, width: third.x + third.width - first.x }, 460, first.y + 42), 700);
+  await film.look(windowOn(first.x - MARGIN, third.x + third.width + MARGIN, first.y + 14), 700);
   await film.hold(1500);
+
+  // Retention: the first six months, large enough to read.
+  await open(app, "/retention?store=sample-store-a");
+  const matrix = app.locator('[data-agent-component="CohortMatrix"]').locator("xpath=..");
+  await film.cutTo(matrix, 70);
+  await film.look("wide", 0);
+  await film.say("Watch customers come back.");
+  const table = await boxOf(matrix);
+  const sixth = await boxOf(matrix.getByRole("columnheader", { name: "Month 6", exact: true }));
+  await film.look(windowOn(table.x - MARGIN, sixth.x + sixth.width, table.y - 14), 800);
+  await film.hold(1300);
 
   // What sets it apart: point at a card and say what to change.
   await open(app, `/overview?${SCOPE}`);
@@ -408,17 +428,20 @@ async function perform(film: Film, app: Page): Promise<void> {
   await film.hold(1200);
   await film.away();
 
-  // Retention: the first six months, large enough to read.
-  await open(app, "/retention?store=sample-store-a");
-  const matrix = app.locator('[data-agent-component="CohortMatrix"]').locator("xpath=..");
-  await film.cutTo(matrix, 70);
+  // The same spot, once that change is built: the new card sits where it was asked for.
+  await open(app, `/overview?${SCOPE}`, CHANGED_ORIGIN);
+  const beside = app.locator('main [data-agent-target="Orders"]').first();
+  // A take without the new card must fail, not record an ending with nothing added.
+  await app.locator('main [data-agent-target="New-customer revenue"]').first().waitFor();
+  await film.cutTo(beside, 250);
   await film.look("wide", 0);
-  await film.say("Watch customers come back.");
-  const table = await boxOf(matrix);
-  const sixth = await boxOf(matrix.getByRole("columnheader", { name: "Month 6", exact: true }));
-  // The camera keeps 24px around its target, so stopping that short ends the picture at Month 6, not partway into 7.
-  await film.look({ x: table.x, y: table.y + 20, width: sixth.x + sixth.width - 24 - table.x, height: 300 }, 800);
-  await film.hold(1300);
+  await film.say("Your agent adds it.");
+  await film.hold(700);
+  // Orders, the new card in the middle, and the one after it.
+  const start = await boxOf(beside);
+  const end = await boxOf(app.locator('main [data-agent-target="Ad spend"]').first());
+  await film.look(windowOn(start.x - MARGIN, end.x + end.width, start.y - 8), 800);
+  await film.hold(1900);
   await film.finish(1800);
 }
 

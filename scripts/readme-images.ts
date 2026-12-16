@@ -7,12 +7,16 @@
  * Fixed store and dates keep a retake comparable with the last one. The tours
  * need cwebp and webpmux (macOS: brew install webp).
  */
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "@playwright/test";
+import { buildChangedApp } from "./lib/changed-app";
 import { hideAdminLink, recordTour } from "./lib/readme-tour";
 import {
   assertPortFree,
   buildSampleApp,
+  CHANGED_ORIGIN,
   LOADING_SELECTOR,
   ORIGIN,
   serveSampleApp,
@@ -228,25 +232,37 @@ async function main(): Promise<void> {
     throw new Error(`Unknown image ${unknown.join(", ")}; the names are ${known.join(", ")}.`);
   }
   const wanted = ({ name }: { name: string }) => !names.length || names.includes(name);
+  const tours = TOURS.filter(wanted);
   await assertPortFree();
+  if (tours.length) await assertPortFree(CHANGED_ORIGIN);
   buildSampleApp();
-  const server = await serveSampleApp();
+  const servers = [await serveSampleApp()];
+  // The tours end on a second copy of the app with their change applied, thrown away afterwards.
+  const changed = tours.length ? mkdtempSync(join(tmpdir(), "readme-tour-app-")) : undefined;
+  const stop = () => {
+    for (const server of servers) stopSampleApp(server);
+    if (changed) rmSync(changed, { recursive: true, force: true });
+  };
   const interrupted = () => {
-    stopSampleApp(server);
+    stop();
     process.exit(130);
   };
   process.once("SIGINT", interrupted);
   process.once("SIGTERM", interrupted);
   let browser: Browser | undefined;
   try {
+    if (changed) {
+      buildChangedApp(changed);
+      servers.push(await serveSampleApp(changed, CHANGED_ORIGIN));
+    }
     browser = await chromium.launch();
     for (const shot of SHOTS.filter(wanted)) await take(browser, shot);
-    for (const { name, theme } of TOURS.filter(wanted)) {
+    for (const { name, theme } of tours) {
       await recordTour(browser, theme, resolve(IMAGES, `${name}.webp`));
     }
   } finally {
     await browser?.close();
-    stopSampleApp(server);
+    stop();
   }
 }
 

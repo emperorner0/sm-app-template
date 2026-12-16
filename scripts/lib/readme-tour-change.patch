@@ -1,0 +1,38 @@
+diff --git a/src/features/overview/page.tsx b/src/features/overview/page.tsx
+index e25e376..c13b92f 100644
+--- a/src/features/overview/page.tsx
++++ b/src/features/overview/page.tsx
+@@ -468,6 +468,16 @@ function OverviewView({
+     );
+   }
+ 
++  // From the purchase mix the page already loads, compared the way the other cards are.
++  const money = (value: string | null) => formatMoney(value, currency);
++  const newRevenue = data.purchases?.first.netRevenue ?? null;
++  const newRevenueDeltas = slotDeltas(plan, changes, (label, slot) => {
++    const baseline = report.baselines[slot]?.data;
++    if (!baseline) return null;
++    const previous = baseline.purchases?.first.netRevenue ?? null;
++    return kpiDelta(newRevenue, previous, money, "higher", plan ? `vs ${plan.slots[slot].label}` : label);
++  });
++
+   return (
+     <AnchoredReportBody>
+       {/* The switch picks the comparison every chart and table uses, KPI sparklines included; KPI cards show both changes as numbers. */}
+@@ -507,8 +517,15 @@ function OverviewView({
+           {pick("channels")}
+           {pick("bridge")}
+         </div>
+-        <div className="grid divide-y overflow-clip rounded-b-xl border-t sm:grid-cols-3 sm:divide-x sm:divide-y-0">
++        <div className="grid divide-y overflow-clip rounded-b-xl border-t md:grid-cols-4 md:divide-x md:divide-y-0">
+           {metricCard("orders")}
++          <KpiCard
++            compact
++            label="New-customer revenue"
++            description="Published net revenue from new-customer orders for the selected store, dates and sales channel. New vs repeat purchases shows the split."
++            value={money(newRevenue)}
++            deltas={newRevenueDeltas}
++          />
+           {metricCard("spend")}
+           {metricCard("mer")}
+         </div>
