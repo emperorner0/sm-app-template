@@ -13,6 +13,7 @@ import {
   CreditRow,
   DaysRow,
   DepthRow,
+  DEPTH_BUCKETS,
   DEPTH_CAP,
   HealthRow,
   JOURNEYS_RELATION,
@@ -201,7 +202,7 @@ export async function queryDepth(filters: ModelFilters) {
   const result = await warehouse.query({
     name: "mta_depth",
     cache: CACHE_POLICY.aggregate,
-    maxRows: DEPTH_CAP,
+    maxRows: DEPTH_BUCKETS,
     sql: depthSql(warehouse, dataset, filters.dimension),
     params: modelParams(filters),
   });

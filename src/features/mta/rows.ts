@@ -25,7 +25,9 @@ export const MIN_VALUE_CHOICES = ["1", "2", "3", "4", "5"] as const;
 export type MinValues = (typeof MIN_VALUE_CHOICES)[number];
 /** Journeys with this many distinct values or more share one depth bucket. */
 export const DEPTH_CAP = 10;
-/** A ranked list shows this many named values; any more are summed into one "All other values" row. */
+/** Depth buckets run from 0 (an attributable journey with no counted value) to DEPTH_CAP. */
+export const DEPTH_BUCKETS = DEPTH_CAP + 1;
+/** A ranked list of up to MAX_NAMED_VALUES + 1 values shows them all; a longer one shows this many and sums the rest into one row. */
 export const MAX_NAMED_VALUES = 99;
 /** The ad list shows the ads with the most spend, at most this many. */
 export const MAX_ADS = 200;

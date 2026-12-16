@@ -56,7 +56,7 @@ write, and nothing here changes the warehouse.
   `gcloud auth login` again, then reload.
 - **The app cannot read this data**: your login lacks read access to the data
   project, or job access to `BIGQUERY_JOB_PROJECT_ID`.
-- **SM_HOSTING=local-gcloud is only for `pnpm dev`**: you ran a build, preview
+- **SM_HOSTING=local-gcloud is only for the development server on your computer (`pnpm dev`)**: you ran a build, preview
   or test with it set. Remove it from that environment.
 
 Remove the lines from `.env.local` to go back to sample data, `pnpm signin` or

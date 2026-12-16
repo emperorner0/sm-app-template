@@ -3,8 +3,8 @@
  *
  * Local development only (SM_HOSTING=local-gcloud, docs/local-preview.md):
  * BigQuery access tokens for your own Google login, read from the gcloud
- * CLI. The configuration parser refuses this mode outside `pnpm dev`, and a
- * Worker cannot start a process, so no deployment reads data this way.
+ * CLI. The configuration parser refuses this mode outside the development
+ * server (start it with `pnpm dev`), and a Worker cannot start a process, so no deployment reads data this way.
  * The token is never logged.
  */
 import "server-only";
