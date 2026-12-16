@@ -5,11 +5,11 @@
  *
  * Builds the app and reads only sample data, so no shot can come from a warehouse.
  * Fixed store and dates keep a retake comparable with the last one. The tours
- * need img2webp (macOS: brew install webp).
+ * need cwebp and webpmux (macOS: brew install webp).
  */
 import { resolve } from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "@playwright/test";
-import { recordTour } from "./lib/readme-tour";
+import { hideAdminLink, recordTour } from "./lib/readme-tour";
 import {
   assertPortFree,
   buildSampleApp,
@@ -196,6 +196,7 @@ async function take(browser: Browser, shot: Shot): Promise<void> {
     // A section still loading fails the take rather than being pictured.
     await page.waitForFunction((selector) => !document.querySelector(selector), LOADING_SELECTOR, { timeout: 15_000 });
     await page.evaluate(() => document.fonts.ready);
+    await hideAdminLink(page);
     await page.mouse.move(0, 0);
     await page.waitForTimeout(800);
     const options = {
