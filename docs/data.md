@@ -206,6 +206,16 @@ never add a placeholder predicate to satisfy the check.
 Orders are listed by `order_processed_at_local_datetime`, the column
 SourceMedium partitions `obt_orders` on, so a date range reads only the months
 it covers. Filter large tables on their partition column whenever you can.
+Tables laid out by a UTC time (tickets, messages, subscriptions, attribution
+signals, Shopify fulfillment orders) are bounded with `utcNear` and `utcSince`
+in `src/features/commerce/bigquery.ts`. A local date is within a day of the UTC
+one, so they widen the store-local range by a day, and further where a record
+can come before what it belongs to: a ticket's reply is read from messages
+created up to two days before the period. `tests/test_commerce_sql.py` lists each
+history table's bounding columns and fails on a commerce read that bounds none;
+the reads that creation time cannot bound (open subscriptions and tickets,
+tickets closed or charges processed long after creation, subscriber cohorts) are
+listed there by view.
 
 ## Writing a query
 

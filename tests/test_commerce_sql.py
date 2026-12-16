@@ -51,7 +51,7 @@ TABLES = {
         ticket_assignee_team_name VARCHAR, ticket_assignee_full_name VARCHAR, ticket_priority VARCHAR,
         ticket_communication_channel VARCHAR, ticket_csat_score BIGINT""",
     "sm_transformed_v2.obt_customer_support_ticket_messages": """sm_store_id VARCHAR, sm_ticket_key VARCHAR,
-        is_message_from_agent BOOLEAN, is_message_public BOOLEAN, message_sent_at TIMESTAMPTZ""",
+        is_message_from_agent BOOLEAN, is_message_public BOOLEAN, message_sent_at TIMESTAMPTZ, message_created_at TIMESTAMPTZ""",
     "sm_transformed_v2.rpt_support_backlog_daily": """sm_store_id VARCHAR, source_system VARCHAR,
         snapshot_date DATE, open_count BIGINT, observed_at TIMESTAMPTZ""",
     "sm_transformed_v2.rpt_fulfillment_backlog_daily": """sm_store_id VARCHAR, snapshot_date DATE,
@@ -292,9 +292,12 @@ class CommerceSql(unittest.TestCase):
             order("96 h, in transit 24 h", at(24), hours(at(24), 96), status="partial", in_transit=at(29, 12)),
             order("waiting 24 h", at(29, 12), status="unfulfilled", units=1),
             order("also waiting 24 h", at(29, 12), status="partial", units=1),
-            # Created before the range, it holds the store's latest time (Nov 30 12:00), which the ages run to.
-            order("before the range", datetime(2026, 10, 20, 15, tzinfo=timezone.utc), datetime(2026, 10, 21, tzinfo=timezone.utc),
-                  in_transit=datetime(2026, 10, 22, tzinfo=timezone.utc), delivered=at(30, 12)),
+            # Created the day before the range, it holds the store's latest time (Nov 30 12:00), which the ages run to.
+            order("before the range", datetime(2026, 10, 31, 15, tzinfo=timezone.utc), datetime(2026, 11, 1, tzinfo=timezone.utc),
+                  in_transit=datetime(2026, 11, 1, 2, tzinfo=timezone.utc), delivered=at(30, 12)),
+            # Created earlier still, it is not read, so its later delivery never moves the time the ages run to.
+            order("older", datetime(2026, 10, 20, 15, tzinfo=timezone.utc), datetime(2026, 10, 21, tzinfo=timezone.utc),
+                  in_transit=datetime(2026, 10, 22, tzinfo=timezone.utc), delivered=at(30, 23)),
             # Another store's later data never ages this store's orders.
             order("other store", at(3), at(4), in_transit=at(4), delivered=datetime(2026, 12, 5, tzinfo=timezone.utc), store="b"),
         ])
@@ -426,12 +429,13 @@ class CommerceSql(unittest.TestCase):
             "csat_response_rate": 33.3, "closed_without_close_time": 1})
 
     def test_queue_age_bands_and_shopify_sync_time(self):
-        # rpt_shopify_order_fulfillment already leaves out orders Shopify archived (Reporting R-F1).
+        # rpt_shopify_order_fulfillment already leaves out orders Shopify archived (Reporting R-F1), and gives
+        # every record of a store the store's latest order sync.
         synced = datetime(2026, 12, 1, 14, 40, tzinfo=timezone.utc)
         ages = [1, 30, 50, 100, 200, 1000, 3000, -2]
         self.insert("rpt_shopify_order_fulfillment", [
             *[dict(order_id=str(age), order_name=f"#{age}", order_fulfillment_status="unfulfilled", fulfillable_quantity=1,
-                   order_created_at=NOW - timedelta(hours=age), orders_synced_at=synced - timedelta(hours=1)) for age in ages],
+                   order_created_at=NOW - timedelta(hours=age), orders_synced_at=synced) for age in ages],
             dict(order_id="no units", order_fulfillment_status="partial", fulfillable_quantity=0, order_created_at=NOW,
                  orders_synced_at=synced),
             dict(order_id="fulfilled", order_fulfillment_status="fulfilled", fulfillable_quantity=0,
@@ -720,6 +724,109 @@ class CommerceSql(unittest.TestCase):
             self.assertEqual([(r["sku"], r["inventory_quantity_available"]) for r in matched], [(" F0C ", 1)])
         options = {(r["roster"], r["option_value"]): r["records"] for r in self.query("inventory|options")}
         self.assertEqual(options, {("location", None): 2, ("location", "Austin"): 1})
+
+
+# The columns BigQuery can skip a history table's data by, as reporting_queries lays each out: a
+# partitioned table's partition column, or the columns after the store an unpartitioned table is
+# clustered by. Clustering a partitioned table skips nothing here: a customer's monthly partitions are
+# far under the 64 MB BigQuery needs before clustering prunes. A table not listed holds current state
+# (inventory positions). The Metabase template's tests/test_installed_sql.py checks its cards the same way.
+BOUNDS = {
+    "fct_order_attribution_signals": {"order_processed_at"},
+    "obt_customer_support_tickets": {"ticket_created_at"},
+    "obt_customer_support_ticket_messages": {"message_created_at"},
+    "obt_order_lines": {"order_processed_at_local_datetime"},
+    "obt_orders": {"order_processed_at_local_datetime"},
+    "obt_purchase_journeys_with_mta_models": {"purchase_local_datetime"},
+    "obt_subscription_charges": {"charge_created_at"},
+    "obt_subscriptions": {"subscription_created_at"},
+    "dim_subscriptions": {"subscription_created_at"},
+    "rpt_ad_attribution_performance_daily": {"date"},
+    "rpt_fulfillment_backlog_daily": {"snapshot_date"},
+    "rpt_subscription_signup_cohort_retention": {"cohort_month"},
+    "rpt_subscriptions_performance_daily": {"date"},
+    "rpt_support_backlog_daily": {"snapshot_date"},
+    "rpt_shopify_order_fulfillment": {"order_fulfillment_status", "order_created_at"},
+}
+
+
+def unbounded_reads(key):
+    """The history tables a statement reads with no bound BigQuery can prune by: a comparison of the
+    bounding column (or a column a subquery derives from it) with constants and parameters, in the WHERE
+    of the SELECT that reads the table or of one wrapping it as a subquery."""
+    tree = parse_one(STATEMENTS[key]["query"], read="bigquery")
+
+    def constant(node):
+        return not node.find(exp.Subquery, exp.Select, exp.Column)
+
+    def bounds(condition, columns):
+        if isinstance(condition, exp.Paren):
+            return bounds(condition.this, columns)
+        if isinstance(condition, exp.And):
+            return bounds(condition.left, columns) or bounds(condition.right, columns)
+        if isinstance(condition, exp.Or):
+            return bounds(condition.left, columns) and bounds(condition.right, columns)
+        subject = lambda node: any(column.name in columns for column in node.find_all(exp.Column)) and not constant(node)
+        if isinstance(condition, exp.Between):
+            return subject(condition.this) and constant(condition.args["low"]) and constant(condition.args["high"])
+        # The rows with no value sit in one partition of their own.
+        if isinstance(condition, exp.Is) and isinstance(condition.expression, exp.Null):
+            return subject(condition.this)
+        # A list of values bounds; a subquery is planned with the read and does not.
+        if isinstance(condition, exp.In):
+            return (not condition.args.get("query") and bool(condition.expressions) and subject(condition.this)
+                    and all(constant(value) for value in condition.expressions))
+        if isinstance(condition, (exp.EQ, exp.GT, exp.GTE, exp.LT, exp.LTE)):
+            return (subject(condition.left) and constant(condition.right)) or (subject(condition.right) and constant(condition.left))
+        return False
+
+    unbounded = set()
+    for table in tree.find_all(exp.Table):
+        columns = BOUNDS.get(table.name)
+        if not columns:
+            continue
+        select = table.find_ancestor(exp.Select)
+        while select is not None:
+            where = select.args.get("where")
+            if where is not None and bounds(where.this, columns):
+                break
+            # A wrapping query bounds the same rows through the names this one projects them as, unless
+            # this one computes a window: BigQuery reads every row the window spans before the filter.
+            if not isinstance(select.parent, exp.Subquery) or select.find(exp.Window):
+                select = None
+                break
+            columns = {projection.alias_or_name for projection in select.expressions
+                       if not isinstance(projection, exp.Star) and any(
+                           column.name in columns for column in projection.find_all(exp.Column))} | (
+                columns if any(isinstance(projection, exp.Star) for projection in select.expressions) else set())
+            select = select.parent.find_ancestor(exp.Select)
+        if select is None:
+            unbounded.add(table.name)
+    return unbounded
+
+
+class BoundedReads(unittest.TestCase):
+    # The sections that still read every partition of a table laid out by creation month, because what
+    # they show is not bounded by creation: current state (open tickets, failed and queued charges, active
+    # subscriptions), events by another date (tickets closed, charges processed, subscriptions ended, any
+    # time after creation) and subscriber cohorts. Each reads a few columns; SourceMedium plans tables laid
+    # out for them. The list is exact: a new full read fails here, and so does a listed read that becomes
+    # bounded until it leaves the list.
+    WHOLE_HISTORY_READS = {
+        "billing-queue": ["obt_subscription_charges"], "collections": ["obt_subscription_charges"],
+        "first-renewal": ["obt_subscription_charges"], "cohort-value": ["obt_subscription_charges", "obt_subscriptions"],
+        "cancel-reasons": ["obt_subscriptions"], "mrr-exposure": ["dim_subscriptions"],
+        "renewal-stock": ["dim_subscriptions", "obt_subscriptions"],
+        "customer-service": ["obt_customer_support_tickets"], "customer-service|filtered": ["obt_customer_support_tickets"],
+        "customer-service|options": ["obt_customer_support_tickets"], "service-age": ["obt_customer_support_tickets"],
+        "closed-tickets": ["obt_customer_support_tickets"],
+        "service-quality": ["obt_customer_support_ticket_messages", "obt_customer_support_tickets"],
+    }
+
+    def test_every_section_bounds_its_history_reads(self):
+        found = {key: sorted(tables) for key in STATEMENTS if (tables := unbounded_reads(key))}
+        self.maxDiff = None
+        self.assertEqual(found, self.WHOLE_HISTORY_READS)
 
 
 if __name__ == "__main__":
