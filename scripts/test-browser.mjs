@@ -23,13 +23,27 @@ function checked(command, args, options) {
   return result;
 }
 
+/** Why Chromium will not start, or undefined when it does. */
+async function launchFailure() {
+  try {
+    const browser = await chromium.launch();
+    await browser.close();
+  } catch (error) {
+    return error;
+  }
+}
+
 try {
   if (process.platform === "linux" && process.env.WORKERS_CI_COMMIT_SHA) {
-    try {
-      const browser = await chromium.launch();
-      await browser.close();
-    } catch (error) {
-      // Missing downloads and unrelated launch failures need their own fix.
+    let error = await launchFailure();
+    // Workers Builds runs the build command for the production branch; a new branch build has none,
+    // so no browser was downloaded.
+    if (/Executable doesn't exist/.test(String(error))) {
+      checked(process.execPath, [cli, "install", "--only-shell", "chromium"], { stdio: "inherit" });
+      error = await launchFailure();
+    }
+    if (error) {
+      // Unrelated launch failures need their own fix.
       if (!/error while loading shared libraries:|Host system is missing dependencies/.test(String(error))) throw error;
 
       console.log("Preparing Chromium libraries in a temporary directory (no system install).");

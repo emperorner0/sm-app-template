@@ -27,6 +27,7 @@ function runBrowser(
     exit?: number;
     build?: number;
     live?: boolean;
+    absent?: boolean;
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), "sm-browser-runner-"));
@@ -48,13 +49,17 @@ function runBrowser(
     import { appendFileSync, writeFileSync } from 'node:fs';
     const record = (call) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(call) + '\\n');
   `;
+  const downloaded = join(directory, "browser-downloaded");
   writeFileSync(
     join(playwrightModule, "index.js"),
     `${record}
+    import { existsSync } from 'node:fs';
     export const chromium = { launch: async (options) => {
       const libraries = options?.env?.LD_LIBRARY_PATH;
       record({ command: 'launch', libraries });
-      if (${JSON.stringify(options.launch ?? "missing")} === 'unrelated') throw Error('Executable does not exist');
+      if (${JSON.stringify(options.absent ?? false)} && !existsSync(${JSON.stringify(downloaded)}))
+        throw Error("browserType.launch: Executable doesn't exist at /opt/chrome-headless-shell");
+      if (${JSON.stringify(options.launch ?? "missing")} === 'unrelated') throw Error('Browser closed unexpectedly');
       if (${JSON.stringify(options.launch ?? "missing")} === 'missing' && !libraries)
         throw Error('error while loading shared libraries: libatk-1.0.so.0');
       if (${JSON.stringify(options.failure)} === 'launch' && libraries) throw Error('Still cannot launch');
@@ -76,6 +81,8 @@ function runBrowser(
     const [command, ...args] = process.argv.slice(2);
     const settings = process.env.SM_TEST_SETTINGS;
     record({ command, args, settings, libraries: process.env.LD_LIBRARY_PATH, fonts: process.env.FONTCONFIG_FILE, apt: process.env.APT_CONFIG });
+    if (command === 'install') writeFileSync(${JSON.stringify(downloaded)}, '');
+    if (command === 'install') process.exit(0);
     if (command === 'install-deps') {
       console.log(${JSON.stringify(options.report ?? "Missing system dependencies (2):\n  libatk1.0-0t64\n  libatspi2.0-0t64")});
       process.exit(1);
@@ -176,10 +183,19 @@ describe.skipIf(process.platform === "win32")("browser test runner", () => {
     expect(result.calls.map((call) => call.command)).toEqual(["next", "test"]);
   });
 
-  it("does not mistake a missing browser download for a library failure", () => {
+  it("downloads a browser no build command provided, as in a branch build, then supplies its libraries", () => {
+    const result = runBrowser({ absent: true });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls.find((call) => call.command === "install")?.args).toEqual(["--only-shell", "chromium"]);
+    expect(result.calls.map((call) => call.command).filter((command) => !/^(apt-get|dpkg-deb)$/.test(command))).toEqual(
+      ["launch", "install", "launch", "install-deps", "launch", "next", "test"],
+    );
+  });
+
+  it("does not mistake another launch failure for a missing browser or library", () => {
     const result = runBrowser({ launch: "unrelated" });
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Executable does not exist");
+    expect(result.stderr).toContain("Browser closed unexpectedly");
     expect(result.calls.map((call) => call.command)).toEqual(["launch"]);
   });
 
