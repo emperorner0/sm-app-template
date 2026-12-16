@@ -1,0 +1,105 @@
+import { z } from "zod";
+import { bq } from "@/lib/data/decode";
+import { safeImageUrl } from "@/lib/image-url";
+
+export const JOURNEYS_RELATION = "obt_purchase_journeys_with_mta_models";
+export const AD_ATTRIBUTION_RELATION = "rpt_ad_attribution_performance_daily";
+
+/**
+ * The six dimensions the journeys table models. `field` names the per-dimension struct field
+ * (dimension_value, *_impact, days_to_conversion); `plural` names the field in
+ * sm_is_purchase_attributable_by and unique_dimension_value_count. Code picks one; the URL only names it.
+ */
+export const MTA_DIMENSIONS = [
+  { value: "marketing_channel", label: "Marketing channel", field: "marketing_channel", plural: "marketing_channels" },
+  { value: "ad", label: "Ad", field: "ad", plural: "ads" },
+  { value: "campaign", label: "Campaign", field: "campaign", plural: "campaigns" },
+  { value: "ad_group", label: "Ad group", field: "ad_group", plural: "ad_groups" },
+  { value: "landing_page", label: "Landing page", field: "landing_page", plural: "landing_pages" },
+  { value: "email_sms", label: "Email and SMS", field: "email_sms", plural: "email_sms" },
+] as const;
+export type MtaDimension = (typeof MTA_DIMENSIONS)[number]["value"];
+
+/** Journeys need at least this many distinct values of the dimension; 1 keeps every attributable journey. */
+export const MIN_VALUE_CHOICES = ["1", "2", "3", "4", "5"] as const;
+export type MinValues = (typeof MIN_VALUE_CHOICES)[number];
+/** Journeys with this many distinct values or more share one depth bucket. */
+export const DEPTH_CAP = 10;
+/** A ranked list shows this many named values; any more are summed into one "All other values" row. */
+export const MAX_NAMED_VALUES = 99;
+/** The ad list shows the ads with the most spend, at most this many. */
+export const MAX_ADS = 200;
+/** More tracking sources than this fails as result_too_large rather than totalling a partial list. */
+export const MAX_SOURCES = 20;
+
+const count = bq.int64();
+const money = bq.numeric().nullable();
+/** Linear credit and platform revenue are FLOAT64 in the warehouse. */
+const approximate = bq.float64().nullable();
+
+/** Purchases per tracking source, and how many each dimension can attribute. */
+export const HealthRow = z.object({
+  source_system: bq.string().nullable(),
+  purchases: count,
+  revenue: money,
+  ...Object.fromEntries(
+    MTA_DIMENSIONS.flatMap((dimension) => [
+      [`${dimension.value}_purchases`, count],
+      [`${dimension.value}_revenue`, money],
+    ]),
+  ),
+});
+export type Health = { source_system: string | null; purchases: bigint; revenue: string | null } & Record<
+  `${MtaDimension}_purchases`,
+  bigint
+> &
+  Record<`${MtaDimension}_revenue`, string | null>;
+
+/** Modeled journeys by how many distinct values of the dimension they touched. */
+export const DepthRow = z.object({ distinct_values: count, purchases: count, revenue: money });
+export type Depth = z.output<typeof DepthRow>;
+
+/** Credit per dimension value; a null value is the "All other values" rollup. */
+export const CreditRow = z.object({
+  dimension_value: bq.string().nullable(),
+  first_revenue: money,
+  linear_revenue: approximate,
+  last_revenue: money,
+  first_conversions: bq.int64().nullable(),
+  linear_conversions: approximate,
+  last_conversions: bq.int64().nullable(),
+  value_count: count,
+});
+export type Credit = z.output<typeof CreditRow>;
+
+/** Modeled journeys by their first-touch value; a null value is the rollup. */
+export const DaysRow = z.object({
+  first_value: bq.string().nullable(),
+  purchases: count,
+  total_days: count,
+  revenue: money,
+  value_count: count,
+});
+export type Days = z.output<typeof DaysRow>;
+
+/** Ad-level, non-brand credit per ad; totals cover every ad before the list is cut to MAX_ADS. */
+export const AdRow = z.object({
+  platform: bq.string().nullable(),
+  ad_id: bq.string(),
+  ad_name: bq.string().nullable(),
+  campaign: bq.string().nullable(),
+  tactic: bq.string().nullable(),
+  image_url: bq.string().nullable().transform(safeImageUrl),
+  spend: money,
+  first_revenue: money,
+  linear_revenue: approximate,
+  last_revenue: money,
+  platform_revenue: approximate,
+  total_spend: money,
+  total_first_revenue: money,
+  total_linear_revenue: approximate,
+  total_last_revenue: money,
+  total_platform_revenue: approximate,
+  ad_count: count,
+});
+export type Ad = z.output<typeof AdRow>;
