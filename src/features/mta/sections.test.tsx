@@ -79,7 +79,7 @@ it("gives a long value a short axis label and keeps the full value for hover and
 
 it("never gives two values the same axis label and drops only numeric IDs", () => {
   const twin = "[Meta Ads]Image_TOTE-infl-T-1001-V1-TOTE Glass Skin-Other Doctor Advertorial(90000000276208)";
-  const values = [LONG_AD, twin, "Prospecting (US)", "Prospecting (CA)"];
+  const values = [LONG_AD, twin, "Prospecting (US)", "Prospecting (CA)", "Tote (1)", "Tote (2)"];
   render(
     <ModelView
       heading="Credit"
@@ -94,7 +94,15 @@ it("never gives two values the same axis label and drops only numeric IDs", () =
   expect(new Set(labels).size).toBe(values.length);
   expect(labels.slice(0, 2)).toEqual(["Image_TOTE-infl-T-1… #276207", "Image_TOTE-infl-T-1… #276208"]);
   labels.forEach((label) => expect(String(label).length).toBeLessThanOrEqual(28));
-  expect(labels.slice(2)).toEqual(["Prospecting (US)", "Prospecting (CA)"]);
+  expect(labels.slice(2)).toEqual(["Prospecting (US)", "Prospecting (CA)", "Tote #1", "Tote #2"]);
+  // In the table the ID, which a two-line clamp would cut, sits muted under the name.
+  // The credit table is the chart's table view; the depth table renders beside it.
+  render(<>{vi.mocked(ChartCard).mock.calls.at(-1)?.[0].tableView}</>);
+  const row = within(screen.getAllByRole("table").at(-1) ?? document.body)
+    .getByTitle(LONG_AD.replace(/\(\d+\)$/, ""))
+    .closest("td");
+  assert.isNotNull(row);
+  expect(within(row).getByText("90000000276207").className).toContain("text-muted-foreground");
 });
 
 it("shows each ad in one compact row: its image only when it has one, a clamped name and a muted ID", () => {
