@@ -1,0 +1,108 @@
+import { render, screen, within } from "@testing-library/react";
+import { assert, beforeEach, expect, it, vi } from "vitest";
+import { ChartCard } from "@/components/charts/chart-card";
+import { MTA_DIMENSIONS, type Ad, type Credit } from "./rows";
+import { AdsView, ModelView } from "./sections";
+
+// Inspect the series passed to the chart without relying on measured SVG layout.
+vi.mock("@/components/charts/chart-card", () => ({ ChartCard: vi.fn(() => null) }));
+
+const money = (value: string | number | null) => (value === null ? "—" : `$${value}`);
+const dimension = (value: string) => MTA_DIMENSIONS.find((item) => item.value === value) ?? MTA_DIMENSIONS[0];
+const credit = (value: string | null): Credit => ({
+  dimension_value: value,
+  first_revenue: "10.00",
+  linear_revenue: 10,
+  last_revenue: "10.00",
+  first_conversions: 1n,
+  linear_conversions: 1,
+  last_conversions: 1n,
+  value_count: 1n,
+});
+const LONG_AD = "[Meta Ads]Image_TOTE-infl-T-1001-V1-TOTE Glass Skin-Dr Ann Sample Advertorial(90000000276207)";
+const ad = (overrides: Partial<Ad>): Ad => ({
+  platform: "meta_ads",
+  ad_id: "90000000276207",
+  ad_name: LONG_AD,
+  tactic: "prospecting",
+  image_url: null,
+  spend: "100.00",
+  first_revenue: "10.00",
+  linear_revenue: 10,
+  last_revenue: "10.00",
+  platform_revenue: 20,
+  total_spend: "100.00",
+  total_first_revenue: "10.00",
+  total_linear_revenue: 10,
+  total_last_revenue: "10.00",
+  total_platform_revenue: 20,
+  ad_count: 1n,
+  ...overrides,
+});
+const chartData = () => vi.mocked(ChartCard).mock.calls.at(-1)?.[0].data ?? [];
+
+beforeEach(() => vi.mocked(ChartCard).mockClear());
+
+it("shows marketing channels as the Attribution page does and keeps other values as published", () => {
+  const view = (value: string, name: string) =>
+    render(
+      <ModelView
+        heading="Credit"
+        dimension={dimension(value)}
+        depth={[]}
+        credit={[credit(name)]}
+        money={money}
+        currency={null}
+      />,
+    );
+  view("marketing_channel", "google_search_non_brand").unmount();
+  expect(chartData()[0]).toMatchObject({ label: "Google search non brand" });
+  view("landing_page", "https://example.com/some_page");
+  expect(chartData()[0]).toMatchObject({ label: "https://example.com/some_page" });
+});
+
+it("gives a long value a short axis label and keeps the full value for hover and the table", () => {
+  render(
+    <ModelView
+      heading="Credit"
+      dimension={dimension("ad")}
+      depth={[]}
+      credit={[credit(LONG_AD)]}
+      money={money}
+      currency={null}
+    />,
+  );
+  const [point] = chartData();
+  expect(point?.label).toBe(LONG_AD);
+  expect(point?.axisLabel).toMatch(/^Image_TOTE-infl-T-1001-V1-C.*…$/);
+  expect(String(point?.axisLabel).length).toBeLessThanOrEqual(28);
+});
+
+it("shows each ad in one compact row: its image only when it has one, a clamped name and a muted ID", () => {
+  render(
+    <AdsView
+      heading="Ad creatives"
+      money={money}
+      data={{
+        rows: [ad({ ad_id: "1" }), ad({ ad_id: "2", ad_name: null, image_url: "https://example.com/ad.png" })],
+        truncated: false,
+      }}
+    />,
+  );
+  const table = screen.getByRole("table");
+  const named = within(table).getByTitle(LONG_AD);
+  expect(named.className).toContain("line-clamp-2");
+  const [, first, second] = within(table).getAllByRole("row");
+  assert.isDefined(first);
+  assert.isDefined(second);
+  expect(within(first).getByText("1").className).toContain("text-muted-foreground");
+  // No image URL: no image slot at all, so no empty grey box.
+  expect(first.querySelector("[aria-hidden].size-10")).toBeNull();
+  expect(within(second).getByText("Unnamed ad")).toBeTruthy();
+  expect(within(table).queryByText("About this number")).toBeNull();
+  // Each header repeats its label for the sort control, so compare the leading label.
+  const headers = ["Ad", "Platform", "Spend", "First touch", "Linear", "Last touch", "Linear ROAS", "Platform revenue"];
+  const shown = within(table).getAllByRole("columnheader");
+  expect(shown).toHaveLength(headers.length);
+  shown.forEach((header, index) => expect(header.textContent?.startsWith(headers[index] ?? "")).toBe(true));
+});

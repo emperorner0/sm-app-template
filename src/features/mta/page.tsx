@@ -111,7 +111,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                 {([depth, credit]) => (
                   <ModelView
                     heading={HEADINGS["mta-model"]}
-                    dimension={dimension.label}
+                    dimension={dimension}
                     depth={depth}
                     credit={credit}
                     money={money}
@@ -130,9 +130,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                 isEmpty={(rows) => rows.length === 0}
                 emptyMessage={`No purchases in these dates can be attributed by ${dimension.label.toLowerCase()}.`}
               >
-                {(rows) => (
-                  <DaysView heading={HEADINGS["mta-days"]} dimension={dimension.label} rows={rows} money={money} />
-                )}
+                {(rows) => <DaysView heading={HEADINGS["mta-days"]} dimension={dimension} rows={rows} money={money} />}
               </DataRegion>,
             )}
             {section(

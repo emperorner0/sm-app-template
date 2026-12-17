@@ -1,16 +1,23 @@
 import { ChartCard, type ChartDatum } from "@/components/charts/chart-card";
-import { CardImage } from "@/components/patterns/card-image";
 import { DataTable, type DataTableColumn, type DataTableRow } from "@/components/patterns/data-table";
+import { PlatformMark } from "@/components/patterns/platform-mark";
 import { KpiCard, kpiStrip } from "@/components/patterns/kpi-card";
 import { SectionHeader } from "@/components/patterns/section-header";
+import { Disclosure } from "@/components/ui/disclosure";
+import { adPlatformLabel } from "@/lib/ad-platforms";
 import { decimalToNumber, ratio, shareOfPositiveTotal, sumDecimals } from "@/lib/data/decimal";
 import { formatCount, formatLabel, formatMeasure, formatMultiple, formatShare, moneyAxis } from "@/lib/format";
+import { AdThumbnail } from "./ad-thumbnail";
 import { MAX_ADS, MTA_DIMENSIONS, type Ad, type Credit, type Days, type Depth, type Health } from "./rows";
 import { DEPTH_CAP } from "./rows";
 
 type Money = (value: string | number | null) => string;
 /** The chart shows this many values; the table lists them all. */
 const CHART_VALUES = 10;
+/** A chart axis label longer than this is cut short; the full value is on hover and in the table. */
+const AXIS_LABEL_CHARS = 28;
+
+type Dimension = (typeof MTA_DIMENSIONS)[number];
 
 const right = (key: string, header: string, definition?: string): DataTableColumn => ({
   key,
@@ -21,6 +28,14 @@ const right = (key: string, header: string, definition?: string): DataTableColum
 const cell = (display: string, sort: string | number | bigint | null) => ({ display, sort });
 const amount = (value: string | null) => decimalToNumber(value);
 const rollupLabel = (count: bigint) => `All other values (${formatCount(count)})`;
+/** Marketing channels are warehouse codes, shown as the Attribution page shows them; other values are names. */
+const valueText = (dimension: Dimension, value: string) =>
+  dimension.value === "marketing_channel" ? formatLabel(value) : value;
+/** An axis label drops a leading [platform] tag and a trailing (id), which some published values carry, then is cut short. */
+const axisLabel = (label: string) => {
+  const name = label.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*\([^()]*\)$/, "") || label;
+  return name.length > AXIS_LABEL_CHARS ? `${name.slice(0, AXIS_LABEL_CHARS - 1).trimEnd()}…` : name;
+};
 
 export function HealthView({ heading, rows, money }: { heading: string; rows: Health[]; money: Money }) {
   const purchases = rows.reduce((total, row) => total + row.purchases, 0n);
@@ -77,6 +92,7 @@ export function HealthView({ heading, rows, money }: { heading: string; rows: He
         ]}
         rows={table}
         paginate={false}
+        stackOnMobile
       />
       {sources.length > 1 && (
         <DataTable
@@ -89,6 +105,7 @@ export function HealthView({ heading, rows, money }: { heading: string; rows: He
           ]}
           rows={sources}
           paginate={false}
+          stackOnMobile
         />
       )}
     </div>
@@ -104,7 +121,7 @@ export function ModelView({
   currency,
 }: {
   heading: string;
-  dimension: string;
+  dimension: Dimension;
   depth: Depth[];
   credit: Credit[];
   money: Money;
@@ -112,12 +129,15 @@ export function ModelView({
 }) {
   const purchases = depth.reduce((total, row) => total + row.purchases, 0n);
   const revenue = sumDecimals(depth.map((row) => row.revenue));
-  const valueLabel = (row: Credit) => row.dimension_value ?? rollupLabel(row.value_count);
+  const name = dimension.label.toLowerCase();
+  const valueLabel = (row: Credit) =>
+    row.dimension_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.dimension_value);
   const chart: ChartDatum[] = credit
     .filter((row) => row.dimension_value !== null)
     .slice(0, CHART_VALUES)
     .map((row) => ({
       label: valueLabel(row),
+      axisLabel: axisLabel(valueLabel(row)),
       first: amount(row.first_revenue),
       linear: row.linear_revenue,
       last: amount(row.last_revenue),
@@ -125,7 +145,7 @@ export function ModelView({
   const table: DataTableRow[] = credit.map((row) => ({
     id: row.dimension_value ?? "(all other values)",
     cells: {
-      value: cell(valueLabel(row), row.dimension_value),
+      value: { ...cell(valueLabel(row), row.dimension_value), clamp: true },
       first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
       linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
       last_revenue: cell(money(row.last_revenue), amount(row.last_revenue)),
@@ -149,8 +169,8 @@ export function ModelView({
   return (
     <div className="flex flex-col gap-4">
       <SectionHeader
-        title={`${heading}: ${dimension.toLowerCase()}`}
-        description={`Each model's credit for purchases that ${dimension.toLowerCase()} can attribute. First touch gives a purchase to its first valid touch, last touch to its last, and linear splits it evenly across its touches.`}
+        title={`${heading}: ${name}`}
+        description={`Each model's credit for purchases that ${name} can attribute. First touch gives a purchase to its first valid touch, last touch to its last, and linear splits it evenly across its touches.`}
       />
       <div className={`${kpiStrip} sm:grid-cols-2`}>
         <KpiCard
@@ -165,9 +185,9 @@ export function ModelView({
         />
       </div>
       <ChartCard
-        title={`Revenue credit by ${dimension.toLowerCase()}`}
+        title={`Revenue credit by ${name}`}
         description={`The ${CHART_VALUES} values with the most linear credit.`}
-        definition="Last-touch credit counts only purchases in this population, so it can be lower than the ad report's last-touch total."
+        definition="Last-touch credit counts only purchases in this population, so it can be lower than the ad report's last-touch total. Linear credit splits a purchase, so linear purchases can be fractional."
         kind="bar"
         horizontal
         series={[
@@ -176,25 +196,22 @@ export function ModelView({
           { key: "last", label: "Last touch", color: "var(--chart-3)" },
         ]}
         data={chart}
-        categoryHeader={dimension}
+        categoryHeader={dimension.label}
         valueFormat={moneyAxis(currency)}
         tableView={
           <DataTable
-            caption={`Credit by ${dimension.toLowerCase()}`}
+            caption={`Credit by ${name}`}
             columns={[
-              { key: "value", header: dimension },
+              { key: "value", header: dimension.label },
               right("first_revenue", "First-touch revenue"),
               right("linear_revenue", "Linear revenue"),
               right("last_revenue", "Last-touch revenue"),
               right("first_conversions", "First-touch purchases"),
-              right(
-                "linear_conversions",
-                "Linear purchases",
-                "Linear credit splits a purchase, so this can be fractional.",
-              ),
+              right("linear_conversions", "Linear purchases"),
               right("last_conversions", "Last-touch purchases"),
             ]}
             rows={table}
+            stackOnMobile
             defaultSortLabel="Linear revenue, highest first"
           />
         }
@@ -209,6 +226,7 @@ export function ModelView({
         ]}
         rows={depthRows}
         paginate={false}
+        stackOnMobile
       />
     </div>
   );
@@ -221,7 +239,7 @@ export function DaysView({
   money,
 }: {
   heading: string;
-  dimension: string;
+  dimension: Dimension;
   rows: Days[];
   money: Money;
 }) {
@@ -230,38 +248,43 @@ export function DaysView({
     return {
       id: row.first_value ?? "(all other values)",
       cells: {
-        value: cell(row.first_value ?? rollupLabel(row.value_count), row.first_value),
+        value: {
+          ...cell(
+            row.first_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.first_value),
+            row.first_value,
+          ),
+          clamp: true,
+        },
         purchases: cell(formatCount(row.purchases), row.purchases),
         average: cell(formatMeasure(average), average),
         revenue: cell(money(row.revenue), amount(row.revenue)),
       },
     };
   });
+  const name = dimension.label.toLowerCase();
   return (
     <div className="flex flex-col gap-4">
       <SectionHeader
         title={heading}
-        description={`How long modeled purchases took from their first valid ${dimension.toLowerCase()} touch, by that first-touch value.`}
+        description={`How long modeled purchases took from their first valid ${name} touch, by that first-touch value.`}
       />
       <DataTable
-        caption={`Days to conversion by first-touch ${dimension.toLowerCase()}`}
+        caption={`Days to conversion by first-touch ${name}`}
         columns={[
-          { key: "value", header: `First-touch ${dimension.toLowerCase()}` },
+          { key: "value", header: `First-touch ${name}` },
           right("purchases", "Purchases"),
-          right("average", "Average days", "Days from the first valid touch to the purchase, averaged over purchases."),
+          right("average", "Average days"),
           right("revenue", "Revenue"),
         ]}
         rows={table}
+        stackOnMobile
       />
+      <Disclosure summary="About these numbers" variant="note">
+        <p data-metric-definition="Average days">
+          Average days counts the days from a purchase's first valid touch to the purchase, averaged over purchases.
+        </p>
+      </Disclosure>
     </div>
-  );
-}
-
-function AdThumbnail({ src }: { src: string | null }) {
-  return (
-    <span aria-hidden className="flex size-10 shrink-0 overflow-hidden rounded-md bg-muted">
-      {src && <CardImage src={src} alt="" fallback={null} className="size-full object-cover" />}
-    </span>
   );
 }
 
@@ -282,12 +305,14 @@ export function AdsView({
     cells: {
       ad: {
         ...cell(row.ad_name ?? "Unnamed ad", row.ad_name ?? row.ad_id),
-        leading: <AdThumbnail src={row.image_url} />,
-        secondary: row.ad_id,
+        clamp: true,
+        leading: row.image_url ? <AdThumbnail src={row.image_url} /> : undefined,
+        secondary: <span className="text-xs text-muted-foreground tabular-nums">{row.ad_id}</span>,
       },
-      platform: cell(formatLabel(row.platform), row.platform),
-      campaign: cell(row.campaign ?? "—", row.campaign),
-      tactic: cell(formatLabel(row.tactic), row.tactic),
+      platform: {
+        ...cell(row.platform ? adPlatformLabel(row.platform) : "—", row.platform),
+        leading: row.platform ? <PlatformMark platform={row.platform} /> : undefined,
+      },
       spend: cell(money(row.spend), amount(row.spend)),
       first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
       linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
@@ -300,7 +325,7 @@ export function AdsView({
     <div className="flex flex-col gap-4">
       <SectionHeader
         title={heading}
-        description={`Ad-level credit for non-brand ads, by the date of the credited touch, beside spend and what the platform reports. The list keeps the ${MAX_ADS} ads with the most spend; the totals cover all ${formatCount(first?.ad_count ?? 0n)}.`}
+        description={`Each model's revenue credit for non-brand ads, by the date of the credited touch, beside spend and what the platform reports. The list keeps the ${MAX_ADS} ads with the most spend; the totals cover all ${formatCount(first?.ad_count ?? 0n)}.`}
       />
       <div className={`${kpiStrip} sm:grid-cols-2 lg:grid-cols-4`}>
         <KpiCard
@@ -328,24 +353,25 @@ export function AdsView({
         caption="Ads by spend"
         columns={[
           { key: "ad", header: "Ad" },
-          { key: "platform", header: "Platform" },
-          { key: "campaign", header: "Campaign" },
-          { key: "tactic", header: "Tactic" },
+          { key: "platform", header: "Platform", nowrap: true },
           right("spend", "Spend"),
-          right("first_revenue", "First-touch revenue"),
-          right("linear_revenue", "Linear revenue"),
-          right("last_revenue", "Last-touch revenue"),
+          right("first_revenue", "First touch"),
+          right("linear_revenue", "Linear"),
+          right("last_revenue", "Last touch"),
           right("linear_roas", "Linear ROAS"),
-          right(
-            "platform_revenue",
-            "Platform-reported revenue",
-            "What the ad platform reports with its own attribution window; not comparable one to one.",
-          ),
+          right("platform_revenue", "Platform revenue"),
         ]}
         rows={table}
+        stackOnMobile
         truncated={data.truncated}
         defaultSortLabel="Spend, highest first"
       />
+      <Disclosure summary="About these numbers" variant="note">
+        <p data-metric-definition="Platform revenue">
+          Platform revenue is what the ad platform reports with its own attribution window, so it is not comparable one
+          to one with the models&apos; credit.
+        </p>
+      </Disclosure>
     </div>
   );
 }

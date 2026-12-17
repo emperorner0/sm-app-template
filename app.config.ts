@@ -278,7 +278,6 @@ export const appConfig = {
             "waterfall_level",
             "ad_id",
             "ad_name",
-            "ad_campaign_name",
             "ad_campaign_tactic",
             "ad_creative_image_url",
             "ad_spend",
