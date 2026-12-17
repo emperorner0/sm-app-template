@@ -49,24 +49,48 @@ export type DataTableCell = {
   leading?: React.ReactNode;
   /** An independent action below the cell value, outside its primary link. */
   secondary?: React.ReactNode;
+  /**
+   * A long name, such as an ad's: at most two lines, the full name on hover. Beside `leading`,
+   * `secondary` sits under the name instead of under the whole cell.
+   */
+  clamp?: boolean;
 };
 export type DataTableRow = { id: string; cells: Record<string, DataTableCell> };
+
+/** The cell's text; a clamped name breaks anywhere, since the first column is capped and ad names rarely have spaces. */
+function CellName({ cell }: { cell: DataTableCell }) {
+  if (!cell.clamp) return cell.display;
+  return (
+    <span title={cell.display} className="line-clamp-2 wrap-anywhere">
+      {cell.display}
+    </span>
+  );
+}
 
 /** A stable component identity preserves focused links when rows or sorting update. */
 function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
   const cell = row.original.cells[column.id];
   if (!cell) return null;
+  const besideLeading = Boolean(cell.clamp && cell.leading && cell.secondary);
   // A leading image belongs to the row's link: the picture opens the same detail as its name.
   const content = cell.leading ? (
     <div className="flex min-w-0 items-center gap-3">
       {cell.leading}
-      {/* The first column is capped and a table cell ignores max-width, so a long unspaced name (an ad name, a SKU) breaks to fit instead of spilling into the next column. */}
-      <span className="min-w-0 wrap-anywhere">{cell.display}</span>
+      {besideLeading ? (
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <CellName cell={cell} />
+          {cell.secondary}
+        </span>
+      ) : (
+        <span className="min-w-0">
+          <CellName cell={cell} />
+        </span>
+      )}
     </div>
   ) : cell.tone ? (
     <span className={cn("font-medium", CHANGE_TONE_CLASS[cell.tone])}>{cell.display}</span>
   ) : (
-    cell.display
+    <CellName cell={cell} />
   );
   const primary =
     cell.external && cell.href ? (
@@ -92,7 +116,7 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
     ) : (
       content
     );
-  return cell.secondary ? (
+  return cell.secondary && !besideLeading ? (
     <div className="flex flex-col items-start gap-1">
       {primary}
       {cell.secondary}
