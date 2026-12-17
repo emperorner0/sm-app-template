@@ -51,7 +51,7 @@ export type DataTableCell = {
   secondary?: React.ReactNode;
   /**
    * A long name, such as an ad's: at most two lines, the full name on hover. Beside `leading`,
-   * `secondary` sits under the name instead of under the whole cell.
+   * `secondary` sits under the name instead of under the whole cell. A `tone` cell is a short change, never clamped.
    */
   clamp?: boolean;
 };
@@ -77,7 +77,7 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
     <div className="flex min-w-0 items-center gap-3">
       {cell.leading}
       {besideLeading ? (
-        <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex min-w-0 flex-col gap-1">
           <CellName cell={cell} />
           {cell.secondary}
         </span>

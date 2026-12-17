@@ -155,7 +155,6 @@ function adsSql(warehouse: Warehouse, dataset: string) {
   return `WITH per_ad AS (
 SELECT source_system AS platform, ad_id,
  ARRAY_AGG(ad_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS ad_name,
- ARRAY_AGG(ad_campaign_tactic IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS tactic,
  ARRAY_AGG(NULLIF(TRIM(ad_creative_image_url), '') IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS image_url,
  SUM(ad_spend) AS spend, SUM(sm_first_touch_revenue) AS first_revenue, SUM(sm_linear_revenue) AS linear_revenue,
  SUM(sm_last_touch_revenue) AS last_revenue, SUM(ad_platform_reported_revenue) AS platform_revenue

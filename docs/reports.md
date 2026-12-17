@@ -297,9 +297,9 @@ and platform revenue are FLOAT64. Lists show up to 100 values; above that, they
 show the first 99 and sum the rest into one row.
 
 **Ad creatives** keeps ad-level rows outside brand campaigns and lists the 200
-ads with the most spend; its totals and ROAS cover every ad. Platform-reported
-revenue uses the platform's own window, so it is shown beside the models, not
-compared with them.
+ads with the most spend; its totals and ROAS cover every ad. Platform revenue
+is what the ad platform reports with its own window, so it is shown beside the
+models, not compared with them.
 
 ## Templates and Explore your data
 

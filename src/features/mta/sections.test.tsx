@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { assert, beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
 import { MTA_DIMENSIONS, type Ad, type Credit } from "./rows";
@@ -24,7 +24,6 @@ const ad = (overrides: Partial<Ad>): Ad => ({
   platform: "meta_ads",
   ad_id: "90000000276207",
   ad_name: LONG_AD,
-  tactic: "prospecting",
   image_url: null,
   spend: "100.00",
   first_revenue: "10.00",
@@ -74,8 +73,28 @@ it("gives a long value a short axis label and keeps the full value for hover and
   );
   const [point] = chartData();
   expect(point?.label).toBe(LONG_AD);
-  expect(point?.axisLabel).toMatch(/^Image_TOTE-infl-T-1001-V1-C.*…$/);
+  expect(point?.axisLabel).toMatch(/^Image_TOTE-infl-.*….*Advertorial$/);
   expect(String(point?.axisLabel).length).toBeLessThanOrEqual(28);
+});
+
+it("never gives two values the same axis label and drops only numeric IDs", () => {
+  const twin = "[Meta Ads]Image_TOTE-infl-T-1001-V1-TOTE Glass Skin-Other Doctor Advertorial(90000000276208)";
+  const values = [LONG_AD, twin, "Prospecting (US)", "Prospecting (CA)"];
+  render(
+    <ModelView
+      heading="Credit"
+      dimension={dimension("campaign")}
+      depth={[]}
+      credit={values.map(credit)}
+      money={money}
+      currency={null}
+    />,
+  );
+  const labels = chartData().map((point) => point.axisLabel);
+  expect(new Set(labels).size).toBe(values.length);
+  expect(labels.slice(0, 2)).toEqual(["Image_TOTE-infl-T-1… #276207", "Image_TOTE-infl-T-1… #276208"]);
+  labels.forEach((label) => expect(String(label).length).toBeLessThanOrEqual(28));
+  expect(labels.slice(2)).toEqual(["Prospecting (US)", "Prospecting (CA)"]);
 });
 
 it("shows each ad in one compact row: its image only when it has one, a clamped name and a muted ID", () => {
@@ -105,4 +124,23 @@ it("shows each ad in one compact row: its image only when it has one, a clamped 
   const shown = within(table).getAllByRole("columnheader");
   expect(shown).toHaveLength(headers.length);
   shown.forEach((header, index) => expect(header.textContent?.startsWith(headers[index] ?? "")).toBe(true));
+});
+
+it("drops an ad's image slot when its image fails to load, leaving no grey box", () => {
+  render(
+    <AdsView
+      heading="Ad creatives"
+      money={money}
+      data={{ rows: [ad({ image_url: "https://example.com/missing.png" })], truncated: false }}
+    />,
+  );
+  const [, row] = within(screen.getByRole("table")).getAllByRole("row");
+  assert.isDefined(row);
+  const thumbnail = 'img[src="https://example.com/missing.png"]';
+  const image = row.querySelector(thumbnail);
+  assert.isNotNull(image);
+  expect(row.querySelector("[aria-hidden].size-10")).not.toBeNull();
+  fireEvent.error(image);
+  expect(row.querySelector("[aria-hidden].size-10")).toBeNull();
+  expect(row.querySelector(thumbnail)).toBeNull();
 });

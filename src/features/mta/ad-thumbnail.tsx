@@ -14,7 +14,7 @@ export function AdThumbnail({ src }: { src: string }) {
         alt=""
         fallback={null}
         onUnavailable={() => setIsUnavailable(true)}
-        className="size-full object-cover"
+        className="size-full bg-transparent object-cover"
       />
     </span>
   );
