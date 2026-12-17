@@ -513,7 +513,7 @@ it("checks only the published fields of a relation a section reads without needi
   expect(unpublished.absent).toContain("/attribution#attribution");
 });
 
-it("uses current native Live status, independent of the settled dictionary and cached observations", async () => {
+it("reads Live from the delivered table, independent of the settled dictionary and cached observations", async () => {
   guard.mockResolvedValue(live());
   query.mockResolvedValue({ rows: [{ enabled: "true" }] });
   expect((await loadModuleAvailability("store-live", "/live")).missing["/live"]).toBeUndefined();
@@ -526,10 +526,11 @@ it("uses current native Live status, independent of the settled dictionary and c
   );
   const lastLiveCall = query.mock.calls.at(-1)?.[0] as { sql: string; cache?: unknown };
   expect(lastLiveCall.cache).toBeUndefined();
-  // Checks latest date per family within the past day so midnight rollover does not falsely disable Live.
-  expect(lastLiveCall.sql).toContain("DATE_SUB(");
-  expect(lastLiveCall.sql).toContain("INTERVAL 1 DAY");
-  expect(lastLiveCall.sql).toContain("DENSE_RANK() OVER (PARTITION BY smcid, metric_family ORDER BY date DESC) = 1");
+  // A store in the delivered table has Live whatever date its rows hold, so midnight before
+  // the new day's first build does not disable it.
+  expect(lastLiveCall.sql).toContain("rpt_live_executive_summary_hourly");
+  expect(lastLiveCall.sql).toContain("sm_store_id = @store_id");
+  expect(lastLiveCall.sql).not.toContain("CURRENT_DATE");
   query.mockResolvedValue({ rows: [{ enabled: "false" }] });
   expect((await loadModuleAvailability("store-disabled", "/live")).missing["/live"]).toContain("not enabled");
 });

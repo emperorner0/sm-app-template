@@ -10,6 +10,10 @@ import { CACHE_POLICY } from "./query-cache";
 import { loadReportMetadata } from "./report-metadata.server";
 import { loadStores } from "./stores.server";
 import { WarehouseError } from "./warehouse-error";
+import liveReaders from "../../../contracts/live-hourly-v1/readers.json";
+
+/** The delivered Live table: a store in it has Live. */
+const LIVE_TABLE = liveReaders.relation;
 
 /**
  * Keys are a report's href, or `href#section`. Navigation and the template
@@ -84,9 +88,9 @@ export type LiveAvailability = { status: "enabled" } | { status: "disabled"; rea
 
 /**
  * Live availability shared per request across navigation (`href === undefined`)
- * and the Live page (`href === "/live"`). Uses the latest status date per
- * family within the past day so midnight rollover before the first new-day
- * status row does not falsely disable Live.
+ * and the Live page (`href === "/live"`). A store in the delivered table has
+ * Live, whatever date its rows hold, so midnight before the first build of the
+ * new day does not disable it.
  */
 export const loadLiveAvailability = cache(
   async (storeId: string, allStores = false, cached = false): Promise<LiveAvailability> => {
@@ -94,8 +98,8 @@ export const loadLiveAvailability = cache(
     const effectiveAllStores = allStores && access.storeId === null;
     if (access.mode === "sample") {
       const covered = effectiveAllStores
-        ? SAMPLE_STORES.some((store) => sampleHasSource(store.id, "rpt_live_status"))
-        : sampleHasSource(storeId, "rpt_live_status");
+        ? SAMPLE_STORES.some((store) => sampleHasSource(store.id, LIVE_TABLE))
+        : sampleHasSource(storeId, LIVE_TABLE);
       return covered
         ? { status: "enabled" }
         : { status: "disabled", reason: "Live data is not available for this store yet." };
@@ -105,19 +109,15 @@ export const loadLiveAvailability = cache(
     try {
       const roster = effectiveAllStores ? await loadStores() : null;
       if (roster && roster.length === 0) {
-        return { status: "disabled", reason: "Live is not enabled or publication is not available for this store." };
+        return { status: "disabled", reason: "Live is not enabled for this store." };
       }
       const status = await warehouse.query(
         {
           name: "live_availability",
           ...(cached ? { cache: CACHE_POLICY.liveStatus } : {}),
           maxRows: 1,
-          sql: `SELECT COUNTIF(state != 'disabled') > 0 AS enabled FROM (
-          SELECT state FROM ${warehouse.table("rpt_live_status")}
-          WHERE ${roster ? "smcid IN UNNEST(JSON_VALUE_ARRAY(@store_ids))" : "smcid = @store_id"}
-            AND date >= DATE_SUB(CURRENT_DATE(IF(metric_family = 'ads', COALESCE(source_timezone, reporting_timezone), reporting_timezone)), INTERVAL 1 DAY)
-          QUALIFY DENSE_RANK() OVER (PARTITION BY smcid, metric_family ORDER BY date DESC) = 1
-        )`,
+          sql: `SELECT COUNT(*) > 0 AS enabled FROM ${warehouse.table(LIVE_TABLE)}
+          WHERE ${roster ? "sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))" : "sm_store_id = @store_id"}`,
           params: roster
             ? [{ name: "store_ids", type: "STRING", value: JSON.stringify(roster.map((store) => store.id)) }]
             : [{ name: "store_id", type: "STRING", value: storeId }],
@@ -128,8 +128,7 @@ export const loadLiveAvailability = cache(
       if (cached && status.rows.length === 0) return unpublished;
       const enabled = bq.bool().safeParse(status.rows[0]?.enabled);
       if (!enabled.success) return { status: "unknown" };
-      if (!enabled.data)
-        return { status: "disabled", reason: "Live is not enabled or publication is not available for this store." };
+      if (!enabled.data) return { status: "disabled", reason: "Live is not enabled for this store." };
       return { status: "enabled" };
     } catch (error) {
       if (!(error instanceof WarehouseError)) throw error;
@@ -185,8 +184,8 @@ export const loadModuleAvailability = cache(
         })),
       ),
     ]);
-    const liveRequirements = requirements.filter((r) => r.relation === "rpt_live_status");
-    const coreRequirements = requirements.filter((r) => r.relation !== "rpt_live_status");
+    const liveRequirements = requirements.filter((r) => r.relation === LIVE_TABLE);
+    const coreRequirements = requirements.filter((r) => r.relation !== LIVE_TABLE);
     const relations = [...new Set(coreRequirements.map((r) => r.relation))];
     const missing = new Map<string, string>();
     const unknown: string[] = [];
@@ -224,7 +223,7 @@ export const loadModuleAvailability = cache(
     if (access.mode === "sample") {
       for (const report of requirements) {
         const covered =
-          report.portfolio || (report.relation === "rpt_live_status" && effectiveAllStores)
+          report.portfolio || (report.relation === LIVE_TABLE && effectiveAllStores)
             ? SAMPLE_STORES.some((store) => sampleHasSource(store.id, tableName(report.relation)))
             : sampleHasSource(storeId, tableName(report.relation));
         if (!covered && !report.mayBeEmpty) markMissing(report, emptyReason(report));

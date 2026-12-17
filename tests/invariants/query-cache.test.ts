@@ -626,27 +626,20 @@ it("checks the store parameter of a fixed-store deployment before any cache read
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(1);
 });
 
-it("reuses warm Live panels only within the current publication and local dates, and skips panels when no stores are enabled", async () => {
-  let revision = "v1:r1:day1";
-  let state = "enabled";
+it("reuses warm Live panels only within the current build, and skips panels for stores without Live", async () => {
+  let builtAt: string | null = "1765900000000000";
   let panelJobs = 0;
-  const fields = ["smcid", "state", "scope_revision"].map((name) => ({ name, type: "STRING" }));
+  const fields = [
+    { name: "sm_store_id", type: "STRING" },
+    { name: "built_at", type: "TIMESTAMP" },
+  ];
   await goLive({
     submit: withStores(
       (call) => {
         const { query } = call.body as { query: string };
-        if (query.includes("AS scope_revision")) {
-          for (const token of [
-            "configuration_revision",
-            "publication_version",
-            "CURRENT_DATE(reporting_timezone)",
-            "CURRENT_DATE(source_timezone)",
-            "DATE_SUB(",
-            "INTERVAL 1 DAY",
-            "DENSE_RANK() OVER (PARTITION BY smcid, metric_family, source_system, source_account_id ORDER BY date DESC) = 1",
-          ])
-            expect(query).toContain(token);
-          return rowsResponse(fields, [{ smcid: "store-a", state, scope_revision: revision }]);
+        if (query.includes("AS built_at")) {
+          expect(query).toContain("MAX(table_built_at)");
+          return rowsResponse(fields, builtAt === null ? [] : [{ sm_store_id: "store-a", built_at: builtAt }]);
         }
         panelJobs++;
         return rowsResponse([], []);
@@ -654,25 +647,23 @@ it("reuses warm Live panels only within the current publication and local dates,
       ["store-a"],
     ),
   });
-  const { queryLiveFamily, queryLivePacing, queryLiveMer } = await import("@/features/live/bigquery");
+  const { queryLiveToday, queryLiveHours } = await import("@/features/live/bigquery");
   async function panels() {
-    const { excluded } = await queryLiveFamily("store-a", "ads", []);
-    await queryLivePacing("store-a", [], 7);
-    await queryLiveMer("store-a", []);
+    const { excluded } = await queryLiveToday("store-a", []);
+    await queryLiveHours("store-a", []);
     return excluded;
   }
   expect(await panels()).toHaveLength(0);
   await panels();
-  expect(panelJobs).toBe(3);
-  for (const next of ["v2:r1:day1", "v2:r2:day1", "v2:r2:day2", "v2:r2:day2:account-b-next-day"]) {
-    revision = next;
-    await panels();
-  }
-  expect(panelJobs).toBe(15);
-  // Disabled store leaves enabledStores empty: panel loaders short-circuit with zero BigQuery jobs.
-  state = "disabled";
+  expect(panelJobs).toBe(2);
+  // Each hourly build moves the revision, so no cached read outlives the build it came from.
+  builtAt = "1765903600000000";
+  await panels();
+  expect(panelJobs).toBe(4);
+  // A store absent from the table has no Live: panel loaders short-circuit with zero BigQuery jobs.
+  builtAt = null;
   expect(await panels()).toHaveLength(1);
-  expect(panelJobs).toBe(15);
+  expect(panelJobs).toBe(4);
 });
 
 it("treats CACHE_POLICY.liveStatus as configuration with no stale window so sidebar checks never alter Core provenance", async () => {

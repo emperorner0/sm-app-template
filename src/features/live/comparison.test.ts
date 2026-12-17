@@ -1,33 +1,37 @@
 import { expect, it } from "vitest";
-import { sampleLiveFamily, sampleLivePacing } from "./sample";
-import { latestPacingPoints, salesDeltas } from "./comparison";
+import { sampleLiveToday } from "./sample";
+import { comparisonDate, liveDeltas } from "./comparison";
+import { formatMetricValue } from "@/lib/format";
 import type { StoreOption } from "@/lib/data/stores.server";
 
 const store = { id: "sample-store-a", label: "Sample Store A", timeZone: "America/New_York", currency: "USD" };
 const now = new Date("2026-12-15T15:30:00Z");
-const [sample] = sampleLiveFamily([store] as StoreOption[], "orders", now);
-if (!sample) throw new Error("The sample store has no Live orders row");
-const row = sample;
-const baselines = latestPacingPoints(sampleLivePacing([store] as StoreOption[], 7, now));
+const rows = sampleLiveToday([store] as StoreOption[], now);
+const row = (metric: string) => {
+  const found = rows.find((candidate) => candidate.metric_name === metric);
+  if (!found) throw new Error(`The sample store has no ${metric} row`);
+  return found;
+};
+const count = (value: string | null) => formatMetricValue(value, "count", undefined, "USD");
+const money = (value: string | null) => formatMetricValue(value, "currency", undefined, "USD");
 
-it("takes each store's last settled point, through the same local time", () => {
-  const point = baselines.get(store.id);
-  expect(point?.date).toBe("2026-12-08");
-  expect(point?.local_hour.slice(11, 16)).toBe("10:00");
-  expect(point?.cumulative_order_count).toBe(36n);
+it("names the comparison day by the store-local date", () => {
+  expect(comparisonDate("2026-12-15", 7)).toBe("2026-12-08");
+  expect(comparisonDate("2026-03-01", 1)).toBe("2026-02-28");
 });
 
-it("compares Orders and Gross after discounts with that point, and no other card", () => {
-  const [orders] = salesDeltas("order_count", row, baselines.get(store.id), 7);
-  expect(orders).toMatchObject({ display: "+6 (+16.67%)", tone: "good", label: "vs Dec 8", comparedTo: "36" });
-  const [sales] = salesDeltas("order_gross_revenue_after_discounts", row, baselines.get(store.id), 7);
-  expect(sales).toMatchObject({ tone: "good", label: "vs Dec 8", comparedTo: "$3,480.00" });
-  expect(salesDeltas("order_gross_revenue", row, baselines.get(store.id), 7)).toEqual([]);
-  expect(salesDeltas("order_discounts", row, baselines.get(store.id), 7)).toEqual([]);
+it("compares with the same hours of the chosen day's final numbers", () => {
+  const [week] = liveDeltas(row("order_count_summary"), count, "higher", 7);
+  expect(week).toMatchObject({ display: "+6 (+16.67%)", tone: "good", label: "vs Dec 8", comparedTo: "36" });
+  const [day] = liveDeltas(row("order_count_summary"), count, "higher", 1);
+  expect(day).toMatchObject({ tone: "good", label: "vs Dec 14", comparedTo: "40" });
+  const [sales] = liveDeltas(row("order_gross_revenue_after_discounts_summary"), money, "higher", 7);
+  expect(sales).toMatchObject({ tone: "good", comparedTo: "$3,480.00" });
 });
 
-it("says there is no comparison without a baseline, and compares nothing until the family is ready", () => {
-  const [missing] = salesDeltas("order_count", row, undefined, 1);
-  expect(missing).toMatchObject({ display: "No comparison value", tone: null, label: "vs yesterday" });
-  expect(salesDeltas("order_count", { ...row, state: "partial" }, baselines.get(store.id), 7)).toEqual([]);
+it("compares only metrics the contract compares, only when ready, and says when the day is not final", () => {
+  expect(liveDeltas(row("total_ad_spend_summary"), money, "neutral", 7)).toEqual([]);
+  expect(liveDeltas({ ...row("order_count_summary"), state: "degraded" }, count, "higher", 7)).toEqual([]);
+  const [missing] = liveDeltas({ ...row("order_count_summary"), prior_day_value: null }, count, "higher", 1);
+  expect(missing).toMatchObject({ display: "No comparison value", tone: null, label: "vs Dec 14" });
 });

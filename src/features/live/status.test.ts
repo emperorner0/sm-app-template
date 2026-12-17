@@ -2,37 +2,35 @@ import { expect, it } from "vitest";
 import { liveNeedsSource, liveStatusLine } from "./status";
 
 it("says what to connect when a Live family has no source", () => {
-  expect(liveStatusLine("sessions", { state: "unavailable", sources: null, reason: "no_source" })).toBe(
+  expect(liveStatusLine("sessions", { state: "unavailable", reason: "no_source" })).toBe(
     "Unavailable · Needs GA4 BigQuery Export or Audiense connected in SourceMedium.",
   );
-  expect(liveStatusLine("ads", { state: "unavailable", sources: null, reason: "no_source" })).toBe(
+  expect(liveStatusLine("ads", { state: "unavailable", reason: "no_source" })).toBe(
     "Unavailable · Needs Meta Ads, Google Ads or TikTok Ads connected in SourceMedium.",
   );
-  // All stores: one store has a source and another has none.
-  expect(liveStatusLine("sessions", { state: "partial", sources: "elevar", reason: "activating, no_source" })).toBe(
-    "Partial · Audiense · Activating · Needs GA4 BigQuery Export or Audiense connected in SourceMedium.",
+});
+
+it("says what to expect for reasons that resolve on their own", () => {
+  expect(liveStatusLine("orders", { state: "unavailable", reason: "not_yet_captured" })).toBe(
+    "Unavailable · Today's first numbers arrive within the hour.",
+  );
+  expect(liveStatusLine("orders", { state: "unavailable", reason: "stale" })).toBe(
+    "Unavailable · Live numbers are delayed. They resume with the next hourly update.",
+  );
+  expect(liveStatusLine("sessions", { state: "unavailable", reason: "not_captured" })).toBe(
+    "Unavailable · Waiting for this source's first hourly capture.",
   );
 });
 
-it("keeps the source and reason for a family that has a source", () => {
-  expect(liveStatusLine("orders", { state: "partial", sources: "shopify", reason: "activating" })).toBe(
-    "Partial · Shopify · Activating",
+it("names any other reason, and a ready family by its state alone", () => {
+  expect(liveStatusLine("ads", { state: "degraded", reason: "account_timezone_unaligned" })).toBe(
+    "Degraded · Account timezone unaligned",
   );
-  expect(liveStatusLine("orders", { state: "ready", sources: "shopify", reason: null })).toBe("Ready · Shopify");
-});
-
-it("names each source the way the customer connected it", () => {
-  expect(liveStatusLine("sessions", { state: "ready", sources: "elevar, ga4_streaming", reason: null })).toBe(
-    "Ready · Audiense, GA4 BigQuery Export",
-  );
-  expect(liveStatusLine("ads", { state: "ready", sources: "Facebook, Google Ads, TikTok", reason: null })).toBe(
-    "Ready · Meta Ads, Google Ads, TikTok Ads",
-  );
+  expect(liveStatusLine("orders", { state: "ready", reason: null })).toBe("Ready");
 });
 
 it("marks only a family with no source as needing one", () => {
-  expect(liveNeedsSource({ state: "unavailable", sources: null, reason: "no_source" })).toBe(true);
-  expect(liveNeedsSource({ state: "partial", sources: "elevar", reason: "activating, no_source" })).toBe(true);
-  expect(liveNeedsSource({ state: "partial", sources: "shopify", reason: "activating" })).toBe(false);
-  expect(liveNeedsSource({ state: "ready", sources: "shopify", reason: null })).toBe(false);
+  expect(liveNeedsSource({ state: "unavailable", reason: "no_source" })).toBe(true);
+  expect(liveNeedsSource({ state: "unavailable", reason: "not_yet_captured" })).toBe(false);
+  expect(liveNeedsSource({ state: "ready", reason: null })).toBe(false);
 });

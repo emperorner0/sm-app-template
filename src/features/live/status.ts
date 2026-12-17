@@ -8,43 +8,24 @@ export const liveSourceNeeds: Record<Family, string> = {
   ads: "Needs Meta Ads, Google Ads or TikTok Ads connected in SourceMedium.",
 };
 
-/** Source systems as Live publishes them, by the name of the source the
- * customer connected in SourceMedium. */
-const connectedNames: Record<string, string> = {
-  shopify: "Shopify",
-  ga4_streaming: "GA4 BigQuery Export",
-  elevar: "Audiense",
-  Facebook: "Meta Ads",
-  TikTok: "TikTok Ads",
+/** What a viewer can expect, for the reasons that resolve on their own. */
+const reasonGuidance: Record<string, string> = {
+  not_yet_captured: "Today's first numbers arrive within the hour.",
+  not_captured: "Waiting for this source's first hourly capture.",
+  stale: "Live numbers are delayed. They resume with the next hourly update.",
 };
 
-/** Published source systems by their SourceMedium names: "shopify, Facebook" reads "Shopify, Meta Ads". */
-export function liveSourceNames(sources: string): string {
-  return sources
-    .split(", ")
-    .map((source) => connectedNames[source] ?? source)
-    .join(", ");
-}
-
-type StatusRow = { state: string; sources: string | null; reason: string | null };
+type StatusRow = { state: string; reason: string | null };
 
 /** A family with no source today: its status line is the thing to act on. */
 export function liveNeedsSource(row: StatusRow): boolean {
-  return row.reason?.split(", ").includes("no_source") ?? false;
+  return row.reason === "no_source";
 }
 
-/** One family's status line. A family with no source says what to connect
- * rather than "Source unavailable · No source". */
+/** One family's status line: its state, then what to connect or what to expect. */
 export function liveStatusLine(family: Family, row: StatusRow): string {
-  const reasons = row.reason?.split(", ") ?? [];
-  if (liveNeedsSource(row)) {
-    const others = reasons.filter((reason) => reason !== "no_source").map(formatLabel);
-    return [
-      formatLabel(row.state),
-      ...(row.sources ? [liveSourceNames(row.sources)] : []),
-      ...others,
-      liveSourceNeeds[family],
-    ].join(" · ");
-  }
-  return `${formatLabel(row.state)} · ${row.sources ? liveSourceNames(row.sources) : "Source unavailable"}${row.reason ? ` · ${formatLabel(row.reason)}` : ""}`;
+  const reason = liveNeedsSource(row)
+    ? liveSourceNeeds[family]
+    : row.reason && (reasonGuidance[row.reason] ?? formatLabel(row.reason));
+  return reason ? `${formatLabel(row.state)} · ${reason}` : formatLabel(row.state);
 }

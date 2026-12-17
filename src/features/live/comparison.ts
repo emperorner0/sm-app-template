@@ -1,46 +1,29 @@
 import "server-only";
 import type { KpiDelta } from "@/components/patterns/kpi-card";
 import { kpiDelta } from "@/components/patterns/kpi-delta";
-import { formatCount, formatDay, formatMoney } from "@/lib/format";
-import type { LiveRow, PacingRow } from "./rows";
+import type { Polarity } from "@/lib/comparison";
+import { formatDay } from "@/lib/format";
+import type { LiveMetricRow } from "./rows";
+import { liveMetrics } from "./sql";
 
-/** Each store's last settled pacing point: its sales through the same local time on the comparison day. */
-export function latestPacingPoints(rows: readonly PacingRow[]): Map<string, PacingRow> {
-  const latest = new Map<string, PacingRow>();
-  for (const row of rows) {
-    const seen = latest.get(row.smcid);
-    if (!seen || row.hour_start_at.iso > seen.hour_start_at.iso) latest.set(row.smcid, row);
-  }
-  return latest;
+/** The comparison day: `daysAgo` before the store-local `date`. */
+export function comparisonDate(date: string, daysAgo: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) - daysAgo * 86400000).toISOString().slice(0, 10);
 }
 
 /**
- * A Sales card's change against the comparison day at the same local time. Only
- * Orders and Gross after discounts have that settled value, and only a ready
- * family compares: a partial day would read as a drop. With no baseline (not
- * confirmed yet, or its query failed) the row says there is no comparison.
+ * A card's change against the same hours of the comparison day, from that
+ * day's final numbers. Only a ready metric the contract compares has one: a
+ * partial day would read as a drop. Until the comparison day is final the row
+ * says there is no comparison.
  */
-export function salesDeltas(
-  column: string,
-  row: LiveRow,
-  baseline: PacingRow | undefined,
+export function liveDeltas(
+  row: LiveMetricRow,
+  format: (value: string | null) => string,
+  better: Polarity,
   daysAgo: number,
 ): KpiDelta[] {
-  if (row.state !== "ready") return [];
-  const label = `vs ${baseline ? formatDay(baseline.date) : daysAgo === 1 ? "yesterday" : "last week"}`;
-  if (column === "order_count") {
-    return [kpiDelta(row.order_count ?? null, baseline?.cumulative_order_count ?? null, formatCount, "higher", label)];
-  }
-  if (column === "order_gross_revenue_after_discounts") {
-    return [
-      kpiDelta(
-        row.order_gross_revenue_after_discounts ?? null,
-        baseline?.cumulative_sales ?? null,
-        (value) => formatMoney(value, row.currency_code),
-        "higher",
-        label,
-      ),
-    ];
-  }
-  return [];
+  if (row.state !== "ready" || !liveMetrics.get(row.metric_name)?.comparisons.length) return [];
+  const baseline = daysAgo === 1 ? row.prior_day_value : row.prior_week_value;
+  return [kpiDelta(row.value, baseline, format, better, `vs ${formatDay(comparisonDate(row.date, daysAgo))}`)];
 }
