@@ -43,11 +43,11 @@ project that the app can read. The app reads these:
 | `rpt_executive_summary_daily`                                                                                 | Overview, Performance tables, All stores, each store's first day of data |
 | `rpt_ad_performance_daily`                                                                                    | Paid marketing, Creatives, Performance tables                            |
 | `rpt_ad_creative_assets`                                                                                      | Creatives' assets and card images                                        |
-| `obt_orders`                                                                                                  | Orders, Geography, Attribution, Today (Live)'s comparison day            |
+| `obt_orders`                                                                                                  | Orders, Geography, Attribution                                           |
 | `obt_order_lines`                                                                                             | Products, Inventory days of cover                                        |
 | `dim_product_variants`                                                                                        | Products thumbnails                                                      |
 | `rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters`                                         | Retention                                                                |
-| `rpt_live_status`, `rpt_live_orders_hourly`, `rpt_live_sessions_hourly`, `rpt_live_ad_performance_daily`      | Today (Live)                                                             |
+| `rpt_live_executive_summary_hourly`                                                                           | Today (Live)                                                             |
 | `rpt_subscriptions_performance_daily`, `rpt_subscription_signup_cohort_retention`, `obt_subscription_charges` | Subscriptions                                                            |
 | `obt_subscriptions`, `dim_subscriptions`                                                                      | Subscriptions, Inventory's upcoming renewals                             |
 | `obt_inventory_positions`                                                                                     | Inventory                                                                |
@@ -117,7 +117,7 @@ views read a list of stores instead: All stores
 the IDs from `loadStores()`, never from browser input, bind them as a JSON STRING
 parameter and filter with `IN UNNEST(JSON_VALUE_ARRAY(@store_ids))`. A
 fixed-store deployment cannot ask either for all stores. Neither adds money or
-counts across stores. Live's relations name the store `smcid`.
+counts across stores.
 
 A copy you deploy yourself can set runtime `APP_STORE_ID` to restrict it to one
 store. The store list is filtered in SQL too, so unrelated stores neither appear

@@ -20,4 +20,4 @@ contracts/
 src/features/geography/assets/
 
 # Producer-owned, byte-for-byte contract.
-contracts/live-data-v1/
+contracts/live-hourly-v1/

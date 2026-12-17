@@ -132,7 +132,7 @@ it("reuses confirmed missing Live status only for the optional probe and its sto
     const { warehouse } = await requireViewer({ live: true });
     return warehouse.query({
       name: "live_availability",
-      sql: "SELECT state FROM rpt_live_status WHERE smcid = @store_id",
+      sql: "SELECT COUNT(*) > 0 AS enabled FROM rpt_live_executive_summary_hourly WHERE sm_store_id = @store_id",
       params: [{ name: "store_id", type: "STRING", value: store }],
       cache,
     });

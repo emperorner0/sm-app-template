@@ -37,11 +37,13 @@ comparing.
 
 ## Today (Live)
 
-Today so far in each store's local day. Figures are provisional until the day is
-final: sales keep Shopify's checkout tax treatment, and refunds and edits settle
-in the daily reports. It reads `rpt_live_status` and one relation per section,
-through SourceMedium's SQL contract in `contracts/live-data-v1`
-(`src/features/live/sql.ts` binds it).
+Today so far in each store's local day, rebuilt every hour. Figures are
+provisional until the day is final: sales keep Shopify's checkout tax treatment,
+and refunds and edits settle in the daily reports. It reads
+`rpt_live_executive_summary_hourly` through SourceMedium's reader contract in
+`contracts/live-hourly-v1` (`src/features/live/sql.ts` binds it), which owns
+each metric's formula, state and comparison; the page chooses the cards and
+their short labels.
 
 | Section     | Shows                                                                                          | Needs connected in SourceMedium    |
 | ----------- | ---------------------------------------------------------------------------------------------- | ---------------------------------- |
@@ -49,15 +51,15 @@ through SourceMedium's SQL contract in `contracts/live-data-v1`
 | Sessions    | Sessions                                                                                       | GA4 BigQuery Export or Audiense    |
 | Advertising | Spend, impressions, clicks and **Provisional MER** (gross after discounts divided by ad spend) | Meta Ads, Google Ads or TikTok Ads |
 
-Live publishes Audiense as `elevar`. Provisional MER is unavailable when either
-number is missing, spend is zero, or the ad accounts' days do not line up with
-the store's. Orders and gross after discounts compare with the same local time
-yesterday or on the same weekday last week, read from settled `obt_orders`, and
-only when the section is ready. **Sales through the day** draws both by local
-hour. The sales channel filter narrows sales only; sessions and ads ignore it.
-**All stores** (`?scope=all`) shows one block per store with no totals, and names
-the stores that have no Live. Live queries are cached for at most 60 seconds and
-the page refreshes itself. It has no date range or download.
+Sales compare with the same hours yesterday or on the same weekday last week,
+from that day's final numbers, once the comparison day is final and the section
+is ready. **Sales through the day** draws today's running totals and the
+comparison day's by local hour. A store's numbers show as delayed when its last
+build is more than three hours old. The sales channel filter narrows sales only;
+sessions and ads ignore it. **All stores** (`?scope=all`) shows one block per
+store with no totals, and names the stores that have no Live. Live queries are
+cached for at most 60 seconds, never across a build, and the page refreshes
+itself. It has no date range or download.
 
 ## Performance tables
 
