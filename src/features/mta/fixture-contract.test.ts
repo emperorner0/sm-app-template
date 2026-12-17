@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { sumDecimals } from "@/lib/data/decimal";
+import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import type { ModelFilters } from "./queries";
 import { MAX_ADS, MTA_DIMENSIONS } from "./rows";
 import { sampleAds, sampleCredit, sampleDays, sampleDepth, sampleHealth } from "./sample";
@@ -40,7 +41,13 @@ it("gives brand campaigns no ad credit and totals every ad before the list is cu
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThanOrEqual(MAX_ADS);
   expect(truncated).toBe(false);
-  expect(rows.some((row) => row.tactic === "brand")).toBe(false);
+  const brandAds = new Set(
+    samplePaidSource(store, range)
+      .filter((row) => row.campaign.tactic === "Brand")
+      .map((row) => `${row.source_system}|${row.campaign.id}|${row.names.ad}`),
+  );
+  expect(brandAds.size).toBeGreaterThan(0);
+  expect(rows.some((row) => brandAds.has(row.ad_id))).toBe(false);
   expect(rows[0]?.total_spend).toBe(sumDecimals(rows.map((row) => row.spend)));
   expect(rows[0]?.ad_count).toBe(BigInt(rows.length));
 });

@@ -89,7 +89,6 @@ export const AdRow = z.object({
   platform: bq.string().nullable(),
   ad_id: bq.string(),
   ad_name: bq.string().nullable(),
-  tactic: bq.string().nullable(),
   image_url: bq.string().nullable().transform(safeImageUrl),
   spend: money,
   first_revenue: money,

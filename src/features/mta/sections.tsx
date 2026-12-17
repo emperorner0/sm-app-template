@@ -16,6 +16,11 @@ type Money = (value: string | number | null) => string;
 const CHART_VALUES = 10;
 /** A chart axis label longer than this is cut short; the full value is on hover and in the table. */
 const AXIS_LABEL_CHARS = 28;
+/** A long axis label keeps this many characters from its start and its end. */
+const AXIS_HEAD_CHARS = 16;
+const AXIS_TAIL_CHARS = 11;
+/** Two values that would share a label also show this many final digits of their ID. */
+const AXIS_ID_CHARS = 6;
 
 type Dimension = (typeof MTA_DIMENSIONS)[number];
 
@@ -31,10 +36,26 @@ const rollupLabel = (count: bigint) => `All other values (${formatCount(count)})
 /** Marketing channels are warehouse codes, shown as the Attribution page shows them; other values are names. */
 const valueText = (dimension: Dimension, value: string) =>
   dimension.value === "marketing_channel" ? formatLabel(value) : value;
-/** An axis label drops a leading [platform] tag and a trailing (id), which some published values carry, then is cut short. */
-const axisLabel = (label: string) => {
-  const name = label.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*\([^()]*\)$/, "") || label;
-  return name.length > AXIS_LABEL_CHARS ? `${name.slice(0, AXIS_LABEL_CHARS - 1).trimEnd()}…` : name;
+const TAG_PREFIX = /^\[[^\]]*\]\s*/;
+const ID_SUFFIX = /\s*\((\d+)\)$/;
+/** A label without the leading [platform] tag and trailing numeric (id) some published values carry. */
+const nameOf = (label: string) => label.replace(TAG_PREFIX, "").replace(ID_SUFFIX, "") || label;
+/** A long name keeps its start and end, where names of one family differ. */
+const shortLabel = (name: string) =>
+  name.length <= AXIS_LABEL_CHARS
+    ? name
+    : `${name.slice(0, AXIS_HEAD_CHARS).trimEnd()}…${name.slice(-AXIS_TAIL_CHARS).trimStart()}`;
+/** Values that would still share a label are told apart by the end of their ID, or else by the whole name. */
+const distinctLabel = (label: string) => {
+  const id = ID_SUFFIX.exec(label)?.[1];
+  const name = nameOf(label);
+  return id ? `${name.slice(0, AXIS_LABEL_CHARS - AXIS_ID_CHARS - 3).trimEnd()}… #${id.slice(-AXIS_ID_CHARS)}` : name;
+};
+const axisLabels = (labels: string[]) => {
+  const short = labels.map((label) => shortLabel(nameOf(label)));
+  return short.map((label, index) =>
+    short.indexOf(label) === short.lastIndexOf(label) ? label : distinctLabel(labels[index] ?? label),
+  );
 };
 
 export function HealthView({ heading, rows, money }: { heading: string; rows: Health[]; money: Money }) {
@@ -132,16 +153,15 @@ export function ModelView({
   const name = dimension.label.toLowerCase();
   const valueLabel = (row: Credit) =>
     row.dimension_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.dimension_value);
-  const chart: ChartDatum[] = credit
-    .filter((row) => row.dimension_value !== null)
-    .slice(0, CHART_VALUES)
-    .map((row) => ({
-      label: valueLabel(row),
-      axisLabel: axisLabel(valueLabel(row)),
-      first: amount(row.first_revenue),
-      linear: row.linear_revenue,
-      last: amount(row.last_revenue),
-    }));
+  const charted = credit.filter((row) => row.dimension_value !== null).slice(0, CHART_VALUES);
+  const shortLabels = axisLabels(charted.map(valueLabel));
+  const chart: ChartDatum[] = charted.map((row, index) => ({
+    label: valueLabel(row),
+    axisLabel: shortLabels[index] ?? valueLabel(row),
+    first: amount(row.first_revenue),
+    linear: row.linear_revenue,
+    last: amount(row.last_revenue),
+  }));
   const table: DataTableRow[] = credit.map((row) => ({
     id: row.dimension_value ?? "(all other values)",
     cells: {
@@ -187,7 +207,7 @@ export function ModelView({
       <ChartCard
         title={`Revenue credit by ${name}`}
         description={`The ${CHART_VALUES} values with the most linear credit.`}
-        definition="Last-touch credit counts only purchases in this population, so it can be lower than the ad report's last-touch total. Linear credit splits a purchase, so linear purchases can be fractional."
+        definition="Last-touch credit counts only purchases in this population, so it can be lower than the ad report's last-touch total. In the table, linear purchases can be fractional because linear credit splits a purchase."
         kind="bar"
         horizontal
         series={[
