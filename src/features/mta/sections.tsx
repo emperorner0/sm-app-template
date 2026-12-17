@@ -1,5 +1,10 @@
 import { ChartCard, type ChartDatum } from "@/components/charts/chart-card";
-import { DataTable, type DataTableColumn, type DataTableRow } from "@/components/patterns/data-table";
+import {
+  DataTable,
+  type DataTableCell,
+  type DataTableColumn,
+  type DataTableRow,
+} from "@/components/patterns/data-table";
 import { PlatformMark } from "@/components/patterns/platform-mark";
 import { KpiCard, kpiStrip } from "@/components/patterns/kpi-card";
 import { SectionHeader } from "@/components/patterns/section-header";
@@ -49,7 +54,19 @@ const shortLabel = (name: string) =>
 const distinctLabel = (label: string) => {
   const id = ID_SUFFIX.exec(label)?.[1];
   const name = nameOf(label);
-  return id ? `${name.slice(0, AXIS_LABEL_CHARS - AXIS_ID_CHARS - 3).trimEnd()}… #${id.slice(-AXIS_ID_CHARS)}` : name;
+  if (!id) return name;
+  const head = name.slice(0, AXIS_LABEL_CHARS - AXIS_ID_CHARS - 3).trimEnd();
+  return `${head}${head.length < name.length ? "…" : ""} #${id.slice(-AXIS_ID_CHARS)}`;
+};
+const MutedId = ({ id }: { id: string }) => <span className="text-xs text-muted-foreground tabular-nums">{id}</span>;
+/**
+ * A table value, clamped to two lines. A published value's trailing numeric (id), which the clamp would hide,
+ * sits muted beneath; `value` is null for the rollup row, whose label is not a published value.
+ */
+const valueCell = (label: string, value: string | null): DataTableCell => {
+  const id = value === null ? undefined : ID_SUFFIX.exec(value)?.[1];
+  if (!id) return { ...cell(label, value), clamp: true };
+  return { ...cell(label.replace(ID_SUFFIX, ""), value), clamp: true, secondary: <MutedId id={id} /> };
 };
 const axisLabels = (labels: string[]) => {
   const short = labels.map((label) => shortLabel(nameOf(label)));
@@ -165,7 +182,7 @@ export function ModelView({
   const table: DataTableRow[] = credit.map((row) => ({
     id: row.dimension_value ?? "(all other values)",
     cells: {
-      value: { ...cell(valueLabel(row), row.dimension_value), clamp: true },
+      value: valueCell(valueLabel(row), row.dimension_value),
       first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
       linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
       last_revenue: cell(money(row.last_revenue), amount(row.last_revenue)),
@@ -268,13 +285,10 @@ export function DaysView({
     return {
       id: row.first_value ?? "(all other values)",
       cells: {
-        value: {
-          ...cell(
-            row.first_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.first_value),
-            row.first_value,
-          ),
-          clamp: true,
-        },
+        value: valueCell(
+          row.first_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.first_value),
+          row.first_value,
+        ),
         purchases: cell(formatCount(row.purchases), row.purchases),
         average: cell(formatMeasure(average), average),
         revenue: cell(money(row.revenue), amount(row.revenue)),
@@ -327,7 +341,7 @@ export function AdsView({
         ...cell(row.ad_name ?? "Unnamed ad", row.ad_name ?? row.ad_id),
         clamp: true,
         leading: row.image_url ? <AdThumbnail src={row.image_url} /> : undefined,
-        secondary: <span className="text-xs text-muted-foreground tabular-nums">{row.ad_id}</span>,
+        secondary: <MutedId id={row.ad_id} />,
       },
       platform: {
         ...cell(row.platform ? adPlatformLabel(row.platform) : "—", row.platform),
