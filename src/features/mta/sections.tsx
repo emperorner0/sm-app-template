@@ -42,7 +42,8 @@ const rollupLabel = (count: bigint) => `All other values (${formatCount(count)})
 const valueText = (dimension: Dimension, value: string) =>
   dimension.value === "marketing_channel" ? formatLabel(value) : value;
 const TAG_PREFIX = /^\[[^\]]*\]\s*/;
-const ID_SUFFIX = /\s*\((\d+)\)$/;
+/** A platform ID is a long run of digits; a short number in parentheses, such as a year, stays part of the name. */
+const ID_SUFFIX = /\s*\((\d{6,})\)$/;
 /** A label without the leading [platform] tag and trailing numeric (id) some published values carry. */
 const nameOf = (label: string) => label.replace(TAG_PREFIX, "").replace(ID_SUFFIX, "") || label;
 /** A long name keeps its start and end, where names of one family differ. */
@@ -66,7 +67,7 @@ const MutedId = ({ id }: { id: string }) => <span className="text-xs text-muted-
 const valueCell = (label: string, value: string | null): DataTableCell => {
   const id = value === null ? undefined : ID_SUFFIX.exec(value)?.[1];
   if (!id) return { ...cell(label, value), clamp: true };
-  return { ...cell(label.replace(ID_SUFFIX, ""), value), clamp: true, secondary: <MutedId id={id} /> };
+  return { ...cell(label.replace(ID_SUFFIX, "") || label, value), clamp: true, secondary: <MutedId id={id} /> };
 };
 const axisLabels = (labels: string[]) => {
   const short = labels.map((label) => shortLabel(nameOf(label)));
