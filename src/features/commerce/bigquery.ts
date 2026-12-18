@@ -98,11 +98,11 @@ function observedUntil(start: string, ...others: string[]) {
  * observedUntil(). Each counted record's outcome is final, so unlike runningMedian() the share does not
  * move as records finish. A record started less than `target` hours before the cutoff is left out, finished
  * or not: counting its fast neighbours alone would overstate the share. So is any record without `hours`,
- * which runningMedian() leaves out. A running record's age can equal the target, so `finished` decides.
+ * which runningMedian() leaves out. Compare the exact finish time, since the duration drops fractional units.
  */
-function shareWithin(target: number, start: string, hours: string, finished: string) {
+function shareWithin(target: number, start: string, hours: string, finish: string) {
   const due = `${start} <= TIMESTAMP_SUB(observed_until, INTERVAL ${target} HOUR)`;
-  return `ROUND(100 * SAFE_DIVIDE(COUNTIF(${due} AND ${finished} AND ${hours} <= ${target}), COUNTIF(${due} AND ${hours} IS NOT NULL)), 1)`;
+  return `ROUND(100 * SAFE_DIVIDE(COUNTIF(${due} AND ${finish} BETWEEN ${start} AND TIMESTAMP_ADD(${start}, INTERVAL ${target} HOUR)), COUNTIF(${due} AND ${hours} IS NOT NULL)), 1)`;
 }
 /** Hours a still-running record has run, from `start` to observedUntil(); none for one that starts after it. */
 function hoursSoFar(start: string, unit: "SECOND" | "MINUTE") {
@@ -385,7 +385,7 @@ waits AS (SELECT *,
 FROM replies)
 SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channel,COUNT(*) AS opened_count,COUNT(first_reply) AS replied_count,
  ${runningMedian("reply_hours")} AS first_reply_hours,
- ${shareWithin(TARGET_HOURS.reply, "ticket_created_at", "reply_hours", "first_reply IS NOT NULL")} AS replied_within_target_pct
+ ${shareWithin(TARGET_HOURS.reply, "ticket_created_at", "reply_hours", "first_reply")} AS replied_within_target_pct
 FROM waits GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel`,
     "model-comparison": `WITH channels AS (
 SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
@@ -420,7 +420,7 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
  FROM ${access.warehouse.table("rpt_shopify_order_fulfillment")} WHERE sm_store_id = @store_id AND ${utcSince("order_created_at")}
 ), timed AS (
  SELECT DATE_TRUNC(DATE(order_created_at,@zone), WEEK(MONDAY)) AS created_week, order_created_at, observed_until,
-  first_fulfilled_at>=order_created_at AS shipped,
+  first_fulfilled_at,
   first_delivered_at>=first_in_transit_at AS delivered,
   CASE WHEN first_fulfilled_at>=order_created_at THEN TIMESTAMP_DIFF(first_fulfilled_at,order_created_at,MINUTE)/60
    WHEN first_fulfilled_at IS NULL AND ${openOrder} THEN ${hoursSoFar("order_created_at", "MINUTE")} END AS ship_hours,
@@ -428,9 +428,9 @@ FROM observations GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
    WHEN first_in_transit_at IS NOT NULL AND first_delivered_at IS NULL THEN ${hoursSoFar("first_in_transit_at", "MINUTE")} END AS transit_hours
  FROM store_orders WHERE DATE(order_created_at, @zone) BETWEEN @from AND @to
 )
-SELECT created_week, COUNT(*) AS eligible_orders, COUNTIF(shipped) AS observed_ships, ${runningMedian("ship_hours")} AS fulfill_hours,
+SELECT created_week, COUNT(*) AS eligible_orders, COUNTIF(first_fulfilled_at >= order_created_at) AS observed_ships, ${runningMedian("ship_hours")} AS fulfill_hours,
  COUNTIF(delivered) AS observed_deliveries, ${runningMedian("transit_hours")} AS transit_hours,
- ${shareWithin(TARGET_HOURS.ship, "order_created_at", "ship_hours", "shipped")} AS shipped_within_target_pct
+ ${shareWithin(TARGET_HOURS.ship, "order_created_at", "ship_hours", "first_fulfilled_at")} AS shipped_within_target_pct
 FROM timed GROUP BY created_week ORDER BY created_week DESC`,
     "fulfillment-age": queueAgeBands(table, "fulfillment"),
     "service-age": queueAgeBands(table, "customer-service"),
