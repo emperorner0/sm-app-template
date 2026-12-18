@@ -392,6 +392,20 @@ it("serves an empty result stale like any other, as of its own query, while a ba
   expect(fake.calls.filter((call) => call.kind === "submit")).toHaveLength(2);
 });
 
+it("honors the caller's deadline while the shared cache is still reading", async () => {
+  const fake = await goLive({ submit: () => rowsResponse(fields, [{ total: "1" }]) });
+  const store = fakeStore();
+  const read = vi.fn(() => new Promise<string | null>(() => {}));
+  setQueryCacheStore({ ...store, get: read });
+  const deadline = new AbortController();
+  const waiting = (await warehouse()).query(aggregate(), { signal: deadline.signal });
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  deadline.abort(new DOMException("Deadline exceeded", "TimeoutError"));
+  await expect(waiting).rejects.toMatchObject({ kind: "deadline_exceeded" });
+  expect(lines.find((line) => line.error_reason === "wait_ended")?.cache_tier).toBe(store.name);
+  expect(fake.submitted()).toHaveLength(0);
+});
+
 it("lets a caller stop waiting while the run it started finishes and serves the next request", async () => {
   const work: Promise<unknown>[] = [];
   setQueryCacheStore(null, (promise) => work.push(promise));

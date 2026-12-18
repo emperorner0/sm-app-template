@@ -353,15 +353,21 @@ A report hides a slot's period-total changes, and says why, when:
 - the selected period includes today in the store's time zone, which may be
   incomplete.
 
-Each slot decides for itself, and a failed comparison query never hides current
-values. Gaps earlier in a period do not hide changes. Missing days stay missing,
-never zero.
+Each slot decides for itself. If the store's history lookup times out, the
+report hides changes for both slots because either baseline could be incomplete.
+Current totals stay visible even if a comparison query fails. Gaps earlier
+in a period do not hide changes. Missing days stay missing, never zero.
 
-To add comparisons, opt into `ReportPage comparisons` and read `plan` from the
-report context: `planRanges(plan)` gives both slots' dates for a query,
-`slotChanges(plan, coverage)` says whether each slot's changes can show, and
-`planParams(plan)` carries both slots into links and exports. Query every period
-with the same store and dimension filters. Either copy Overview's
+Existing reports using `<ReportPage comparisons>` receive a `plan` that
+already includes the history check. To start report queries while the check
+runs, use `<ReportPage comparisons="deferred">`. This provides `plan` immediately.
+Use `planRanges(plan)` for both slots' query dates and `planParams(plan)` for
+links and exports. Inside the data region, await
+`planWithCoverage` before calling `slotChanges` to decide which changes to show.
+This lets the report and the store's first date load together. All stores reads
+each store's first date alongside its totals.
+
+Query every period with the same store and dimension filters. Either copy Overview's
 `getOverviewReport`, which runs one bounded query per period in parallel, or
 compare in one pass as Products, Paid marketing, Geography and All stores do:
 group with `periodSql()`, select `PERIOD_COVERAGE`, pass `periodParams()` and

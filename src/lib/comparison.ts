@@ -77,6 +77,8 @@ export type ComparisonPlan = {
   active: 0 | 1;
   /** The store's first date with data, when known; a comparison that begins earlier hides its changes. */
   dataStart?: DataStart | null;
+  /** A slow history lookup may still reveal a partial baseline. Keep totals but withhold changes. */
+  historyTimedOut?: boolean;
 };
 
 const MODES = COMPARISON_OPTIONS.map((option) => option.value);
@@ -431,6 +433,15 @@ export function slotChanges(
   coverage: PeriodCoverage | null | undefined,
 ): [PeriodChanges, PeriodChanges] {
   const [a, b] = plan.slots;
+  if (plan.historyTimedOut && coverage) {
+    const hidden = (slot: Baseline) => ({
+      show: false,
+      issue: slot.range
+        ? "Changes are hidden because the store’s history took too long to load. Try again shortly."
+        : null,
+    });
+    return [hidden(a), hidden(b)];
+  }
   const dataStart = plan.dataStart ?? null;
   return [
     periodChanges(plan.range, a.range, coverage, a.alignment, plan.today, dataStart),

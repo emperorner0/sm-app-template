@@ -115,3 +115,19 @@ it("uses each store's local date for current-day completeness and omits comparis
   expect(screen.queryByRole("columnheader", { name: /Revenue change/ })).not.toBeInTheDocument();
   expect(screen.queryByText("Why some changes are hidden")).not.toBeInTheDocument();
 });
+
+it("keeps totals visible and withholds growth until store history is available", () => {
+  render(
+    <StoreComparisonTable
+      data={[{ ...store("Slow", "USD"), historyTimedOut: true }]}
+      range={range}
+      dates={{ ...range, range: null }}
+      plan={plan}
+      params={{}}
+      now={now}
+    />,
+  );
+  expect(screen.getAllByRole("row")[1]).toHaveTextContent("1,234.56");
+  expect(screen.getAllByRole("row")[1]).toHaveTextContent("Hidden");
+  expect(screen.queryByText("+23.46%")).not.toBeInTheDocument();
+});

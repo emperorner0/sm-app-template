@@ -10,7 +10,7 @@ import {
   ROSTER_FIELDS,
   storeRow,
 } from "../../../tests/helpers/live";
-import type { FakeCall } from "../../../tests/fake-bigquery/fake-bigquery";
+import { hang, type FakeCall } from "../../../tests/fake-bigquery/fake-bigquery";
 
 const fields = [
   { name: "sm_store_id", type: "STRING" },
@@ -121,6 +121,38 @@ it("shows changes as before when the first dates cannot be read", async () => {
   const data = await getStoreComparison(range, [baseline, null]);
   expect(data.map((store) => [store.summary?.revenue, store.dataStart])).toEqual([[row.revenue, null]]);
 });
+it("keeps valid history and totals when another store has a malformed first date", async () => {
+  await goLive({
+    submit: withStores(
+      summaryOr(
+        () => rowsResponse(fields, [row]),
+        [
+          { sm_store_id: id, data_start: "invalid" },
+          { sm_store_id: "other", data_start: "2026-08-31" },
+        ],
+      ),
+      [id, "other"],
+    ),
+  });
+  const { getStoreComparison } = await import("./queries");
+  const data = await getStoreComparison(range, [baseline, null]);
+  expect(data.map((store) => [store.summary?.revenue, store.dataStart])).toEqual([
+    [row.revenue, null],
+    [undefined, "2026-08-31"],
+  ]);
+});
+it("skips the first dates when both comparisons are off", async () => {
+  const fake = await goLive({
+    submit: withStores(
+      summaryOr(() => rowsResponse(fields, [row])),
+      [id],
+    ),
+  });
+  const { getStoreComparison } = await import("./queries");
+  const data = await getStoreComparison(range, [null, null]);
+  expect(data[0]?.summary?.revenue).toBe(row.revenue);
+  expect(fake.calls.filter(isStarts)).toHaveLength(0);
+});
 it("skips the summary job for an empty roster", async () => {
   const fake = await goLive({ submit: withStores(() => rowsResponse(fields, []), []) });
   const { getStoreComparison } = await import("./queries");
@@ -165,4 +197,13 @@ it("keeps each store's metadata currency on portfolio rows without summing unlik
     ["unknown", null],
   ]);
   expect(data.map(({ summary }) => summary?.revenue)).toEqual([row.revenue, row.revenue, row.revenue]);
+});
+
+it("preserves the summary and marks history as timed out on a stalled first-date read", async () => {
+  await goLive({
+    submit: withStores((call, signal) => (isStarts(call) ? hang(signal) : rowsResponse(fields, [row])), [id]),
+  });
+  const { getStoreComparison } = await import("./queries");
+  const [store] = await getStoreComparison(range, [baseline, null]);
+  expect(store).toMatchObject({ summary: { revenue: row.revenue }, dataStart: null, historyTimedOut: true });
 });
