@@ -84,7 +84,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       agentFilters={{ sales_channel: channel, grain, trend: trendMode }}
       comparisons
     >
-      {({ filters, plan, timeZone, currency, dataStatus, publicDemo, params: applied, dates }) => {
+      {({ filters, plan, planWithCoverage, timeZone, currency, dataStatus, publicDemo, params: applied, dates }) => {
         const selected: OverviewFilters = { ...filters, channel, grain };
         const comparisonParams = planParams(plan);
         const roster = getOverviewChannels(selected);
@@ -124,13 +124,13 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                     : undefined
                 }
               >
-                {(report) => (
+                {async (report) => (
                   <OverviewView
                     report={report}
                     filters={selected}
                     params={applied}
                     dateParams={dates}
-                    plan={plan}
+                    plan={await planWithCoverage}
                     currency={currency}
                     trendMode={trendMode}
                     timeZone={timeZone}

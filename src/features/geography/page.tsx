@@ -60,7 +60,7 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
       agentFilters={{ date_basis: dateBasis, population: "valid", country, region, sales_channel: channel }}
       defaults={() => ({ date_basis: dateBasis })}
     >
-      {({ filters, dates, plan, currency, timeZone, params: applied, dataStatus }) => {
+      {({ filters, dates, plan, planWithCoverage, currency, timeZone, params: applied, dataStatus }) => {
         const scope = {
           filters: {
             store: filters.storeId,
@@ -153,8 +153,9 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
                     label: "Show all destinations",
                   }}
                 >
-                  {(data) => {
-                    const changes = plan ? slotChanges(plan, data.total) : null;
+                  {async (data) => {
+                    const covered = await planWithCoverage;
+                    const changes = covered ? slotChanges(covered, data.total) : null;
                     const reconciled = geographicReconciliation(data);
                     const slotValue = (row: GeographyRow, slot: 0 | 1, measure: "revenue" | "orders") =>
                       measure === "revenue"

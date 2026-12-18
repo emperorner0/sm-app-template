@@ -8,6 +8,7 @@
  * can filter a partition column more precisely; the windows are an OR of
  * bounded ranges, never the span between the earliest and latest date.
  */
+import { z } from "zod";
 import { bq } from "./decode";
 import type { QueryParameter } from "./bigquery-rest.server";
 import type { DateRange } from "@/lib/filters";
@@ -128,3 +129,7 @@ export const PERIOD_COVERAGE = `* EXCEPT (${COVERAGE_COLUMNS.map((column) => `gr
 
 /** Row fields for the coverage columns, for coverageIssue(). */
 export const periodCoverageFields = periodFields(["latest_date"], bq.date().nullable());
+
+/** First day of history for a store, before a report applies its filters. */
+export const DATA_START_RELATION = "rpt_executive_summary_daily";
+export const DataStartRow = z.object({ data_start: z.iso.date().nullable() });

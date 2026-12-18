@@ -357,11 +357,14 @@ Each slot decides for itself, and a failed comparison query never hides current
 values. Gaps earlier in a period do not hide changes. Missing days stay missing,
 never zero.
 
-To add comparisons, opt into `ReportPage comparisons` and read `plan` from the
-report context: `planRanges(plan)` gives both slots' dates for a query,
-`slotChanges(plan, coverage)` says whether each slot's changes can show, and
-`planParams(plan)` carries both slots into links and exports. Query every period
-with the same store and dimension filters. Either copy Overview's
+To add comparisons, opt into `ReportPage comparisons`. The report context
+provides `plan` immediately. Use `planRanges(plan)` for both slots' query dates
+and `planParams(plan)` for links and exports. Inside the data region, await
+`planWithCoverage` before calling `slotChanges` to decide which changes to show.
+This lets the report and the store's first date load together. All stores reads
+each store's first date alongside its totals.
+
+Query every period with the same store and dimension filters. Either copy Overview's
 `getOverviewReport`, which runs one bounded query per period in parallel, or
 compare in one pass as Products, Paid marketing, Geography and All stores do:
 group with `periodSql()`, select `PERIOD_COVERAGE`, pass `periodParams()` and

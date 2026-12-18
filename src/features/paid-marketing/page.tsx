@@ -108,7 +108,7 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
       agentOmissions={names.error ? ["Invalid name filters prevented this report from loading."] : []}
       comparisonLabel="Compare paid marketing with"
     >
-      {({ filters, plan, params: applied, dates, timeZone, currency, dataStatus }) => {
+      {({ filters, plan, planWithCoverage, params: applied, dates, timeZone, currency, dataStatus }) => {
         const paidFilters: PaidMarketingFilters = { ...filters, channel, names: names.rules };
         const priorRange = plan?.slots[0].range;
         const creativeLink = (campaign: CampaignRow) => creativeHref(campaign, paidFilters, dates, plan);
@@ -120,10 +120,10 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
         for (const read of [trend, campaigns, totals, spend]) read?.catch(() => undefined);
         // The two primary regions own their errors. Only request a baseline when we can use it.
         const prior =
-          plan && priorRange && campaigns && totals
-            ? Promise.all([campaigns, totals]).then(
-                ([data, summary]) =>
-                  data.campaigns.length && slotChanges(plan, summary.coverage)[0].show
+          planWithCoverage && priorRange && campaigns && totals
+            ? Promise.all([campaigns, totals, planWithCoverage]).then(
+                ([data, summary, covered]) =>
+                  data.campaigns.length && slotChanges(covered, summary.coverage)[0].show
                     ? getPaidCampaigns({ ...paidFilters, range: priorRange })
                     : null,
                 () => null,
@@ -182,7 +182,9 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                     isEmpty={() => false}
                     emptyMessage="This store has no ad delivery in the selected dates."
                   >
-                    {(summary) => <PaidTotals summary={summary} plan={plan} currency={currency} />}
+                    {async (summary) => (
+                      <PaidTotals summary={summary} plan={await planWithCoverage} currency={currency} />
+                    )}
                   </DataRegion>
                 </Suspense>
                 <Suspense
@@ -294,12 +296,12 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
                       isEmpty={(data) => data.rows.length === 0}
                       emptyMessage="No spend rows match these filters."
                     >
-                      {(data) => (
+                      {async (data) => (
                         <SpendBreakdownView
                           data={data}
                           filters={paidFilters}
                           dimension={breakdown}
-                          plan={plan}
+                          plan={await planWithCoverage}
                           params={applied}
                           currency={currency}
                         />

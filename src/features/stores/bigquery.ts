@@ -8,6 +8,7 @@ import { periodParams, periodSql } from "@/lib/data/period-sql";
 import { summaryMeasure } from "@/lib/data/channel-sql";
 import type { DateRange } from "@/lib/filters";
 import { STORES_RELATION, StoreStartRow, StoreSummaryRow } from "./rows";
+import { METADATA_WAIT_MS } from "@/lib/data/evidence";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import type { BaselineRanges } from "@/lib/comparison";
 
@@ -27,21 +28,31 @@ export async function queryStoreComparison(range: DateRange, baselines: Baseline
   // Each store's first date with rows, for ComparisonPlan.dataStart. It reads one column across each
   // store's history, so it is its own query, cached whatever dates are selected. A failed read leaves
   // the starts unknown, so changes show as they would without them.
-  const starts = warehouse
-    .query({
-      name: "store_data_starts",
-      cache: CACHE_POLICY.aggregate,
-      maxRows: MAX_STORES,
-      sql: `SELECT sm_store_id, MIN(date) AS data_start
+  const starts = baselines.some(Boolean)
+    ? warehouse
+        .query(
+          {
+            name: "store_data_starts",
+            cache: CACHE_POLICY.aggregate,
+            maxRows: MAX_STORES,
+            sql: `SELECT sm_store_id, MIN(date) AS data_start
       FROM ${warehouse.table(STORES_RELATION)}
       WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))
       GROUP BY sm_store_id`,
-      params: [storeIds],
-    })
-    .then(
-      (result) => decodeRows(StoreStartRow, result.rows, STORES_RELATION),
-      () => [],
-    );
+            params: [storeIds],
+          },
+          { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
+        )
+        .then(
+          // A bad first date leaves only that store's history unknown.
+          (result) =>
+            result.rows.flatMap((row) => {
+              const parsed = StoreStartRow.safeParse(row);
+              return parsed.success ? [parsed.data] : [];
+            }),
+          () => [],
+        )
+    : [];
   const result = await warehouse.query({
     name: "store_comparison",
     cache: CACHE_POLICY.aggregate,

@@ -147,7 +147,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
         ...(single(params, "selection") ? ["Selected creative identities"] : []),
       ]}
     >
-      {({ filters, plan, timeZone, currency, params: applied, dataStatus }) => {
+      {({ filters, plan, planWithCoverage, timeZone, currency, params: applied, dataStatus }) => {
         const scope: CreativesFilters = {
           ...filters,
           sort,
@@ -354,11 +354,11 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                       isEmpty={() => false}
                       emptyMessage="No ad creatives match this store, ad platform, and date range."
                     >
-                      {(summary) => (
+                      {async (summary) => (
                         <CreativeSummaryView
                           formatFiltered={!!format}
                           summary={summary}
-                          plan={plan}
+                          plan={await planWithCoverage}
                           range={filters.range}
                           currency={currency}
                         />
@@ -399,10 +399,10 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                               : undefined
                       }
                     >
-                      {(data) => (
+                      {async (data) => (
                         <CreativesView
                           data={data}
-                          plan={plan}
+                          plan={await planWithCoverage}
                           currency={currency}
                           timeZone={timeZone}
                           view={view}
@@ -451,7 +451,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                           isEmpty={(data) => data.creatives.length === 0}
                           emptyMessage="None of the selected creatives match the applied scope and thresholds."
                         >
-                          {(data) => (
+                          {async (data) => (
                             <>
                               <p className="text-sm">
                                 {data.creatives.length} of {selection.items.length} selected creatives match. Missing
@@ -459,7 +459,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                               </p>
                               <CreativesView
                                 data={data}
-                                plan={plan}
+                                plan={await planWithCoverage}
                                 currency={currency}
                                 timeZone={timeZone}
                                 view="returns"
@@ -485,11 +485,11 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
                     isEmpty={() => false}
                     emptyMessage="No ad creatives match this store, ad platform, and date range."
                   >
-                    {(summary) =>
+                    {async (summary) =>
                       summary && (
                         <CreativeBreakdowns
                           summary={summary}
-                          plan={plan}
+                          plan={await planWithCoverage}
                           range={filters.range}
                           format={format}
                           params={applied}

@@ -398,19 +398,19 @@ export async function cachedQuery(
   };
 
   /**
-   * A run's result, waited for only within this caller's own signal. A caller that stops waiting
+   * Wait for a shared cache lookup or run only within this caller's signal. A caller that stops waiting
    * logs why and fails as an uncached query would; the run goes on for the next request.
    */
-  const wait = (execution: Promise<QueryResult>): Promise<QueryResult> => {
+  const wait = <T>(execution: Promise<T>, tier: CacheTier = "inflight"): Promise<T> => {
     const { signal } = options;
     if (!signal) return execution;
-    return new Promise<QueryResult>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       const stop = () => {
         const failure = WarehouseError.fromTransport(signal.reason, "query");
         logCache({
           level: "warn",
           app_cache: "miss",
-          cache_tier: "inflight",
+          cache_tier: tier,
           error_kind: failure.kind,
           error_reason: "wait_ended",
           duration_ms: now() - started,
@@ -439,7 +439,7 @@ export async function cachedQuery(
   if (!context.bypassCache) {
     const held = recall(key, started);
     if (held) return answer(held.entry, "memory");
-    const shared = await readShared();
+    const shared = store ? await wait(readShared(), store.name) : null;
     if (shared) {
       remember(key, shared.entry, shared.bytes);
       return answer(shared.entry, store?.name ?? "kv");

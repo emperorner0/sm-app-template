@@ -121,6 +121,38 @@ it("shows changes as before when the first dates cannot be read", async () => {
   const data = await getStoreComparison(range, [baseline, null]);
   expect(data.map((store) => [store.summary?.revenue, store.dataStart])).toEqual([[row.revenue, null]]);
 });
+it("keeps valid history and totals when another store has a malformed first date", async () => {
+  await goLive({
+    submit: withStores(
+      summaryOr(
+        () => rowsResponse(fields, [row]),
+        [
+          { sm_store_id: id, data_start: "invalid" },
+          { sm_store_id: "other", data_start: "2026-08-31" },
+        ],
+      ),
+      [id, "other"],
+    ),
+  });
+  const { getStoreComparison } = await import("./queries");
+  const data = await getStoreComparison(range, [baseline, null]);
+  expect(data.map((store) => [store.summary?.revenue, store.dataStart])).toEqual([
+    [row.revenue, null],
+    [undefined, "2026-08-31"],
+  ]);
+});
+it("skips the first dates when both comparisons are off", async () => {
+  const fake = await goLive({
+    submit: withStores(
+      summaryOr(() => rowsResponse(fields, [row])),
+      [id],
+    ),
+  });
+  const { getStoreComparison } = await import("./queries");
+  const data = await getStoreComparison(range, [null, null]);
+  expect(data[0]?.summary?.revenue).toBe(row.revenue);
+  expect(fake.calls.filter(isStarts)).toHaveLength(0);
+});
 it("skips the summary job for an empty roster", async () => {
   const fake = await goLive({ submit: withStores(() => rowsResponse(fields, []), []) });
   const { getStoreComparison } = await import("./queries");
