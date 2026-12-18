@@ -82,7 +82,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       pathname="/overview"
       params={{ ...params, sales_channel: channel ?? "" }}
       agentFilters={{ sales_channel: channel, grain, trend: trendMode }}
-      comparisons
+      comparisons="deferred"
     >
       {({ filters, plan, planWithCoverage, timeZone, currency, dataStatus, publicDemo, params: applied, dates }) => {
         const selected: OverviewFilters = { ...filters, channel, grain };

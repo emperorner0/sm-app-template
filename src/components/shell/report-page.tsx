@@ -113,7 +113,7 @@ export async function ReportPage({
   /** Larger ranges require a feature with bounded aggregate queries. */
   maxDays?: number;
   /** Opt in only after the feature queries and presents a comparison period. */
-  comparisons?: boolean;
+  comparisons?: boolean | "deferred";
   /** Compare stores separately; store remains the reference for default dates. */
   allStores?: boolean;
   /** Only explicitly selected, parsed feature filters. Never raw searchParams or free-text/row identifiers. */
@@ -273,6 +273,7 @@ export async function ReportPage({
           .then((start) => ({
             ...plan,
             dataStart: start ? { date: start, label: formatDate(start) } : null,
+            historyTimedOut: start === undefined,
           }))
       : plan && Promise.resolve(plan);
   if (plan) {
@@ -315,7 +316,8 @@ export async function ReportPage({
     filters: { storeId, range },
     params: { ...(dates ? withDates(params, dateParams.live) : params), store: storeId },
     dates: dateParams,
-    plan,
+    // Existing custom reports use plan for both queries and changes.
+    plan: comparisons === "deferred" ? plan : await planWithCoverage,
     planWithCoverage,
     today,
     timeZone,

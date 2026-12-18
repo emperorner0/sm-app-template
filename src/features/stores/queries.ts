@@ -14,6 +14,7 @@ export type StoreComparison = {
   summary: StoreSummary | null;
   /** The store's first date with data, or null when unknown; sample stores have rows for any date. */
   dataStart: string | null;
+  historyTimedOut?: boolean;
 };
 
 /** A portfolio is available only to viewers of an unrestricted deployment. */
@@ -29,11 +30,12 @@ export async function getStoreComparison(range: DateRange, baselines: BaselineRa
           starts: [],
         }));
   const summaries = new Map(rows.map((row) => [row.sm_store_id, row]));
-  const dataStarts = new Map(starts.map((row) => [row.sm_store_id, row.data_start]));
+  const dataStarts = new Map(starts?.map((row) => [row.sm_store_id, row.data_start]));
   return stores.map((store) => ({
     store,
     currency: reportingCurrency(store, access),
     summary: summaries.get(store.id) ?? null,
     dataStart: dataStarts.get(store.id) ?? null,
+    historyTimedOut: starts === undefined,
   }));
 }

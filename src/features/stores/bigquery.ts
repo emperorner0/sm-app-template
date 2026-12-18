@@ -8,7 +8,7 @@ import { periodParams, periodSql } from "@/lib/data/period-sql";
 import { summaryMeasure } from "@/lib/data/channel-sql";
 import type { DateRange } from "@/lib/filters";
 import { STORES_RELATION, StoreStartRow, StoreSummaryRow } from "./rows";
-import { METADATA_WAIT_MS } from "@/lib/data/evidence";
+import { readHistory } from "@/lib/data/data-start.server";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import type { BaselineRanges } from "@/lib/comparison";
 
@@ -26,11 +26,10 @@ export async function queryStoreComparison(range: DateRange, baselines: Baseline
     value: JSON.stringify(stores.map((store) => store.id)),
   };
   // Each store's first date with rows, for ComparisonPlan.dataStart. It reads one column across each
-  // store's history, so it is its own query, cached whatever dates are selected. A failed read leaves
-  // the starts unknown, so changes show as they would without them.
+  // store's history, so it is its own query, cached whatever dates are selected.
   const starts = baselines.some(Boolean)
-    ? warehouse
-        .query(
+    ? readHistory(async (signal) => {
+        const result = await warehouse.query(
           {
             name: "store_data_starts",
             cache: CACHE_POLICY.aggregate,
@@ -41,17 +40,14 @@ export async function queryStoreComparison(range: DateRange, baselines: Baseline
       GROUP BY sm_store_id`,
             params: [storeIds],
           },
-          { signal: AbortSignal.timeout(METADATA_WAIT_MS) },
-        )
-        .then(
-          // A bad first date leaves only that store's history unknown.
-          (result) =>
-            result.rows.flatMap((row) => {
-              const parsed = StoreStartRow.safeParse(row);
-              return parsed.success ? [parsed.data] : [];
-            }),
-          () => [],
-        )
+          { signal },
+        );
+        // A bad first date leaves only that store's history unknown.
+        return result.rows.flatMap((row) => {
+          const parsed = StoreStartRow.safeParse(row);
+          return parsed.success ? [parsed.data] : [];
+        });
+      }).catch(() => [])
     : [];
   const result = await warehouse.query({
     name: "store_comparison",

@@ -104,7 +104,7 @@ export default async function PaidMarketingPage({ searchParams }: { searchParams
         names: nameKey,
         movement,
       }}
-      comparisons
+      comparisons="deferred"
       agentOmissions={names.error ? ["Invalid name filters prevented this report from loading."] : []}
       comparisonLabel="Compare paid marketing with"
     >

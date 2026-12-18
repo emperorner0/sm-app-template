@@ -48,7 +48,7 @@ export default async function GeographyPage({ searchParams }: { searchParams: Pr
       description="Where orders ship, and which destinations are changing."
       pathname="/geography"
       params={params}
-      comparisons
+      comparisons="deferred"
       sources={[
         {
           relation: GEOGRAPHY_RELATION,

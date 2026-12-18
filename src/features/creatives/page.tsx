@@ -130,7 +130,7 @@ export default async function CreativesPage({ searchParams }: { searchParams: Pr
       description="Which creatives earn their spend, what is new, and what changed."
       pathname={PATHNAME}
       params={params}
-      comparisons
+      comparisons="deferred"
       comparisonLabel="Compare creatives with"
       agentFilters={{
         channel,

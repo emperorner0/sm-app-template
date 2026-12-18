@@ -10,7 +10,7 @@ import {
   ROSTER_FIELDS,
   storeRow,
 } from "../../../tests/helpers/live";
-import type { FakeCall } from "../../../tests/fake-bigquery/fake-bigquery";
+import { hang, type FakeCall } from "../../../tests/fake-bigquery/fake-bigquery";
 
 const fields = [
   { name: "sm_store_id", type: "STRING" },
@@ -197,4 +197,13 @@ it("keeps each store's metadata currency on portfolio rows without summing unlik
     ["unknown", null],
   ]);
   expect(data.map(({ summary }) => summary?.revenue)).toEqual([row.revenue, row.revenue, row.revenue]);
+});
+
+it("preserves the summary and marks history as timed out on a stalled first-date read", async () => {
+  await goLive({
+    submit: withStores((call, signal) => (isStarts(call) ? hang(signal) : rowsResponse(fields, [row])), [id]),
+  });
+  const { getStoreComparison } = await import("./queries");
+  const [store] = await getStoreComparison(range, [baseline, null]);
+  expect(store).toMatchObject({ summary: { revenue: row.revenue }, dataStart: null, historyTimedOut: true });
 });

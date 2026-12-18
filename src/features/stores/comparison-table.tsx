@@ -35,12 +35,12 @@ export function StoreComparisonTable({
     const compared = baseline?.range ? baseline : null;
     const notes: { id: string; label: string; issue: string }[] = [];
     const rows = data
-      .map(({ store, currency, summary, dataStart }) => {
+      .map(({ store, currency, summary, dataStart, historyTimedOut }) => {
         const localToday = store.timeZone ? calendarDate(now, store.timeZone) : null;
         // Each store's day ends in its own time zone, and its data begins on its own date.
         const start = dataStart ? { date: dataStart, label: formatDate(dataStart) } : null;
         const coverage = plan
-          ? slotChanges({ ...plan, today: localToday ?? plan.today, dataStart: start }, summary)[slot]
+          ? slotChanges({ ...plan, today: localToday ?? plan.today, dataStart: start, historyTimedOut }, summary)[slot]
           : { show: false, issue: null };
         const incomplete = localToday !== null && range.to >= localToday;
         const previous = summary?.[slotColumn(slot, "revenue")];

@@ -76,7 +76,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         q: options.q,
       }}
       agentOmissions={options.entity ? ["Selected product or variant identity"] : []}
-      comparisons
+      comparisons="deferred"
     >
       {({ filters, dates, plan, planWithCoverage, timeZone, currency, dataStatus, params: applied }) => {
         const money = formatMoneyIn(currency);

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { slotChanges } from "@/lib/comparison";
 import type { ReportContext } from "@/components/shell/report-page";
-import type { FakeCall } from "../fake-bigquery/fake-bigquery";
+import { hang, type FakeCall } from "../fake-bigquery/fake-bigquery";
 import { goLive, isStoreList, requestHeaders, rowsResponse, withStores } from "../helpers/live";
 
 vi.mock("next/headers", () => ({
@@ -16,7 +17,7 @@ const params = { store: "store-1", from: "2026-09-01", to: "2026-09-07", compare
 
 /** The context the report frame hands its view, for a path outside the navigation. */
 async function frameContext(
-  comparisons: boolean,
+  comparisons: boolean | "deferred",
   overrides: Partial<typeof params> = {},
 ): Promise<ReportContext | undefined> {
   const { ReportPage } = await import("@/components/shell/report-page");
@@ -40,7 +41,7 @@ it("puts the store's first date on the comparison plan, formatted on the server"
     submit: answer(() => rowsResponse([{ name: "data_start", type: "DATE" }], [{ data_start: "2026-08-28" }])),
   });
   const context = await frameContext(true);
-  expect((await context?.planWithCoverage)?.dataStart).toEqual({ date: "2026-08-28", label: "Aug 28, 2026" });
+  expect(context?.plan?.dataStart).toEqual({ date: "2026-08-28", label: "Aug 28, 2026" });
   expect(fake.calls.filter(isDataStart)).toHaveLength(1);
 });
 
@@ -82,7 +83,24 @@ it("lets the view start its own reads while coverage is pending", async () => {
     finish = resolve;
   });
   await goLive({ submit: answer(() => pending) });
-  const context = await frameContext(true);
+  const context = await frameContext("deferred");
   finish(rowsResponse([{ name: "data_start", type: "DATE" }], [{ data_start: "2026-08-28" }]));
   expect((await context?.planWithCoverage)?.dataStart?.date).toBe("2026-08-28");
+});
+
+it("hides both changes when the first date times out but keeps the selected dates", async () => {
+  await goLive({
+    submit: withStores((call, signal) => (isDataStart(call) ? hang(signal) : rowsResponse([], []))),
+  });
+  const context = await frameContext("deferred");
+  const plan = await context?.planWithCoverage;
+  if (!plan) throw new Error("Missing comparison plan");
+  expect(plan.range).toEqual({ from: params.from, to: params.to });
+  const changes = slotChanges(plan, {
+    latest_date: params.to,
+    previous_latest_date: "2026-08-31",
+    second_latest_date: "2025-09-07",
+  });
+  expect(changes.map((change) => change.show)).toEqual([false, false]);
+  expect(changes[0].issue).toMatch(/history/i);
 });
