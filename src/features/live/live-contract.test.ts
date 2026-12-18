@@ -51,6 +51,7 @@ it("binds the contract readers to the stores with Live, keeps input in parameter
   }
   const hours = reads.find((body) => body.query.includes("cumulative_value"));
   expect(hours?.query).toContain(`metric_name IN (${PACING_METRICS.map((metric) => `'${metric}'`).join(", ")})`);
+  expect(hours?.query).toContain("AND cumulative_value IS NOT NULL");
 });
 
 it("rejects portfolio reads and other stores in a fixed-store deployment before querying", async () => {
@@ -135,4 +136,150 @@ it("ignores ?scope=all on a fixed-store deployment and suppresses Core dictionar
   })) as ReactElement<{ allStores?: boolean; showDataStatus?: boolean }>;
   expect(multiEl.props.allStores).toBe(true);
   expect(multiEl.props.showDataStatus).toBe(false);
+});
+
+it("renders accurate pacing empty copy when hourly rows are unavailable for stale or unconnected orders", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const todayFields = [
+    { name: "sm_store_id", type: "STRING" },
+    { name: "date", type: "DATE" },
+    { name: "store_timezone", type: "STRING" },
+    { name: "store_currency_code", type: "STRING" },
+    { name: "table_built_at", type: "TIMESTAMP" },
+    { name: "metric_name", type: "STRING" },
+    { name: "value", type: "NUMERIC" },
+    { name: "state", type: "STRING" },
+    { name: "reason", type: "STRING" },
+    { name: "captured_through", type: "TIMESTAMP" },
+    { name: "prior_day_value", type: "NUMERIC" },
+    { name: "prior_week_value", type: "NUMERIC" },
+  ];
+  for (const [reason, expectedText] of [
+    ["stale", "Live pacing for store-1 is delayed. It resumes with the next hourly update."],
+    ["no_source", "Live pacing for store-1 is unavailable. Needs Shopify connected in SourceMedium."],
+    ["not_yet_captured", "Today&#x27;s first hours for store-1 arrive within the hour."],
+  ] as const) {
+    await goLive({
+      submit: withStores(
+        (call) => {
+          const query = (call.body as { query: string }).query;
+          if (isScope(query))
+            return rowsResponse(scopeFields, [{ sm_store_id: "store-1", built_at: "1765900000000000" }]);
+          if (query.includes("cumulative_value")) return rowsResponse([], []);
+          return rowsResponse(todayFields, [
+            {
+              sm_store_id: "store-1",
+              date: "2026-12-16",
+              store_timezone: "America/New_York",
+              store_currency_code: "USD",
+              table_built_at: "1765900000000000",
+              metric_name: "order_count_summary",
+              value: null,
+              state: "unavailable",
+              reason,
+              captured_through: null,
+              prior_day_value: null,
+              prior_week_value: null,
+            },
+          ]);
+        },
+        ["store-1"],
+      ),
+    });
+    const { Pacing } = await import("./page");
+    const html = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
+    expect(html).toContain(expectedText);
+    expect(html).not.toContain("Sales so far");
+    if (reason !== "not_yet_captured") expect(html).not.toContain("arrive within the hour");
+  }
+});
+
+it("renders pacing charts without waiting on live_today, and degrades cleanly when live_today rejects", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const hourFields = [
+    { name: "sm_store_id", type: "STRING" },
+    { name: "date", type: "DATE" },
+    { name: "hour_start_local_datetime", type: "STRING" },
+    { name: "hour_start_at", type: "TIMESTAMP" },
+    { name: "store_timezone", type: "STRING" },
+    { name: "store_currency_code", type: "STRING" },
+    { name: "metric_name", type: "STRING" },
+    { name: "state", type: "STRING" },
+    { name: "value", type: "NUMERIC" },
+    { name: "cumulative_value", type: "NUMERIC" },
+    { name: "prior_day_cumulative_value", type: "NUMERIC" },
+    { name: "prior_week_cumulative_value", type: "NUMERIC" },
+  ];
+  const sampleHourRows = PACING_METRICS.map((metric_name) => ({
+    sm_store_id: "store-1",
+    date: "2026-12-16",
+    hour_start_local_datetime: "2026-12-16T09:00:00",
+    hour_start_at: "1765893600000000",
+    store_timezone: "America/New_York",
+    store_currency_code: "USD",
+    metric_name,
+    state: "ready",
+    value: "100",
+    cumulative_value: "100",
+    prior_day_cumulative_value: "90",
+    prior_week_cumulative_value: "80",
+  }));
+
+  // 1. Happy path: hourly rows present, live_today rejects -> chart still renders and live_today is not queried.
+  const happyFake = await goLive({
+    submit: withStores(
+      (call) => {
+        const body = call.body as { query: string; labels?: Record<string, string> };
+        if (isScope(body.query))
+          return rowsResponse(scopeFields, [{ sm_store_id: "store-1", built_at: "1765900000000000" }]);
+        if (body.query.includes("cumulative_value")) return rowsResponse(hourFields, sampleHourRows);
+        return googleError(400, "invalidQuery", "live_today failed");
+      },
+      ["store-1"],
+    ),
+  });
+  const { Pacing } = await import("./page");
+  const chartHtml = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
+  expect(chartHtml).toContain("Sales so far");
+  expect(chartHtml).toContain("Orders so far");
+  expect(happyFake.submitted().filter((body) => body.labels?.sm_query === "live_today")).toHaveLength(0);
+
+  // 2. Partial portfolio: store-1 has hourly rows, store-2 has none, live_today rejects -> store-1 renders charts, store-2 degrades cleanly.
+  await goLive({
+    submit: withStores(
+      (call) => {
+        const body = call.body as { query: string };
+        if (isScope(body.query))
+          return rowsResponse(scopeFields, [
+            { sm_store_id: "store-1", built_at: "1765900000000000" },
+            { sm_store_id: "store-2", built_at: "1765900000000000" },
+          ]);
+        if (body.query.includes("cumulative_value")) return rowsResponse(hourFields, sampleHourRows);
+        return googleError(400, "invalidQuery", "live_today failed");
+      },
+      ["store-1", "store-2"],
+    ),
+  });
+  const mixedHtml = renderToStaticMarkup(await Pacing({ storeId: null, channel: "all", daysAgo: 7 }));
+  expect(mixedHtml).toContain("store-1: Sales so far");
+  expect(mixedHtml).toContain("Live pacing is unavailable for store-2 right now.");
+  expect(mixedHtml).not.toContain("arrive within the hour");
+
+  // 3. Empty hourly rows + live_today rejects -> generic unavailable message, not "arrive within the hour".
+  await goLive({
+    submit: withStores(
+      (call) => {
+        const body = call.body as { query: string };
+        if (isScope(body.query))
+          return rowsResponse(scopeFields, [{ sm_store_id: "store-1", built_at: "1765900000000000" }]);
+        if (body.query.includes("cumulative_value")) return rowsResponse(hourFields, []);
+        return googleError(400, "invalidQuery", "live_today failed");
+      },
+      ["store-1"],
+    ),
+  });
+  const emptyErrorHtml = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
+  expect(emptyErrorHtml).toContain("Live pacing is unavailable for store-1 right now.");
+  expect(emptyErrorHtml).not.toContain("Sales so far");
+  expect(emptyErrorHtml).not.toContain("arrive within the hour");
 });

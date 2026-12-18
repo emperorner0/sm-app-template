@@ -29,3 +29,17 @@ export function liveStatusLine(family: Family, row: StatusRow): string {
     : row.reason && (reasonGuidance[row.reason] ?? formatLabel(row.reason));
   return reason ? `${formatLabel(row.state)} · ${reason}` : formatLabel(row.state);
 }
+
+/** Empty-state message for a store's pacing section when no cumulative hourly rows are available. */
+export function livePacingEmptyMessage(storeLabel: string, status: StatusRow): string {
+  if (liveNeedsSource(status)) return `Live pacing for ${storeLabel} is unavailable. ${liveSourceNeeds.orders}`;
+  if (status.reason === "not_yet_captured") return `Today's first hours for ${storeLabel} arrive within the hour.`;
+  if (status.reason === "not_captured") return `Waiting for ${storeLabel}'s first hourly sales capture.`;
+  if (status.reason === "stale") {
+    return `Live pacing for ${storeLabel} is delayed. It resumes with the next hourly update.`;
+  }
+  if (status.state !== "ready" && status.state !== "partial") {
+    return `Live pacing for ${storeLabel}: ${liveStatusLine("orders", status)}`;
+  }
+  return `Live pacing is unavailable for ${storeLabel} right now.`;
+}

@@ -513,7 +513,7 @@ export const appConfig = {
             "ticket_last_message_at",
           ],
           emptyReason: "This section needs support tickets and agent message timestamps for this store.",
-          alsoRequires: [agentReplySource],
+          alsoRequires: [{ ...agentReplySource, fields: [...agentReplySource.fields, "message_created_at"] }],
         },
         "service-age": {
           relation: "obt_customer_support_tickets",
@@ -541,7 +541,7 @@ export const appConfig = {
         },
         "ticket-arrivals": {
           relation: "obt_customer_support_tickets",
-          fields: ["ticket_created_at_local_datetime", "sm_ticket_key", "is_ticket_spam"],
+          fields: ["ticket_created_at", "ticket_created_at_local_datetime", "sm_ticket_key", "is_ticket_spam"],
           emptyReason: "The ticket arrivals chart needs support tickets with creation dates.",
         },
       },
