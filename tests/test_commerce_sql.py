@@ -365,6 +365,21 @@ class CommerceSql(unittest.TestCase):
         self.assertEqual([(r["created_week"], r["shipped_within_target_pct"]) for r in self.query("shipping-speed")],
                          [(date(2026, 11, 30), None), (date(2026, 11, 23), 25.0)])
 
+    def test_target_shares_use_exact_timestamps(self):
+        opened = datetime(2026, 11, 10, 15, tzinfo=timezone.utc)
+        for key, late in [("on time", 0), ("late", 1)]:
+            self.insert("rpt_shopify_order_fulfillment", [
+                dict(order_id=key, order_created_at=opened, order_fulfillment_status="fulfilled",
+                     first_fulfilled_at=opened + timedelta(hours=48, seconds=30 * late))])
+            self.insert("obt_customer_support_tickets", [
+                dict(sm_ticket_key=key, source_system="gorgias", ticket_created_at=opened, is_ticket_from_agent=False,
+                     ticket_created_at_local_datetime=opened.replace(tzinfo=None), ticket_updated_at=opened + timedelta(days=2))])
+            self.insert("obt_customer_support_ticket_messages", [
+                dict(sm_ticket_key=key, is_message_from_agent=True, is_message_public=True,
+                     message_sent_at=opened + timedelta(hours=24, milliseconds=500 * late))])
+        self.assertEqual(self.query("shipping-speed")[0]["shipped_within_target_pct"], 50.0)
+        self.assertEqual(self.query("first-reply")[0]["replied_within_target_pct"], 50.0)
+
     def test_running_ages_skip_future_times_column_by_column_and_never_go_negative(self):
         def at(day, hour=15):
             return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
