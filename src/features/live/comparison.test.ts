@@ -20,7 +20,7 @@ it("names the comparison day by the store-local date", () => {
   expect(comparisonDate("2026-03-01", 1)).toBe("2026-02-28");
 });
 
-it("compares with the same hours of the chosen day's final numbers", () => {
+it("compares with the same hours of the chosen day", () => {
   const [week] = liveDeltas(row("order_count_summary"), count, "higher", 7);
   expect(week).toMatchObject({ display: "+6 (+16.67%)", tone: "good", label: "vs Dec 8", comparedTo: "36" });
   const [day] = liveDeltas(row("order_count_summary"), count, "higher", 1);
@@ -29,8 +29,11 @@ it("compares with the same hours of the chosen day's final numbers", () => {
   expect(sales).toMatchObject({ tone: "good", comparedTo: "$3,480.00" });
 });
 
-it("compares only metrics the contract compares, only when ready, and says when the day is not final", () => {
-  expect(liveDeltas(row("total_ad_spend_summary"), money, "neutral", 7)).toEqual([]);
+it("compares every family, only when ready, and says when the comparison day is unknown", () => {
+  const [spend] = liveDeltas(row("total_ad_spend_summary"), money, "neutral", 7);
+  expect(spend).toMatchObject({ tone: null, label: "vs Dec 8", comparedTo: "$540.00" });
+  const [sessions] = liveDeltas(row("website_sessions_summary"), count, "higher", 1);
+  expect(sessions).toMatchObject({ tone: "good", comparedTo: "2,300" });
   expect(liveDeltas({ ...row("order_count_summary"), state: "degraded" }, count, "higher", 7)).toEqual([]);
   const [missing] = liveDeltas({ ...row("order_count_summary"), prior_day_value: null }, count, "higher", 1);
   expect(missing).toMatchObject({ display: "No comparison value", tone: null, label: "vs Dec 14" });

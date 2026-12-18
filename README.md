@@ -71,7 +71,7 @@ Every push builds a private preview, and an Admin or Editor publishes it. See
   list), labeled with when it was queried, while one background run replaces
   it. A Refresh button bypasses the cache.
 - **Today so far.** A provisional view of today's sales, sessions and ad spend,
-  paced against settled days, where the store's live feeds are connected.
+  paced against the same hours yesterday or last week, where the store's live feeds are connected.
 - **Exports with context.** CSV downloads keep raw values. Overview also
   downloads JSON with the filters, timezone, currency verification, metric
   identities, and limitations from the same request.
@@ -111,7 +111,7 @@ is applied.
 | Report                 | Start with this question                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------ |
 | **Overview**           | How did revenue, orders, and spend change, and which channels moved?                 |
-| **Today (Live)**       | How is today going so far, against how a settled day usually goes?                   |
+| **Today (Live)**       | How is today going so far, against the same hours yesterday or last week?            |
 | **Performance tables** | How do business metrics and platform totals compare by day, week or month?           |
 | **All stores**         | Which stores are growing, and which need a look?                                     |
 | **Paid marketing**     | Where is spend going, and what returns do platforms report?                          |

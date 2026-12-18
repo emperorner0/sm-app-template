@@ -25,12 +25,22 @@ const PRIOR: Record<"prior_day" | "prior_week", Record<string, number>> = {
     order_gross_revenue: 4380,
     order_discounts: -380,
     order_gross_revenue_after_discounts: 4000,
+    website_sessions: 2300,
+    ad_spend: 580,
+    ad_spend_with_delivery: 580,
+    ad_impressions: 115000,
+    ad_clicks: 1750,
   },
   prior_week: {
     order_count: 36,
     order_gross_revenue: 3840,
     order_discounts: -360,
     order_gross_revenue_after_discounts: 3480,
+    website_sessions: 2150,
+    ad_spend: 540,
+    ad_spend_with_delivery: 540,
+    ad_impressions: 108000,
+    ad_clicks: 1620,
   },
 };
 
