@@ -51,10 +51,11 @@ their short labels.
 | Sessions    | Sessions                                                                                       | GA4 BigQuery Export or Audiense    |
 | Advertising | Spend, impressions, clicks and **Provisional MER** (gross after discounts divided by ad spend) | Meta Ads, Google Ads or TikTok Ads |
 
-Sales compare with the same hours yesterday or on the same weekday last week,
-from that day's final numbers, once the comparison day is final and the section
-is ready. **Sales through the day** draws today's running totals and the
-comparison day's by local hour. A store's numbers show as delayed when its last
+Every section compares with the same hours yesterday or on the same weekday last
+week, once the section is ready: sales as the daily build settled them (Live's
+own until it has), ads and sessions from the same hourly sources. **Sales
+through the day** draws today's running totals and the comparison day's by
+local hour. A store's numbers show as delayed when its last
 build is more than three hours old. The sales channel filter narrows sales only;
 sessions and ads ignore it. **All stores** (`?scope=all`) shows one block per
 store with no totals, and names the stores that have no Live. Live queries are

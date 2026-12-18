@@ -6,7 +6,7 @@ test("Live keeps provisional families, settled pacing and per-store values visib
   await expect(page.getByText("Provisional MER", { exact: true })).toBeVisible();
   await expect(page.getByText("7.00x", { exact: true })).toBeVisible();
   await expect(page.getByText(/^Gross after discounts, today against .+ at the same time of day\./)).toBeVisible();
-  // Sales cards compare with the settled baseline at the same local time.
+  // Cards compare with the same local hours of the comparison day.
   await expect(page.locator('[data-agent-target="Orders"] [data-slot="kpi-delta"]')).toContainText(/^\+.*vs /);
   await expectNoSeriousA11yViolations(page);
   await page.goto("/live?scope=all&store=sample-store-a");

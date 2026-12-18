@@ -12,10 +12,11 @@ export function comparisonDate(date: string, daysAgo: number): string {
 }
 
 /**
- * A card's change against the same hours of the comparison day, from that
- * day's final numbers. Only a ready metric the contract compares has one: a
- * partial day would read as a drop. Until the comparison day is final the row
- * says there is no comparison.
+ * A card's change against the same hours of the comparison day: its settled
+ * sales once the daily build has it, else Live's own, and ads and sessions
+ * from the same hourly sources. Only a ready metric the contract compares has
+ * one: a partial day would read as a drop. While the comparison day's hours
+ * are unknown the row says there is no comparison.
  */
 export function liveDeltas(
   row: LiveMetricRow,

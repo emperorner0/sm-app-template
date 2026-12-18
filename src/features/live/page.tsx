@@ -126,7 +126,7 @@ async function Pacing({ storeId, channels, daysAgo }: { storeId: string | null; 
         }
         return (
           <div key={store.id} className="space-y-4">
-            {!final && <p>Final numbers for the comparison day are not ready yet for {store.label}.</p>}
+            {!final && <p>The comparison day&apos;s numbers are not available for {store.label}.</p>}
             <ChartCard
               title={titled("Sales so far")}
               kind="line"
@@ -281,11 +281,7 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
               <section key={family} className="flex flex-col gap-3">
                 <SectionHeader
                   title={headings[family]}
-                  description={
-                    family === "orders"
-                      ? `Provisional. Compared with the same hours ${daysAgo === 1 ? "yesterday" : "last week"}, from that day's final numbers.`
-                      : undefined
-                  }
+                  description={`Provisional. Compared with the same hours ${daysAgo === 1 ? "yesterday" : "last week"}.`}
                 />
                 <SectionBoundary heading={headings[family]} key={`${family}-${storeId}-${daysAgo}-${selectedChannel}`}>
                   <Suspense fallback={<LoadingState variant="kpis" label={`Loading ${headings[family]}`} />}>
