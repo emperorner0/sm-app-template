@@ -45,17 +45,23 @@ and refunds and edits settle in the daily reports. It reads
 each metric's formula, state and comparison; the page chooses the cards and
 their short labels.
 
-| Section     | Shows                                                                                          | Needs connected in SourceMedium    |
-| ----------- | ---------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Sales       | Orders, gross checkout sales, discounts, gross after discounts                                 | Shopify                            |
-| Sessions    | Sessions                                                                                       | GA4 BigQuery Export or Audiense    |
-| Advertising | Spend, impressions, clicks and **Provisional MER** (gross after discounts divided by ad spend) | Meta Ads, Google Ads or TikTok Ads |
+The page leads with **today so far**: one chart of a metric's running total by
+local hour against the comparison day's, with today's value and change set large
+over it. It opens on gross after discounts; its menu offers every metric Live
+has by hour. Each section below is a strip of compact cards; a card with hourly
+values carries a sparkline that opens its metric in the lead chart.
+
+| Section     | Shows                                                                                                                              | Needs connected in SourceMedium    |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Sales       | Orders, new and repeat customer orders, average order value, gross checkout sales, discounts                                       | Shopify                            |
+| Sessions    | Sessions                                                                                                                           | GA4 BigQuery Export or Audiense    |
+| Advertising | Spend, **Provisional MER** (gross after discounts divided by ad spend), impressions, clicks, click-through rate and cost per click | Meta Ads, Google Ads or TikTok Ads |
 
 Every section compares with the same hours yesterday or on the same weekday last
 week, once the section is ready: sales as the daily build settled them (Live's
-own until it has), ads and sessions from the same hourly sources. **Sales
-through the day** draws today's running totals and the comparison day's by
-local hour. A store's numbers show as delayed when its last
+own until it has), ads and sessions from the same hourly sources. **About these
+numbers**, once per page, says when each store's numbers were built and
+captured. A store's numbers show as delayed when its last
 build is more than three hours old. The sales channel filter narrows sales only;
 sessions and ads ignore it. **All stores** (`?scope=all`) shows one block per
 store with no totals, and names the stores that have no Live. Live queries are

@@ -28,7 +28,7 @@ import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
 import { ChartCard, type ChartCardProps } from "./chart-card";
 import { useChartMemory } from "./chart-memory";
 
-type MeasureFields = "series" | "data" | "plottable" | "valueFormat" | "description" | "definition";
+type MeasureFields = "series" | "data" | "plottable" | "valueFormat" | "description" | "definition" | "headline";
 /** One measure the chart can show; a description or definition here replaces the card's. */
 export type ChartMetric = { key: string; label: string } & Pick<ChartCardProps, MeasureFields>;
 

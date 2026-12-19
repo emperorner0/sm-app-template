@@ -82,6 +82,8 @@ export type ChartCardProps = {
   /** Shown in place of `title`, such as a measure menu; `title` still names the chart. */
   heading?: React.ReactNode;
   description?: string;
+  /** The plotted measure's current value and change, set large over the plot under the title. */
+  headline?: React.ReactNode;
   /** How the number is defined; it follows the chart, as the card's last line. */
   definition?: React.ReactNode;
   /** A control for the card as a whole, such as showing every measure; it sits beside the definition. */
@@ -111,6 +113,7 @@ export function ChartCard({
   title,
   heading,
   description,
+  headline,
   definition,
   footer,
   kind,
@@ -186,6 +189,7 @@ export function ChartCard({
             </div>
           )}
         </CardAction>
+        {headline && <div className="basis-full pt-1">{headline}</div>}
         {description && <CardDescription className="basis-full">{description}</CardDescription>}
       </CardHeader>
       <CardContent id={regionId}>

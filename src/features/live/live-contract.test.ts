@@ -8,11 +8,28 @@ import { appConfig } from "@/app.config";
 import { VALUE_FORMATS } from "@/lib/metric-binding";
 import { LIVE_TABLE, PACING_METRICS, liveMetrics, liveReaders } from "./sql";
 
+// The lead chart's measure menu reads the URL; a server render has none.
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => "/live" }));
+
 const scopeFields = [
   { name: "sm_store_id", type: "STRING" },
   { name: "built_at", type: "TIMESTAMP" },
 ];
 const isScope = (query: string) => query.includes("AS built_at");
+const todayFields = [
+  { name: "sm_store_id", type: "STRING" },
+  { name: "date", type: "DATE" },
+  { name: "store_timezone", type: "STRING" },
+  { name: "store_currency_code", type: "STRING" },
+  { name: "table_built_at", type: "TIMESTAMP" },
+  { name: "metric_name", type: "STRING" },
+  { name: "value", type: "NUMERIC" },
+  { name: "state", type: "STRING" },
+  { name: "reason", type: "STRING" },
+  { name: "captured_through", type: "TIMESTAMP" },
+  { name: "prior_day_value", type: "NUMERIC" },
+  { name: "prior_week_value", type: "NUMERIC" },
+];
 
 it("binds the contract readers to the stores with Live, keeps input in parameters, and fences cached reads", async () => {
   const fake = await goLive({
@@ -140,20 +157,6 @@ it("ignores ?scope=all on a fixed-store deployment and suppresses Core dictionar
 
 it("renders accurate pacing empty copy when hourly rows are unavailable for stale or unconnected orders", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const todayFields = [
-    { name: "sm_store_id", type: "STRING" },
-    { name: "date", type: "DATE" },
-    { name: "store_timezone", type: "STRING" },
-    { name: "store_currency_code", type: "STRING" },
-    { name: "table_built_at", type: "TIMESTAMP" },
-    { name: "metric_name", type: "STRING" },
-    { name: "value", type: "NUMERIC" },
-    { name: "state", type: "STRING" },
-    { name: "reason", type: "STRING" },
-    { name: "captured_through", type: "TIMESTAMP" },
-    { name: "prior_day_value", type: "NUMERIC" },
-    { name: "prior_week_value", type: "NUMERIC" },
-  ];
   for (const [reason, expectedText] of [
     ["stale", "Live pacing for store-1 is delayed. It resumes with the next hourly update."],
     ["no_source", "Live pacing for store-1 is unavailable. Needs Shopify connected in SourceMedium."],
@@ -189,12 +192,12 @@ it("renders accurate pacing empty copy when hourly rows are unavailable for stal
     const { Pacing } = await import("./page");
     const html = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
     expect(html).toContain(expectedText);
-    expect(html).not.toContain("Sales so far");
+    expect(html).not.toContain("so far");
     if (reason !== "not_yet_captured") expect(html).not.toContain("arrive within the hour");
   }
 });
 
-it("renders pacing charts without waiting on live_today, and degrades cleanly when live_today rejects", async () => {
+it("draws the lead chart from the hourly read, and degrades cleanly when live_today rejects", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const hourFields = [
     { name: "sm_store_id", type: "STRING" },
@@ -225,8 +228,8 @@ it("renders pacing charts without waiting on live_today, and degrades cleanly wh
     prior_week_cumulative_value: "80",
   }));
 
-  // 1. Happy path: hourly rows present, live_today rejects -> chart still renders and live_today is not queried.
-  const happyFake = await goLive({
+  // 1. Hourly rows present, live_today rejects -> the chart renders without its headline.
+  await goLive({
     submit: withStores(
       (call) => {
         const body = call.body as { query: string; labels?: Record<string, string> };
@@ -240,9 +243,42 @@ it("renders pacing charts without waiting on live_today, and degrades cleanly wh
   });
   const { Pacing } = await import("./page");
   const chartHtml = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
-  expect(chartHtml).toContain("Sales so far");
-  expect(chartHtml).toContain("Orders so far");
-  expect(happyFake.submitted().filter((body) => body.labels?.sm_query === "live_today")).toHaveLength(0);
+  expect(chartHtml).toContain('data-agent-target="Gross after discounts so far"');
+  expect(chartHtml).toContain("Today against Dec 9 at the same time of day.");
+  expect(chartHtml).not.toContain('data-slot="kpi-delta"');
+
+  // The daily read sets today's value and its full change over the chart.
+  await goLive({
+    submit: withStores(
+      (call) => {
+        const body = call.body as { query: string };
+        if (isScope(body.query))
+          return rowsResponse(scopeFields, [{ sm_store_id: "store-1", built_at: "1765900000000000" }]);
+        if (body.query.includes("cumulative_value")) return rowsResponse(hourFields, sampleHourRows);
+        return rowsResponse(todayFields, [
+          {
+            sm_store_id: "store-1",
+            date: "2026-12-16",
+            store_timezone: "America/New_York",
+            store_currency_code: "USD",
+            table_built_at: "1765900000000000",
+            metric_name: "order_gross_revenue_after_discounts_summary",
+            value: "100",
+            state: "ready",
+            reason: null,
+            captured_through: "1765900000000000",
+            prior_day_value: "90",
+            prior_week_value: "80",
+          },
+        ]);
+      },
+      ["store-1"],
+    ),
+  });
+  const headlineHtml = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
+  expect(headlineHtml).toContain("$100.00");
+  expect(headlineHtml).toContain("+$20.00 (+25.00%)");
+  expect(headlineHtml).toContain("vs Dec 9");
 
   // 2. Partial portfolio: store-1 has hourly rows, store-2 has none, live_today rejects -> store-1 renders charts, store-2 degrades cleanly.
   await goLive({
@@ -261,7 +297,7 @@ it("renders pacing charts without waiting on live_today, and degrades cleanly wh
     ),
   });
   const mixedHtml = renderToStaticMarkup(await Pacing({ storeId: null, channel: "all", daysAgo: 7 }));
-  expect(mixedHtml).toContain("store-1: Sales so far");
+  expect(mixedHtml).toContain('data-agent-target="Gross after discounts so far at store-1"');
   expect(mixedHtml).toContain("Live pacing is unavailable for store-2 right now.");
   expect(mixedHtml).not.toContain("arrive within the hour");
 
@@ -280,6 +316,6 @@ it("renders pacing charts without waiting on live_today, and degrades cleanly wh
   });
   const emptyErrorHtml = renderToStaticMarkup(await Pacing({ storeId: "store-1", channel: "all", daysAgo: 7 }));
   expect(emptyErrorHtml).toContain("Live pacing is unavailable for store-1 right now.");
-  expect(emptyErrorHtml).not.toContain("Sales so far");
+  expect(emptyErrorHtml).not.toContain("so far");
   expect(emptyErrorHtml).not.toContain("arrive within the hour");
 });

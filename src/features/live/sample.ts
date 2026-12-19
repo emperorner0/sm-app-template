@@ -10,6 +10,8 @@ const minutesBefore = (now: Date, minutes: number) => new Date(now.getTime() - m
 /** The sample day's totals by delivered column: today so far, and the same hours of each comparison day. */
 const TODAY: Record<string, number> = {
   order_count: 42,
+  new_customer_order_count: 17,
+  repeat_customer_order_count: 25,
   order_gross_revenue: 4600,
   order_discounts: -400,
   order_gross_revenue_after_discounts: 4200,
@@ -22,6 +24,8 @@ const TODAY: Record<string, number> = {
 const PRIOR: Record<"prior_day" | "prior_week", Record<string, number>> = {
   prior_day: {
     order_count: 40,
+    new_customer_order_count: 15,
+    repeat_customer_order_count: 25,
     order_gross_revenue: 4380,
     order_discounts: -380,
     order_gross_revenue_after_discounts: 4000,
@@ -33,6 +37,8 @@ const PRIOR: Record<"prior_day" | "prior_week", Record<string, number>> = {
   },
   prior_week: {
     order_count: 36,
+    new_customer_order_count: 14,
+    repeat_customer_order_count: 22,
     order_gross_revenue: 3840,
     order_discounts: -360,
     order_gross_revenue_after_discounts: 3480,
@@ -43,6 +49,14 @@ const PRIOR: Record<"prior_day" | "prior_week", Record<string, number>> = {
     ad_clicks: 1620,
   },
 };
+
+/**
+ * How a sample day's activity spreads over local hours 0 to 23: quiet overnight, building
+ * through the day, peaking in the evening. The comparison days rise a little later, so the
+ * dashed line is not a scaled copy of today's.
+ */
+const TODAY_SHAPE = [2, 1, 1, 1, 1, 2, 3, 5, 6, 7, 7, 8, 8, 7, 7, 7, 8, 9, 10, 11, 10, 8, 5, 3];
+const PRIOR_SHAPE = [2, 1, 1, 1, 1, 1, 2, 3, 5, 6, 7, 7, 8, 8, 8, 8, 9, 10, 11, 11, 10, 8, 6, 3];
 
 /** A metric over sample totals, the way its contract inputs combine; null when an input has no value. */
 function evaluate(metric: LiveMetric, totals: Record<string, number>): string | null {
@@ -99,9 +113,16 @@ export function sampleLiveHours(stores: StoreOption[], now: Date) {
         if (calendarDate(at, zone) === date && at <= now && !hours.has(local)) hours.set(local, at);
       }
       const points = [...hours.entries()].sort(([a], [b]) => a.localeCompare(b));
-      // An even share of each total per hour, so the last hour's running total is the day's.
-      const share = (index: number, total: string | null) =>
-        total === null ? 0 : Math.round(((index + 1) * Number(total)) / points.length);
+      // Each hour's share by the day's shape, so the last hour's running total is the day's so far.
+      const running = (shape: number[]) => {
+        const weights = points.map(([local]) => shape[Number(local.slice(11, 13))] ?? 1);
+        const total = weights.reduce((sum, weight) => sum + weight, 0);
+        let sum = 0;
+        return weights.map((weight) => (sum += weight) / total);
+      };
+      const [todayShare, priorShare] = [running(TODAY_SHAPE), running(PRIOR_SHAPE)];
+      const share = (index: number, total: string | null, shares = todayShare) =>
+        total === null ? 0 : Math.round((shares[index] ?? 1) * Number(total));
       return PACING_METRICS.flatMap((name) => {
         const metric = liveMetrics.get(name);
         if (!metric) throw new Error(`The Live contract has no ${name}`);
@@ -118,8 +139,8 @@ export function sampleLiveHours(stores: StoreOption[], now: Date) {
             state: "ready",
             value: String(share(index, today ?? null) - (index === 0 ? 0 : share(index - 1, today ?? null))),
             cumulative_value: String(share(index, today ?? null)),
-            prior_day_cumulative_value: String(share(index, day ?? null)),
-            prior_week_cumulative_value: String(share(index, week ?? null)),
+            prior_day_cumulative_value: String(share(index, day ?? null, priorShare)),
+            prior_week_cumulative_value: String(share(index, week ?? null, priorShare)),
           }),
         );
       });

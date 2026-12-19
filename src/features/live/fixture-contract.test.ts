@@ -14,6 +14,12 @@ it("keeps sample sales, spend, MER and running totals consistent per store", () 
     prior_week_value: "36",
   });
   expect(today.get("order_gross_revenue_after_discounts_summary")?.value).toBe("4200");
+  // New and repeat customers' orders add up to all orders, today and on each comparison day.
+  for (const field of ["value", "prior_day_value", "prior_week_value"] as const)
+    expect(
+      Number(today.get("new_customer_order_count_summary")?.[field]) +
+        Number(today.get("repeat_customer_order_count_summary")?.[field]),
+    ).toBe(Number(today.get("order_count_summary")?.[field]));
   expect(today.get("order_discounts_summary")?.value).toBe("-400");
   expect(today.get("total_ad_spend_summary")?.value).toBe("600");
   expect(today.get("marketing_efficiency_ratio_gross_after_discounts_summary")?.value).toBe("7");
@@ -42,9 +48,15 @@ it("folds the fall-back hour into one row, as the delivered table does", () => {
 
 it("ticks show the hour alone, and keep the offset only on a day that changes it", () => {
   const store = SAMPLE_STORES[0]; // America/New_York
-  const plain = buildPacingCurve(sampleLiveHours([store], new Date("2026-12-11T19:00:00Z")), 7);
-  expect(plain[0]).toMatchObject({ label: "00:00 (GMT-5)", axisLabel: "00:00", live: 280, core: 232 });
-  const fallBack = buildPacingCurve(sampleLiveHours([store], new Date("2026-11-01T19:00:00Z")), 1);
+  const sales = (now: string) =>
+    sampleLiveHours([store], new Date(now)).filter(
+      (row) => row.metric_name === "order_gross_revenue_after_discounts_summary",
+    );
+  const plain = buildPacingCurve(sales("2026-12-11T19:00:00Z"), 7);
+  // Hour 0 holds 2 of the 66 shape weights through 14:00 today, and 2 of 61 on the comparison day.
+  expect(plain[0]).toMatchObject({ label: "00:00 (GMT-5)", axisLabel: "00:00", live: 127, core: 114 });
+  expect(plain.at(-1)).toMatchObject({ live: 4200, core: 3480, live__display: "$4,200.00" });
+  const fallBack = buildPacingCurve(sales("2026-11-01T19:00:00Z"), 1);
   const labels = fallBack.map((point) => point.label);
   expect(new Set(labels).size).toBe(labels.length);
   expect(fallBack.every((point) => point.axisLabel === undefined)).toBe(true);

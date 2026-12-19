@@ -1,7 +1,11 @@
-import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { KpiCard } from "@/components/patterns/kpi-card";
 import { COMPARISON_DASH } from "@/components/ui/line-swatch";
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
+const originalUrl = window.location.href;
+afterEach(() => window.history.replaceState(null, "", originalUrl));
 
 it("exposes the full value as text when the visual headline is compact", () => {
   render(<KpiCard label="Revenue" value="$1.23M" fullValue="$1,234,567.89" period="Selected dates" />);
@@ -133,4 +137,37 @@ it("names the dashed comparison line beneath the sparkline, and leaves out one i
     />,
   );
   expect(screen.queryByText("last year")).not.toBeInTheDocument();
+});
+
+it("opens an hourly trend's metric in the page's chart in place, and leaves new-tab clicks to the browser", () => {
+  window.history.replaceState(null, "", "/live?store=a");
+  const scrolled = vi.fn();
+  render(
+    <>
+      <div
+        id="lead"
+        ref={(node) => {
+          if (node) node.scrollIntoView = scrolled;
+        }}
+      />
+      <KpiCard
+        label="Orders"
+        value="42"
+        trend={{
+          grain: "hour",
+          values: [1, 2, 3],
+          tableHref: { query: { live_metric: "orders" }, fragment: "lead", presentation: true },
+        }}
+      />
+    </>,
+  );
+  expect(screen.getByRole("img", { name: /Orders: hourly trend/ })).toBeInTheDocument();
+  const link = screen.getByRole("link", { name: "View hourly values for Orders" });
+  expect(link).toHaveAttribute("href", "?store=a&live_metric=orders#lead");
+  expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+  expect(window.location.search).toBe("?store=a");
+  expect(fireEvent.click(link)).toBe(false);
+  expect(window.location.search).toBe("?store=a&live_metric=orders");
+  expect(window.location.hash).toBe("#lead");
+  expect(scrolled).toHaveBeenCalledOnce();
 });
