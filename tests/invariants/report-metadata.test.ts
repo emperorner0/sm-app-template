@@ -230,3 +230,23 @@ it("refuses another store before metadata reads", async () => {
   await expect(loadReportMetadata("store-a", ["obt_orders"])).rejects.toThrow("This store is not available");
   expect(fake.calls).toHaveLength(0);
 });
+it("does not emit an unhandled rejection when a waitMs caller returns before readMetadata rejects", async () => {
+  const journeys = "obt_purchase_journeys_with_mta_models";
+  let rejectLookup = (_error: Error) => {};
+  const pending = new Promise<never>((_, reject) => (rejectLookup = reject));
+  await goLive({ submit: () => rowsResponse([], []) });
+  const { warehouse } = await requireViewer({ live: true, storeId: "store-a" });
+  vi.spyOn(warehouse, "query").mockImplementationOnce(() => pending);
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const status = await loadReportMetadata("store-a", ["experimental." + journeys], { waitMs: 5 });
+    expect(status.sources[0]).toMatchObject({ dataset: "experimental", relation: journeys, metadata: "unknown" });
+    rejectLookup(new Error("unexpected lookup failure"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});

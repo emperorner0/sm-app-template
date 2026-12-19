@@ -114,6 +114,7 @@ export async function loadReportMetadata(
     cache.set(key, result);
   }
   if (waitMs === undefined) return result;
+  result.catch(() => undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const waited = new Promise<ReportMetadata>((resolve) => {
     timer = setTimeout(() => resolve(unknownMetadata(access.warehouse, storeId, unique, "unknown")), waitMs);

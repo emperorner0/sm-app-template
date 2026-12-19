@@ -27,7 +27,7 @@ import { getLiveHours, getLiveToday } from "./queries";
 import type { LiveHourRow, LiveMetricRow } from "./rows";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { LiveRefresh } from "./refresh";
-import { liveNeedsSource, liveStatusLine } from "./status";
+import { liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./status";
 import { comparisonDate, liveDeltas } from "./comparison";
 export const metadata: Metadata = { title: "Today (Live)" };
 const headings = { orders: "Sales", sessions: "Sessions", ads: "Advertising" };
@@ -103,13 +103,30 @@ export function buildPacingCurve(rows: readonly LiveHourRow[], daysAgo: number):
   return [...points.values()];
 }
 
-async function Pacing({ storeId, channels, daysAgo }: { storeId: string | null; channels: string[]; daysAgo: number }) {
+export async function Pacing({
+  storeId,
+  channel,
+  daysAgo,
+}: {
+  storeId: string | null;
+  channel: string;
+  daysAgo: number;
+}) {
+  const channels = channel === "all" ? [] : [channel];
   const { rows, stores } = await getLiveHours(storeId, channels);
+  const storeRowsById = new Map(
+    stores.map((store) => [
+      store.id,
+      rows.filter((row) => row.sm_store_id === store.id && row.cumulative_value !== null),
+    ]),
+  );
+  const needsToday = stores.some((store) => (storeRowsById.get(store.id)?.length ?? 0) === 0);
+  const today = needsToday ? await loadToday(storeId, channel).catch(() => null) : null;
   return (
     <div className="space-y-4">
       {stores.length === 0 && <p>Live pacing is unavailable for this selection.</p>}
       {stores.map((store) => {
-        const storeRows = rows.filter((row) => row.sm_store_id === store.id);
+        const storeRows = storeRowsById.get(store.id) ?? [];
         const date = storeRows[0]?.date;
         const compared = date ? formatDay(comparisonDate(date, daysAgo)) : comparisonName(daysAgo);
         const comparedLegend = date ? compared : "Comparison day";
@@ -122,7 +139,12 @@ async function Pacing({ storeId, channels, daysAgo }: { storeId: string | null; 
         // The store switcher names a single store; all stores need it in each title.
         const titled = (measure: string) => (stores.length > 1 ? `${store.label}: ${measure}` : measure);
         if (storeRows.length === 0) {
-          return <p key={store.id}>Today&apos;s first hours for {store.label} arrive within the hour.</p>;
+          const orderStatus = today
+            ? (today.rows.find(
+                (row) => row.sm_store_id === store.id && row.metric_name === liveCards.orders[0]?.metric,
+              ) ?? notYetCaptured)
+            : { state: "ready", reason: null };
+          return <p key={store.id}>{livePacingEmptyMessage(store.label, orderStatus)}</p>;
         }
         return (
           <div key={store.id} className="space-y-4">
@@ -215,7 +237,6 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
   const channelValues = liveReaders.policy.valid_sales_channels;
   const requestedChannel = single(params, "live_channel") ?? "all";
   const selectedChannel = channelValues.includes(requestedChannel) ? requestedChannel : "all";
-  const channels = selectedChannel === "all" ? [] : [selectedChannel];
   const daysAgo = single(params, "live_compare") === "yesterday" ? 1 : 7;
   return (
     <ReportPage
@@ -264,7 +285,7 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
               />
               <SelectFilter
                 name="live_compare"
-                label="Compare sales with"
+                label="Compare with"
                 value={daysAgo === 1 ? "yesterday" : "last_week"}
                 options={[
                   { value: "last_week", label: "Same weekday last week" },
@@ -328,7 +349,7 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
               <SectionHeader title="Sales through the day" />
               <SectionBoundary heading="Sales through the day" key={`pacing-${storeId}-${daysAgo}-${selectedChannel}`}>
                 <Suspense fallback={<LoadingState variant="chart" label="Loading sales through the day" />}>
-                  <Pacing storeId={storeId} channels={channels} daysAgo={daysAgo} />
+                  <Pacing storeId={storeId} channel={selectedChannel} daysAgo={daysAgo} />
                 </Suspense>
               </SectionBoundary>
             </section>

@@ -95,7 +95,8 @@ export async function queryLiveHours(storeId: string | null, channels: string[])
     cacheRevision: selected.cacheRevision,
     maxRows: MAX_STORES * 25 * PACING_METRICS.length,
     sql: `SELECT * FROM (${reader("reader_hourly", live(selected.warehouse))})
-    WHERE metric_name IN (${PACING_METRICS.map((metric) => `'${metric}'`).join(", ")})`,
+    WHERE metric_name IN (${PACING_METRICS.map((metric) => `'${metric}'`).join(", ")})
+      AND cumulative_value IS NOT NULL`,
     params: [...selected.params, { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
   });
   return { rows: decodeRows(LiveHourRow, result.rows, LIVE_TABLE), stores: selected.stores };

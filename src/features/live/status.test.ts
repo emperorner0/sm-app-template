@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { liveNeedsSource, liveStatusLine } from "./status";
+import { liveNeedsSource, livePacingEmptyMessage, liveStatusLine } from "./status";
 
 it("says what to connect when a Live family has no source", () => {
   expect(liveStatusLine("sessions", { state: "unavailable", reason: "no_source" })).toBe(
@@ -33,4 +33,25 @@ it("marks only a family with no source as needing one", () => {
   expect(liveNeedsSource({ state: "unavailable", reason: "no_source" })).toBe(true);
   expect(liveNeedsSource({ state: "unavailable", reason: "not_yet_captured" })).toBe(false);
   expect(liveNeedsSource({ state: "ready", reason: null })).toBe(false);
+});
+
+it("explains empty pacing accurately for each orders state", () => {
+  expect(livePacingEmptyMessage("Store A", { state: "unavailable", reason: "no_source" })).toBe(
+    "Live pacing for Store A is unavailable. Needs Shopify connected in SourceMedium.",
+  );
+  expect(livePacingEmptyMessage("Store A", { state: "unavailable", reason: "stale" })).toBe(
+    "Live pacing for Store A is delayed. It resumes with the next hourly update.",
+  );
+  expect(livePacingEmptyMessage("Store A", { state: "unavailable", reason: "not_yet_captured" })).toBe(
+    "Today's first hours for Store A arrive within the hour.",
+  );
+  expect(livePacingEmptyMessage("Store A", { state: "unavailable", reason: "not_captured" })).toBe(
+    "Waiting for Store A's first hourly sales capture.",
+  );
+  expect(livePacingEmptyMessage("Store A", { state: "degraded", reason: "partial_hours" })).toBe(
+    "Live pacing for Store A: Degraded · Partial hours",
+  );
+  expect(livePacingEmptyMessage("Store A", { state: "ready", reason: null })).toBe(
+    "Live pacing is unavailable for Store A right now.",
+  );
 });
