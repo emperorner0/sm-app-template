@@ -81,7 +81,7 @@ export async function queryLiveToday(storeId: string | null, channels: string[])
   };
 }
 
-/** Each store's running totals by local hour today, for the pacing metrics. */
+/** Each store's values and running totals by local hour today, for the pacing metrics. */
 export async function queryLiveHours(storeId: string | null, channels: string[]) {
   const access = await requireViewer({ live: true });
   if (storeId !== null) assertStoreAccess(access.storeId, storeId);

@@ -25,5 +25,19 @@ export function reader(name: keyof typeof readers.templates, relation: string) {
       return bindings[key];
     });
 }
-/** What "Sales through the day" draws: gross after discounts, then orders. */
-export const PACING_METRICS = ["order_gross_revenue_after_discounts_summary", "order_count_summary"] as const;
+/**
+ * What the lead chart can draw by hour, in its menu's order, and the metrics that get an hourly
+ * sparkline: every simple Live metric, gross after discounts first, ad spend once (the summary's).
+ */
+export const PACING_METRICS = [
+  "order_gross_revenue_after_discounts_summary",
+  "order_count_summary",
+  "order_gross_revenue_summary",
+  "order_discounts_summary",
+  "new_customer_order_count_summary",
+  "repeat_customer_order_count_summary",
+  "website_sessions_summary",
+  "total_ad_spend_summary",
+  "total_ad_impressions",
+  "total_ad_clicks",
+] as const;

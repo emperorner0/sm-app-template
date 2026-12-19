@@ -134,45 +134,53 @@ export function KpiCard({
           {fullValue && fullValue !== value && <span className="sr-only">{fullValue}</span>}
         </span>
         {period && <span className="text-xs text-muted-foreground">{period}</span>}
-        {rows.length > 0 && (
-          <ul
-            data-slot="kpi-comparison"
-            className={cn(
-              "mt-1 flex flex-col text-xs",
-              compact
-                ? "col-span-full gap-0.5 max-sm:mt-0 max-sm:flex-row max-sm:flex-wrap max-sm:justify-end max-sm:gap-x-4"
-                : "gap-1.5 @[13rem]/kpi:gap-0.5",
-            )}
-          >
-            {/* The signed change and its color carry the direction, so no arrow sits beside it. */}
-            {rows.map((row) => (
-              <li
-                key={row.label}
-                // A narrow card stacks every change over its period, so rows read alike; the list's gap
-                // keeps each change with its own period.
-                className="flex flex-col @[13rem]/kpi:flex-row @[13rem]/kpi:flex-wrap @[13rem]/kpi:items-center @[13rem]/kpi:gap-x-1.5"
-                data-slot="kpi-delta"
-              >
-                <span
-                  className={cn(
-                    "font-medium",
-                    row.unavailable || !row.tone ? "text-muted-foreground" : CHANGE_TONE_CLASS[row.tone],
-                    !row.unavailable && row.tone && "rounded px-1.5 py-0.5",
-                    !row.unavailable && row.tone === "good" && "bg-success/8",
-                    !row.unavailable && row.tone === "bad" && "bg-destructive/8",
-                    row.unavailable && "font-normal",
-                  )}
-                >
-                  {row.short ?? row.display}
-                </span>
-                <span className="text-muted-foreground">{row.label}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {rows.length > 0 && <KpiDeltaRows rows={rows} compact={compact} />}
         {trend && <KpiTrend label={label} {...trend} />}
       </CardContent>
       {children}
     </Card>
+  );
+}
+
+/**
+ * A number's changes, one row per comparison: the signed change in its tone, then what it is
+ * against. Inside a `@container/kpi`, a wide box sets each change beside its period.
+ */
+export function KpiDeltaRows({ rows, compact = false }: { rows: KpiDelta[]; compact?: boolean }) {
+  return (
+    <ul
+      data-slot="kpi-comparison"
+      className={cn(
+        "mt-1 flex flex-col text-xs",
+        compact
+          ? "col-span-full gap-0.5 max-sm:mt-0 max-sm:flex-row max-sm:flex-wrap max-sm:justify-end max-sm:gap-x-4"
+          : "gap-1.5 @[13rem]/kpi:gap-0.5",
+      )}
+    >
+      {/* The signed change and its color carry the direction, so no arrow sits beside it. */}
+      {rows.map((row) => (
+        <li
+          key={row.label}
+          // A narrow card stacks every change over its period, so rows read alike; the list's gap
+          // keeps each change with its own period.
+          className="flex flex-col @[13rem]/kpi:flex-row @[13rem]/kpi:flex-wrap @[13rem]/kpi:items-center @[13rem]/kpi:gap-x-1.5"
+          data-slot="kpi-delta"
+        >
+          <span
+            className={cn(
+              "font-medium",
+              row.unavailable || !row.tone ? "text-muted-foreground" : CHANGE_TONE_CLASS[row.tone],
+              !row.unavailable && row.tone && "rounded px-1.5 py-0.5",
+              !row.unavailable && row.tone === "good" && "bg-success/8",
+              !row.unavailable && row.tone === "bad" && "bg-destructive/8",
+              row.unavailable && "font-normal",
+            )}
+          >
+            {row.short ?? row.display}
+          </span>
+          <span className="text-muted-foreground">{row.label}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

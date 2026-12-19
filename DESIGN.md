@@ -90,7 +90,10 @@ All colors come from `src/styles/tokens.css` through theme classes
   option on `--segment`, lighter than the muted track in both themes.
 - No nested cards, no floating decorative panels, no empty hero space.
 - Today (Live) has no date controls: it says figures are provisional, states each
-  section's source status, and compares only with a settled day.
+  section's source status, and compares only with a settled day. It leads with
+  one pacing chart (today's value and change set large over it, a menu for any
+  hourly metric), then each family as a compact strip whose hourly sparklines
+  open that metric in the chart. Freshness reads once, under About these numbers.
 - Operations views group sections as Right now, Selected period and Signup
   cohorts. A worklist filters from its own section header and says how many
   records match.
