@@ -23,6 +23,7 @@ it("keeps sample sales, spend, MER and running totals consistent per store", () 
   expect(today.get("order_discounts_summary")?.value).toBe("-400");
   expect(today.get("total_ad_spend_summary")?.value).toBe("600");
   expect(today.get("marketing_efficiency_ratio_gross_after_discounts_summary")?.value).toBe("7");
+  expect(today.get("online_dtc_orders_per_website_session_summary")?.value).toBe("0.013333333");
   const hours = sampleLiveHours(stores, now);
   const sales = hours.filter((row) => row.metric_name === "order_gross_revenue_after_discounts_summary");
   expect(sales.at(-1)).toMatchObject({ cumulative_value: "4200", prior_week_cumulative_value: "3480" });
@@ -60,4 +61,33 @@ it("ticks show the hour alone, and keep the offset only on a day that changes it
   const labels = fallBack.map((point) => point.label);
   expect(new Set(labels).size).toBe(labels.length);
   expect(fallBack.every((point) => point.axisLabel === undefined)).toBe(true);
+});
+
+it("filters sample sales and comparison curves by channel without narrowing ad spend or sessions", () => {
+  const stores = [SAMPLE_STORES[0]];
+  const now = new Date("2026-12-11T19:00:00Z");
+  for (const [channel, gross] of [
+    ["online_dtc", 3150],
+    ["amazon", 1050],
+    ["retail", 0],
+  ] as const) {
+    const today = new Map(sampleLiveToday(stores, now, [channel]).map((row) => [row.metric_name, row]));
+    const metric = "order_gross_revenue_after_discounts_summary";
+    const sales = today.get(metric);
+    expect(sales?.value).toBe(String(gross));
+    expect(today.get("online_dtc_orders_per_website_session_summary")?.value).toBe(
+      channel === "online_dtc" ? "0.013333333" : "0",
+    );
+    expect(today.get("total_ad_spend_summary")?.value).toBe("600");
+    expect(today.get("website_sessions_summary")?.value).toBe("2400");
+    expect(
+      sampleLiveHours(stores, now, [channel])
+        .filter((row) => row.metric_name === metric)
+        .at(-1),
+    ).toMatchObject({
+      cumulative_value: String(gross),
+      prior_day_cumulative_value: sales?.prior_day_value,
+      prior_week_cumulative_value: sales?.prior_week_value,
+    });
+  }
 });

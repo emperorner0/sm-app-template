@@ -14,6 +14,7 @@
  *     never resent, matching the BigQuery client.
  */
 import "server-only";
+import { queryRowLimit } from "./query-limits";
 import { z } from "zod";
 import { DeadlineCall } from "./deadline-call.server";
 import { logEvent } from "./log";
@@ -28,8 +29,6 @@ import type {
 import { WarehouseError, supportRequestId, type WarehouseErrorKind } from "./warehouse-error";
 
 const DEFAULT_DEADLINE_MS = 35_000; // The server stops at 30 s; leave room to hear it say so.
-const DEFAULT_MAX_ROWS = 1000;
-const MAX_ROWS_LIMIT = 10_000;
 const MAX_RESPONSE_BYTES = 12 * 1024 * 1024; // 10 MiB of rows plus the envelope.
 const QUERY_NAME = /^[a-z][a-z0-9_-]{0,62}$/;
 const CONTRACT_VERSION = 1;
@@ -243,7 +242,7 @@ export function queryBody(request: QueryRequest): Record<string, unknown> {
     name: request.name,
     sql: request.sql,
     params: (request.params ?? []).map(toWireParameter),
-    max_rows: Math.min(Math.max(1, request.maxRows ?? DEFAULT_MAX_ROWS), MAX_ROWS_LIMIT),
+    max_rows: queryRowLimit(request.maxRows),
     partial: request.partial ?? false,
   };
 }

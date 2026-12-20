@@ -19,6 +19,7 @@
  * One deadline spans the token exchange, every call, and every retry.
  */
 import "server-only";
+import { queryRowLimit } from "./query-limits";
 import { logEvent, type LogEvent } from "./log";
 import type { TokenProvider } from "./google-token.server";
 import type { CachePolicy } from "./query-cache";
@@ -27,8 +28,6 @@ import { WarehouseError, classifyBigQueryError } from "./warehouse-error";
 
 const API_ROOT = "https://bigquery.googleapis.com/bigquery/v2";
 const DEFAULT_DEADLINE_MS = 30_000;
-const DEFAULT_MAX_ROWS = 1000;
-const MAX_ROWS_LIMIT = 10_000;
 const PAGE_ROWS = 1000;
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 const INITIAL_WAIT_MS = 4000;
@@ -130,7 +129,7 @@ export async function runQuery(
     throw new Error(`Query name "${request.name}" must be lowercase letters, digits, - or _.`);
   }
   const call = new Call(client, options);
-  const maxRows = Math.min(Math.max(1, request.maxRows ?? DEFAULT_MAX_ROWS), MAX_ROWS_LIMIT);
+  const maxRows = queryRowLimit(request.maxRows);
   let job: JobReference | null = null;
   let queryId: string | null = null;
   let result: QueryResult | null = null;
