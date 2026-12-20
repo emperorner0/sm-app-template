@@ -140,6 +140,16 @@ export class WarehouseError extends Error {
     this.column = details.column ?? null;
   }
 
+  /** The managed API confirms absence. Direct BigQuery must name the requested table, not a job or dependency. */
+  static isMissingTable(error: unknown, quotedTable: string): boolean {
+    return (
+      error instanceof WarehouseError &&
+      error.kind === "not_found" &&
+      !error.job &&
+      (error.reason === "relation_not_found" || (error.relation !== null && `\`${error.relation}\`` === quotedTable))
+    );
+  }
+
   static incompatible(relation: string, column: string): WarehouseError {
     return new WarehouseError("incompatible_schema", { relation, column, reason: "row_schema" });
   }
@@ -180,8 +190,14 @@ export function classifyBigQueryError(status: number, body: unknown, job: Detail
     case "accessDenied":
     case "billingNotEnabled":
       return new WarehouseError("permission_denied", base);
-    case "notFound":
-      return new WarehouseError("not_found", base);
+    case "notFound": {
+      // Only retain the qualified table identifier. A job or dataset can also be missing.
+      const table =
+        /^Not found: Table ([A-Za-z0-9_-]+):([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) was not found(?: in location [A-Za-z0-9_-]+)?$/.exec(
+          message,
+        );
+      return new WarehouseError("not_found", { ...base, relation: table?.slice(1).join(".") });
+    }
     case "invalidQuery":
       return new WarehouseError("invalid_query", { ...base, detail: message.slice(0, 500) });
     case "backendError":

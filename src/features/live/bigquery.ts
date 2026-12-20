@@ -27,17 +27,18 @@ const scope = cache(async (storeId: string | null) => {
   const { warehouse } = access;
   let rows: ScopeRow[] = [];
   if (stores.length > 0) {
+    const table = warehouse.table(LIVE_TABLE);
     try {
       const built = await warehouse.query({
         name: "live_scope",
         maxRows: MAX_STORES,
         params: params(stores),
-        sql: `SELECT sm_store_id, MAX(table_built_at) AS built_at FROM ${warehouse.table(LIVE_TABLE)}
+        sql: `SELECT sm_store_id, MAX(table_built_at) AS built_at FROM ${table}
         WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) GROUP BY sm_store_id`,
       });
       rows = decodeRows(ScopeRow, built.rows, LIVE_TABLE);
     } catch (error) {
-      if (!(error instanceof WarehouseError) || error.kind !== "not_found") throw error;
+      if (!WarehouseError.isMissingTable(error, table)) throw error;
     }
   }
   const included = new Set(rows.map((row) => row.sm_store_id));
