@@ -535,9 +535,9 @@ it("reads Live from the delivered table, independent of the settled dictionary a
   expect((await loadModuleAvailability("store-disabled", "/live")).missing["/live"]).toContain("not enabled");
 });
 
-it("marks Live as unpublished on not_found and unknown on other warehouse errors", async () => {
+it("marks Live as unpublished only for a confirmed missing Live table", async () => {
   guard.mockResolvedValue(live());
-  query.mockRejectedValueOnce(new WarehouseError("not_found"));
+  query.mockRejectedValueOnce(new WarehouseError("not_found", { reason: "relation_not_found" }));
   const unpublished = await loadModuleAvailability("store-no-live", "/live");
   expect(unpublished.missing["/live"]).toContain("not published");
   expect(unpublished.unknown).not.toContain("/live");
@@ -546,6 +546,26 @@ it("marks Live as unpublished on not_found and unknown on other warehouse errors
   const timedOut = await loadModuleAvailability("store-timeout", "/live");
   expect(timedOut.missing["/live"]).toBeUndefined();
   expect(timedOut.unknown).toContain("/live");
+});
+
+it.each([
+  new WarehouseError("not_found"),
+  new WarehouseError("not_found", { job: { projectId: "project", location: "US", jobId: "job" } }),
+  new WarehouseError("not_found", { relation: "project.dataset.dependency" }),
+])("keeps Live availability unknown for an unrelated lookup failure (%#)", async (error) => {
+  guard.mockResolvedValue(live());
+  query.mockRejectedValueOnce(error);
+  const result = await loadModuleAvailability("store-lookup-failed", "/live");
+  expect(result.missing["/live"]).toBeUndefined();
+  expect(result.unknown).toContain("/live");
+});
+
+it("does not attribute a missing portfolio roster to the Live table", async () => {
+  guard.mockResolvedValue(live());
+  stores.mockRejectedValueOnce(new WarehouseError("not_found", { reason: "relation_not_found" }));
+  const result = await loadModuleAvailability("store-no-roster", "/live", true);
+  expect(result.missing["/live"]).toBeUndefined();
+  expect(result.unknown).toContain("/live");
 });
 
 it("runs Live availability in parallel with Core readiness checks and caches sidebar checks on non-Live routes", async () => {

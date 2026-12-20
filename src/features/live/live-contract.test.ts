@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { goLive, rowsResponse, withStores } from "../../../tests/helpers/live";
-import { googleError, type SubmittedQuery } from "../../../tests/fake-bigquery/fake-bigquery";
+import { googleError, JOB, type SubmittedQuery } from "../../../tests/fake-bigquery/fake-bigquery";
 import { findStoreScopeGaps } from "../../../scripts/lib/store-scope";
 import { readFileSync } from "node:fs";
 import type { ReactElement } from "react";
@@ -101,7 +101,8 @@ it("requires each read of the delivered table to keep its own store predicate", 
 });
 
 it("treats a missing table or a store absent from it as no Live, and reads no panels", async () => {
-  for (const scope of [() => googleError(404, "notFound"), () => rowsResponse(scopeFields, [])]) {
+  const missingTable = `Not found: Table sm-demotenant:sm_transformed_v2.${LIVE_TABLE} was not found in location US`;
+  for (const scope of [() => googleError(404, "notFound", missingTable), () => rowsResponse(scopeFields, [])]) {
     const fake = await goLive({
       submit: withStores(
         (call) => (isScope((call.body as { query: string }).query) ? scope() : rowsResponse([], [])),
@@ -117,6 +118,33 @@ it("treats a missing table or a store absent from it as no Live, and reads no pa
     const panelReads = fake.submitted().filter((body) => body.query.includes("@store_ids") && !isScope(body.query));
     expect(panelReads).toHaveLength(0);
   }
+});
+
+it("propagates a missing BigQuery job while polling the Live scope", async () => {
+  await goLive({
+    submit: withStores(() => rowsResponse([], [], { jobComplete: false })),
+    poll: () => googleError(404, "notFound"),
+  });
+  const { queryLiveToday } = await import("./bigquery");
+  await expect(queryLiveToday("store-1", [])).rejects.toMatchObject({
+    kind: "not_found",
+    job: JOB,
+  });
+});
+
+it.each([
+  () => Response.json({}, { status: 404 }),
+  () => googleError(404, "notFound", "Not found: Dataset sm-demotenant:sm_transformed_v2"),
+  () =>
+    googleError(
+      404,
+      "notFound",
+      "Not found: Table sm-demotenant:sm_transformed_v2.dependency was not found in location US",
+    ),
+])("propagates other 404s when submitting the Live scope (%#)", async (response) => {
+  await goLive({ submit: withStores(response) });
+  const { queryLiveToday } = await import("./bigquery");
+  await expect(queryLiveToday("store-1", [])).rejects.toMatchObject({ kind: "not_found" });
 });
 
 it("shows only published Live metrics, in formats the app knows, and gates the page on the contract's table", async () => {

@@ -106,17 +106,19 @@ export const loadLiveAvailability = cache(
     }
     const warehouse = access.warehouse;
     const unpublished = { status: "disabled", reason: "Live is not published for this store yet." } as const;
+    let table: string | undefined;
     try {
       const roster = effectiveAllStores ? await loadStores() : null;
       if (roster && roster.length === 0) {
         return { status: "disabled", reason: "Live is not enabled for this store." };
       }
+      table = warehouse.table(LIVE_TABLE);
       const status = await warehouse.query(
         {
           name: "live_availability",
           ...(cached ? { cache: CACHE_POLICY.liveStatus } : {}),
           maxRows: 1,
-          sql: `SELECT COUNT(*) > 0 AS enabled FROM ${warehouse.table(LIVE_TABLE)}
+          sql: `SELECT COUNT(*) > 0 AS enabled FROM ${table}
           WHERE ${roster ? "sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids))" : "sm_store_id = @store_id"}`,
           params: roster
             ? [{ name: "store_ids", type: "STRING", value: JSON.stringify(roster.map((store) => store.id)) }]
@@ -132,7 +134,7 @@ export const loadLiveAvailability = cache(
       return { status: "enabled" };
     } catch (error) {
       if (!(error instanceof WarehouseError)) throw error;
-      if (error.kind === "not_found") return unpublished;
+      if (table && WarehouseError.isMissingTable(error, table)) return unpublished;
       return { status: "unknown" };
     }
   },
