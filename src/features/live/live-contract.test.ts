@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { goLive, rowsResponse, withStores } from "../../../tests/helpers/live";
-import { googleError } from "../../../tests/fake-bigquery/fake-bigquery";
+import { googleError, type SubmittedQuery } from "../../../tests/fake-bigquery/fake-bigquery";
 import { findStoreScopeGaps } from "../../../scripts/lib/store-scope";
 import { readFileSync } from "node:fs";
 import type { ReactElement } from "react";
@@ -197,37 +197,72 @@ it("renders accurate pacing empty copy when hourly rows are unavailable for stal
   }
 });
 
+const hourFields = [
+  { name: "sm_store_id", type: "STRING" },
+  { name: "date", type: "DATE" },
+  { name: "hour_start_local_datetime", type: "STRING" },
+  { name: "hour_start_at", type: "TIMESTAMP" },
+  { name: "store_timezone", type: "STRING" },
+  { name: "store_currency_code", type: "STRING" },
+  { name: "metric_name", type: "STRING" },
+  { name: "state", type: "STRING" },
+  { name: "value", type: "NUMERIC" },
+  { name: "cumulative_value", type: "NUMERIC" },
+  { name: "prior_day_cumulative_value", type: "NUMERIC" },
+  { name: "prior_week_cumulative_value", type: "NUMERIC" },
+];
+const sampleHourRows = PACING_METRICS.map((metric_name) => ({
+  sm_store_id: "store-1",
+  date: "2026-12-16",
+  hour_start_local_datetime: "2026-12-16T09:00:00",
+  hour_start_at: "1765893600000000",
+  store_timezone: "America/New_York",
+  store_currency_code: "USD",
+  metric_name,
+  state: "ready",
+  value: "100",
+  cumulative_value: "100",
+  prior_day_cumulative_value: "90",
+  prior_week_cumulative_value: "80",
+}));
+
+it("returns full curves for 50 stores late in the day without exceeding the warehouse row limit", async () => {
+  const ids = Array.from({ length: 50 }, (_, i) => "store-" + i);
+  const batches: string[][] = [];
+  await goLive({
+    submit: withStores((call) => {
+      const body = call.body as SubmittedQuery;
+      if (isScope(body.query))
+        return rowsResponse(
+          scopeFields,
+          ids.map((sm_store_id) => ({ sm_store_id, built_at: "1765900000000000" })),
+        );
+      const param = body.queryParameters.find((p) => p.name === "store_ids");
+      const batch: string[] = JSON.parse(param?.parameterValue.value ?? "[]");
+      batches.push(batch);
+      return rowsResponse(
+        hourFields,
+        batch.flatMap((sm_store_id) =>
+          Array.from({ length: 24 }, (_, hour) =>
+            sampleHourRows.map((row) => ({
+              ...row,
+              sm_store_id,
+              hour_start_local_datetime: "2026-12-16T" + String(hour).padStart(2, "0") + ":00:00",
+            })),
+          ).flat(),
+        ),
+      );
+    }, ids),
+  });
+  const { getLiveHours } = await import("./queries");
+  const { rows } = await getLiveHours(null, []);
+  expect(batches).toHaveLength(2);
+  expect(batches.flat().sort()).toEqual(ids.sort());
+  expect(rows).toHaveLength(50 * 24 * PACING_METRICS.length);
+});
+
 it("draws the lead chart from the hourly read, and degrades cleanly when live_today rejects", async () => {
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const hourFields = [
-    { name: "sm_store_id", type: "STRING" },
-    { name: "date", type: "DATE" },
-    { name: "hour_start_local_datetime", type: "STRING" },
-    { name: "hour_start_at", type: "TIMESTAMP" },
-    { name: "store_timezone", type: "STRING" },
-    { name: "store_currency_code", type: "STRING" },
-    { name: "metric_name", type: "STRING" },
-    { name: "state", type: "STRING" },
-    { name: "value", type: "NUMERIC" },
-    { name: "cumulative_value", type: "NUMERIC" },
-    { name: "prior_day_cumulative_value", type: "NUMERIC" },
-    { name: "prior_week_cumulative_value", type: "NUMERIC" },
-  ];
-  const sampleHourRows = PACING_METRICS.map((metric_name) => ({
-    sm_store_id: "store-1",
-    date: "2026-12-16",
-    hour_start_local_datetime: "2026-12-16T09:00:00",
-    hour_start_at: "1765893600000000",
-    store_timezone: "America/New_York",
-    store_currency_code: "USD",
-    metric_name,
-    state: "ready",
-    value: "100",
-    cumulative_value: "100",
-    prior_day_cumulative_value: "90",
-    prior_week_cumulative_value: "80",
-  }));
-
   // 1. Hourly rows present, live_today rejects -> the chart renders without its headline.
   await goLive({
     submit: withStores(

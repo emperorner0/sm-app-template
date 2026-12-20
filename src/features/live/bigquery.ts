@@ -3,6 +3,7 @@ import { cache } from "react";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { StoreAccessError, assertStoreAccess } from "@/lib/auth/store-access";
 import { loadStores } from "@/lib/data/stores.server";
+import { MAX_ROWS_LIMIT } from "@/lib/data/query-limits";
 import { MAX_STORES } from "@/lib/data/store-roster.server";
 import { decodeRows } from "@/lib/data/decode";
 import { WarehouseError } from "@/lib/data/warehouse-error";
@@ -19,8 +20,8 @@ const scope = cache(async (storeId: string | null) => {
   const access = await requireViewer({ live: true, ...(storeId === null ? {} : { storeId }) });
   if (storeId === null && access.storeId !== null) throw new StoreAccessError();
   const stores = (await loadStores()).filter((store) => storeId === null || store.id === storeId);
-  const params = [
-    { name: "store_ids", type: "STRING" as const, value: JSON.stringify(stores.map((store) => store.id)) },
+  const params = (batch: typeof stores) => [
+    { name: "store_ids", type: "STRING" as const, value: JSON.stringify(batch.map((store) => store.id)) },
     ...(storeId === null ? [] : [{ name: "store_id", type: "STRING" as const, value: storeId }]),
   ];
   const { warehouse } = access;
@@ -30,7 +31,7 @@ const scope = cache(async (storeId: string | null) => {
       const built = await warehouse.query({
         name: "live_scope",
         maxRows: MAX_STORES,
-        params,
+        params: params(stores),
         sql: `SELECT sm_store_id, MAX(table_built_at) AS built_at FROM ${warehouse.table(LIVE_TABLE)}
         WHERE sm_store_id IN UNNEST(JSON_VALUE_ARRAY(@store_ids)) GROUP BY sm_store_id`,
       });
@@ -42,13 +43,10 @@ const scope = cache(async (storeId: string | null) => {
   const included = new Set(rows.map((row) => row.sm_store_id));
   const builds = JSON.stringify(rows.map((row) => [row.sm_store_id, row.built_at.iso]).sort());
   const enabledStores = stores.filter((store) => included.has(store.id));
-  const scopedParams = params.map((param) =>
-    param.name === "store_ids" ? { ...param, value: JSON.stringify(enabledStores.map((store) => store.id)) } : param,
-  );
   return {
     warehouse,
     stores: enabledStores,
-    params: scopedParams,
+    params,
     cacheRevision: liveReaders.digest + builds,
     excluded: stores.filter((store) => !included.has(store.id)),
   };
@@ -72,7 +70,10 @@ export async function queryLiveToday(storeId: string | null, channels: string[])
     cacheRevision: selected.cacheRevision,
     maxRows: MAX_STORES * liveReaders.metrics.length,
     sql: reader("reader_today", live(selected.warehouse)),
-    params: [...selected.params, { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
+    params: [
+      ...selected.params(selected.stores),
+      { name: "channels", type: "STRING", value: JSON.stringify(channels) },
+    ],
   });
   return {
     rows: decodeRows(LiveMetricRow, result.rows, LIVE_TABLE),
@@ -89,15 +90,29 @@ export async function queryLiveHours(storeId: string | null, channels: string[])
   if (selected.stores.length === 0) {
     return { rows: [], stores: selected.stores };
   }
-  const result = await selected.warehouse.query({
-    name: "live_hours",
-    cache: CACHE_POLICY.live,
-    cacheRevision: selected.cacheRevision,
-    maxRows: MAX_STORES * 25 * PACING_METRICS.length,
-    sql: `SELECT * FROM (${reader("reader_hourly", live(selected.warehouse))})
+  // Keep every store's full curve together. At the roster limit a full day
+  // exceeds the row cap, but still fits in two requests.
+  const rowsPerStore = 25 * PACING_METRICS.length;
+  const batchSize = Math.floor(MAX_ROWS_LIMIT / rowsPerStore);
+  const batches = Array.from({ length: Math.ceil(selected.stores.length / batchSize) }, (_, i) =>
+    selected.stores.slice(i * batchSize, (i + 1) * batchSize),
+  );
+  const results = await Promise.all(
+    batches.map((stores) =>
+      selected.warehouse.query({
+        name: "live_hours",
+        cache: CACHE_POLICY.live,
+        cacheRevision: selected.cacheRevision,
+        maxRows: stores.length * rowsPerStore,
+        sql: `SELECT * FROM (${reader("reader_hourly", live(selected.warehouse))})
     WHERE metric_name IN (${PACING_METRICS.map((metric) => `'${metric}'`).join(", ")})
       AND cumulative_value IS NOT NULL`,
-    params: [...selected.params, { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
-  });
-  return { rows: decodeRows(LiveHourRow, result.rows, LIVE_TABLE), stores: selected.stores };
+        params: [...selected.params(stores), { name: "channels", type: "STRING", value: JSON.stringify(channels) }],
+      }),
+    ),
+  );
+  return {
+    rows: results.flatMap((result) => decodeRows(LiveHourRow, result.rows, LIVE_TABLE)),
+    stores: selected.stores,
+  };
 }

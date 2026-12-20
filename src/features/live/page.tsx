@@ -84,17 +84,19 @@ const LEAD_PARAM = "live_metric";
 const loadToday = cache((storeId: string | null, channel: string) =>
   getLiveToday(storeId, channel === "all" ? [] : [channel]),
 );
-/** One read per request draws the lead chart and every card's sparkline. */
-const loadHours = cache((storeId: string | null, channel: string) =>
-  getLiveHours(storeId, channel === "all" ? [] : [channel]),
-);
-
-/** One store's and metric's hours so far, in local order. */
-function hoursOf(rows: readonly LiveHourRow[], storeId: string, metric: string): LiveHourRow[] {
-  return rows
-    .filter((row) => row.sm_store_id === storeId && row.metric_name === metric && row.cumulative_value !== null)
-    .sort((a, b) => a.hour_start_local_datetime.localeCompare(b.hour_start_local_datetime));
-}
+/** Group once per request for the lead chart and every card's sparkline. */
+const loadHours = cache(async (storeId: string | null, channel: string) => {
+  const { rows, stores } = await getLiveHours(storeId, channel === "all" ? [] : [channel]);
+  const hours = new Map<string, Map<string, LiveHourRow[]>>();
+  for (const [id, storeRows] of Map.groupBy(rows, (row) => row.sm_store_id)) {
+    storeRows.sort((a, b) => a.hour_start_local_datetime.localeCompare(b.hour_start_local_datetime));
+    hours.set(
+      id,
+      Map.groupBy(storeRows, (row) => row.metric_name),
+    );
+  }
+  return { hours, stores };
+});
 
 /**
  * One metric's points by local hour, with today's running total and the
@@ -104,22 +106,20 @@ function hoursOf(rows: readonly LiveHourRow[], storeId: string, metric: string):
 export function buildPacingCurve(rows: readonly LiveHourRow[], daysAgo: number): ChartDatum[] {
   // Ticks show the hour alone; only a day that changes offset (daylight saving) names it on each tick.
   const offsets = new Set(rows.map((row) => formatHourOffset(row.hour_start_at.iso, row.store_timezone)));
-  return [...rows]
-    .sort((a, b) => a.hour_start_local_datetime.localeCompare(b.hour_start_local_datetime))
-    .map((row) => {
-      const wall = row.hour_start_local_datetime.slice(11, 16);
-      const offset = formatHourOffset(row.hour_start_at.iso, row.store_timezone);
-      const prior = daysAgo === 1 ? row.prior_day_cumulative_value : row.prior_week_cumulative_value;
-      const format = (value: string | null) => formatLive(row.metric_name, value, row.store_currency_code);
-      return {
-        label: offset ? `${wall} (${offset})` : wall,
-        ...(offsets.size > 1 ? {} : { axisLabel: wall }),
-        live: row.cumulative_value === null ? null : Number(row.cumulative_value),
-        live__display: format(row.cumulative_value),
-        core: prior === null ? null : Number(prior),
-        core__display: format(prior),
-      };
-    });
+  return rows.map((row) => {
+    const wall = row.hour_start_local_datetime.slice(11, 16);
+    const offset = formatHourOffset(row.hour_start_at.iso, row.store_timezone);
+    const prior = daysAgo === 1 ? row.prior_day_cumulative_value : row.prior_week_cumulative_value;
+    const format = (value: string | null) => formatLive(row.metric_name, value, row.store_currency_code);
+    return {
+      label: offset ? `${wall} (${offset})` : wall,
+      ...(offsets.size > 1 ? {} : { axisLabel: wall }),
+      live: row.cumulative_value === null ? null : Number(row.cumulative_value),
+      live__display: format(row.cumulative_value),
+      core: prior === null ? null : Number(prior),
+      core__display: format(prior),
+    };
+  });
 }
 
 /** The lead chart's number: today's value set large over the plot, with its full change. */
@@ -149,7 +149,7 @@ export async function Pacing({
   channel: string;
   daysAgo: number;
 }) {
-  const [{ rows, stores }, today] = await Promise.all([
+  const [{ hours, stores }, today] = await Promise.all([
     loadHours(storeId, channel),
     loadToday(storeId, channel).catch(() => null),
   ]);
@@ -166,7 +166,7 @@ export async function Pacing({
         let final = false;
         for (const metric of PACING_METRICS) {
           const card = cardByMetric.get(metric);
-          const metricRows = hoursOf(rows, store.id, metric);
+          const metricRows = hours.get(store.id)?.get(metric) ?? [];
           const first = metricRows[0];
           if (!card || !first) continue;
           date ??= first.date;
@@ -228,7 +228,7 @@ function FamilyBlock({
 }: {
   family: Family;
   rows: readonly LiveMetricRow[];
-  hours: readonly LiveHourRow[];
+  hours: Map<string, LiveHourRow[]> | undefined;
   daysAgo: number;
 }) {
   const shown = liveCards[family];
@@ -243,7 +243,7 @@ function FamilyBlock({
           {shown.map((card) => {
             const row = byMetric.get(card.metric);
             const format = (value: string | null) => formatLive(card.metric, value, lead.store_currency_code);
-            const hourly = hoursOf(hours, lead.sm_store_id, card.metric);
+            const hourly = hours?.get(card.metric) ?? [];
             return (
               <KpiCard
                 key={card.metric}
@@ -406,7 +406,7 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
                       isEmpty={([data]) => data.stores.length === 0}
                       emptyMessage="Live is not enabled for this selection."
                     >
-                      {([data, hours]) => (
+                      {([data, hourly]) => (
                         <div className="space-y-4">
                           {data.stores.map((store) => {
                             const rows = data.rows.filter((row) => row.sm_store_id === store.id);
@@ -419,7 +419,12 @@ export default async function LivePage({ searchParams }: { searchParams: Promise
                                     {first && ` · ${first.date} · ${first.store_currency_code ?? "Currency unknown"}`}
                                   </h3>
                                 )}
-                                <FamilyBlock family={family} rows={rows} hours={hours?.rows ?? []} daysAgo={daysAgo} />
+                                <FamilyBlock
+                                  family={family}
+                                  rows={rows}
+                                  hours={hourly?.hours.get(store.id)}
+                                  daysAgo={daysAgo}
+                                />
                               </div>
                             );
                           })}
