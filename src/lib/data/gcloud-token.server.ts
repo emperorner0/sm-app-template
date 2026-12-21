@@ -8,7 +8,8 @@
  * token is never logged.
  */
 import "server-only";
-import { untilAborted, type TokenProvider } from "./google-token.server";
+import type { TokenProvider } from "./google-token.server";
+import { untilAborted } from "./until-aborted";
 import { WarehouseError } from "./warehouse-error";
 
 /**
