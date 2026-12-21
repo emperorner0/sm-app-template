@@ -13,6 +13,8 @@ import { requestHeaders } from "../helpers/live";
 
 const PREVIEW = {
   SM_HOSTING: "local-gcloud",
+  // scripts/managed-node.mjs sets this for the server it bound to this computer.
+  SM_LOCAL_PREVIEW_STARTED: "1",
   BIGQUERY_JOB_PROJECT_ID: "sm-jobs-test",
   BIGQUERY_LOCATION: "US",
   SM_DATA_PROJECT_ID: "sm-acme",
@@ -51,6 +53,11 @@ describe("local preview configuration", () => {
     },
   );
 
+  it("refuses a development server started without the loopback check, such as next dev -H 0.0.0.0", () => {
+    const config = parseConfig({ ...PREVIEW, NODE_ENV: "development", SM_LOCAL_PREVIEW_STARTED: undefined });
+    expect(config).toMatchObject({ status: "error", problems: [{ variable: "SM_HOSTING" }] });
+  });
+
   it.each([
     ["SM_APP_KEY", "a-key"],
     ["SM_APPLICATION_ID", "0b2c3d4e-0000-4000-8000-000000000001"],
@@ -69,6 +76,7 @@ describe("local preview configuration", () => {
   it("names each missing or malformed coordinate", () => {
     const config = parseConfig({
       SM_HOSTING: "local-gcloud",
+      SM_LOCAL_PREVIEW_STARTED: "1",
       NODE_ENV: "development",
       BIGQUERY_LOCATION: "nowhere",
       SM_DATA_PROJECT_ID: "sm-acme",
@@ -165,14 +173,17 @@ describe("local preview commands", () => {
     expect(refusal === null ? null : "refused").toBe(expected);
   });
 
-  it("runs the local scripts as development and leaves Next's own NODE_ENV alone", () => {
+  it("marks what it starts, runs the local scripts as development and leaves Next's own NODE_ENV alone", () => {
+    const started = { SM_LOCAL_PREVIEW_STARTED: "1" };
     expect(managedNodeEnvironment({ PATH: "/bin" }, "local-gcloud", "tsx")).toEqual({
       PATH: "/bin",
       NODE_ENV: "development",
+      ...started,
     });
-    expect(managedNodeEnvironment({ PATH: "/bin" }, "local-gcloud", "next")).toEqual({ PATH: "/bin" });
+    expect(managedNodeEnvironment({ PATH: "/bin" }, "local-gcloud", "next")).toEqual({ PATH: "/bin", ...started });
     expect(managedNodeEnvironment({ NODE_ENV: "production" }, "local-gcloud", "tsx")).toEqual({
       NODE_ENV: "production",
+      ...started,
     });
     expect(managedNodeEnvironment({ PATH: "/bin" }, undefined, "tsx")).toEqual({ PATH: "/bin" });
   });

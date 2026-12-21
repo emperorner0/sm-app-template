@@ -11,8 +11,10 @@
  *
  * A local preview (SM_HOSTING=local-gcloud, docs/local-preview.md) reads the
  * warehouse as your own gcloud login. It gets the same loopback binding rule,
- * and its local scripts (`pnpm diagnose`, `pnpm schema`) run as development,
- * which is the only NODE_ENV whose configuration accepts it.
+ * and the app accepts it only from this script, which sets
+ * SM_LOCAL_PREVIEW_STARTED once that rule passes: a server started another way,
+ * such as `next dev -H 0.0.0.0`, refuses it. Its local scripts (`pnpm diagnose`,
+ * `pnpm schema`) run as development, the only NODE_ENV that accepts it.
  *
  *   node scripts/managed-node.mjs next dev --hostname 127.0.0.1 --port 3000
  */
@@ -32,7 +34,10 @@ const LOOPBACK_ONLY = new Set(["managed-dev", LOCAL_GCLOUD]);
  * A local preview's scripts run under tsx as development; Next sets its own NODE_ENV.
  */
 export function managedNodeEnvironment(env, hosting, command) {
-  if (hosting === LOCAL_GCLOUD) return command === "tsx" && !env.NODE_ENV ? { ...env, NODE_ENV: "development" } : env;
+  if (hosting === LOCAL_GCLOUD) {
+    const nodeEnv = command === "tsx" && !env.NODE_ENV ? { NODE_ENV: "development" } : {};
+    return { ...env, ...nodeEnv, SM_LOCAL_PREVIEW_STARTED: "1" };
+  }
   if (hosting !== "managed-dev" || !PROXY_VARIABLES.some((name) => env[name])) return env;
   const noProxy = new Set(
     `${env.NO_PROXY ?? ""},${env.no_proxy ?? ""}`

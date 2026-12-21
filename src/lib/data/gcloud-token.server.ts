@@ -3,12 +3,12 @@
  *
  * Local development only (SM_HOSTING=local-gcloud, docs/local-preview.md):
  * BigQuery access tokens for your own Google login, read from the gcloud
- * CLI. The configuration parser refuses this mode outside the development
- * server (start it with `pnpm dev`), and a Worker cannot start a process, so no deployment reads data this way.
- * The token is never logged.
+ * CLI. The configuration parser accepts this mode only under `pnpm dev`, and a
+ * Worker cannot start a process, so no deployment reads data this way. The
+ * token is never logged.
  */
 import "server-only";
-import type { TokenProvider } from "./google-token.server";
+import { untilAborted, type TokenProvider } from "./google-token.server";
 import { WarehouseError } from "./warehouse-error";
 
 /**
@@ -44,7 +44,7 @@ export function createGcloudTokenProvider(options: ProviderOptions = {}): TokenP
     inFlight ??= print(AbortSignal.timeout(PRINT_TIMEOUT_MS)).finally(() => {
       inFlight = null;
     });
-    const token = await abortable(inFlight, signal);
+    const token = await untilAborted(inFlight, signal);
     if (!ACCESS_TOKEN.test(token)) {
       throw new WarehouseError("credential_invalid", {
         reason: "gcloud_token",
@@ -57,24 +57,6 @@ export function createGcloudTokenProvider(options: ProviderOptions = {}): TokenP
   };
 }
 
-function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
-}
-
 /** `gcloud auth print-access-token`, imported on first use so nothing else loads a process API. */
 async function printAccessToken(signal: AbortSignal): Promise<string> {
   const { execFile } = await import("node:child_process");
@@ -82,7 +64,14 @@ async function printAccessToken(signal: AbortSignal): Promise<string> {
     execFile(
       "gcloud",
       ["auth", "print-access-token"],
-      { signal, timeout: PRINT_TIMEOUT_MS, windowsHide: true, maxBuffer: MAX_OUTPUT_BYTES },
+      {
+        signal,
+        timeout: PRINT_TIMEOUT_MS,
+        windowsHide: true,
+        maxBuffer: MAX_OUTPUT_BYTES,
+        // On Windows gcloud is a .cmd file, which only a shell can start; the arguments are fixed.
+        shell: process.platform === "win32",
+      },
       (error, stdout) => {
         if (!error) return resolve(String(stdout).trim());
         // stderr can name the account; only the kind of failure is reported.

@@ -16,9 +16,9 @@
  *   partial Access pair, bad Basic, or both guards -> error
  *   SM_HOSTING=managed-dev with the data API address -> managed development,
  *     loopback only, no Google key, guard or store restriction (docs/managed.md)
- *   SM_HOSTING=local-gcloud with five warehouse coordinates, under the
- *     development server only (`pnpm dev`) -> local preview as your own gcloud login, loopback only, no key,
- *     guard or store restriction (docs/local-preview.md)
+ *   SM_HOSTING=local-gcloud with five warehouse coordinates, started by
+ *     `pnpm dev` only -> local preview as your own gcloud login, loopback
+ *     only, no key, guard or store restriction (docs/local-preview.md)
  *   SM_HOSTING=managed with the platform's app and deployment ids -> hosted by
  *     SourceMedium: the gateway's viewer, the data API through the outbound
  *     Worker, no developer token (set only by SourceMedium's deploy)
@@ -236,18 +236,20 @@ const LOCAL_GCLOUD_REFUSED = [
 ] as const;
 
 /**
- * Local preview as your own gcloud login (docs/local-preview.md). Only the
- * development server sets NODE_ENV=development; a build, a Worker or a test
- * runner does not, so anything else is refused rather than served unguarded.
- * Requests are then limited to this computer, as in managed development.
+ * Local preview as your own gcloud login (docs/local-preview.md). A build, a
+ * Worker or a test runner does not run as development, and
+ * scripts/managed-node.mjs sets SM_LOCAL_PREVIEW_STARTED only for a server
+ * bound to this computer, so anything else is refused rather than served
+ * unguarded. Requests are then limited to this computer, as in managed
+ * development.
  */
 function parseLocalGcloud(env: Env): AppConfig {
   const problems: ConfigProblem[] = [];
-  if (env.NODE_ENV !== "development") {
+  if (env.NODE_ENV !== "development" || read(env, "SM_LOCAL_PREVIEW_STARTED") !== "1") {
     problems.push({
       variable: "SM_HOSTING",
       message:
-        "SM_HOSTING=local-gcloud is only for the development server on your computer (`pnpm dev`); a build or deployment never takes it. Remove it (docs/local-preview.md).",
+        "SM_HOSTING=local-gcloud runs only under `pnpm dev`, which serves this computer alone; a build, a deployment or a server started another way never takes it (docs/local-preview.md).",
     });
   }
   for (const name of LOCAL_GCLOUD_REFUSED) {
