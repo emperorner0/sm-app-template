@@ -6,7 +6,7 @@
  * requireViewer(); there is no other route from a request to the warehouse.
  */
 import "server-only";
-import { BIGQUERY_IDENTIFIER, buildId, deploymentEnvironment, type WarehouseConfig } from "@/lib/config/env.server";
+import { BIGQUERY_IDENTIFIER, buildId, deploymentEnvironment, type LiveConfig } from "@/lib/config/env.server";
 import {
   runQuery,
   type BigQueryClient,
@@ -15,7 +15,6 @@ import {
   type QueryResult,
 } from "./bigquery-rest.server";
 import { createTokenProvider } from "./google-token.server";
-import { createGcloudTokenProvider } from "./gcloud-token.server";
 import { assertStoreAccess, StoreAccessError } from "../auth/store-access";
 import { checkManagedConnection, checkWarehouseConnection } from "./connection.server";
 import { runManagedQuery, type ManagedApiClient, type ManagedContext } from "./managed-api.server";
@@ -46,13 +45,10 @@ export type Warehouse = {
 
 const clients = new Map<string, BigQueryClient>();
 
-/**
- * One client per key for the life of the isolate, so the access token is reused.
- * A local preview (no key) reads with your own gcloud login (docs/local-preview.md).
- */
-export function bigQueryClientFor(live: WarehouseConfig): BigQueryClient {
+/** One client per key for the life of the isolate, so the access token is reused. */
+export function bigQueryClientFor(live: LiveConfig): BigQueryClient {
   const cacheKey = [
-    "key" in live ? live.key.privateKeyId : "gcloud",
+    live.key.privateKeyId,
     live.jobProjectId,
     live.location,
     live.maxBytesBilled,
@@ -65,7 +61,7 @@ export function bigQueryClientFor(live: WarehouseConfig): BigQueryClient {
       jobProjectId: live.jobProjectId,
       location: live.location,
       maxBytesBilled: live.maxBytesBilled,
-      getAccessToken: "key" in live ? createTokenProvider(live.key) : createGcloudTokenProvider(),
+      getAccessToken: createTokenProvider(live.key),
       buildId: buildId(),
     };
     clients.set(cacheKey, client);
@@ -118,7 +114,7 @@ function forDiagnostics(
  * scripts and tests may omit it and get a fresh one that never bypasses the cache.
  */
 export function warehouseFor(
-  live: WarehouseConfig,
+  live: LiveConfig,
   fixedStoreId: string | null = null,
   request: RequestContext = newRequestContext(),
 ): Warehouse {
