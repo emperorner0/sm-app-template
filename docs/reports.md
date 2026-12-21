@@ -197,7 +197,8 @@ winner; a missing or multiple winner is shown as such. Above the evidence,
 **Order source** (that winner) and **Journey credit** (the `mta_first_touch` and
 `mta_last_touch` rows: the first and last creditable marketing-channel touches)
 sit side by side; they can differ. When every row was read and none is an MTA
-touch, Journey credit says no touch could be credited to a marketing channel.
+touch, Journey credit says the models credit no marketing channel: the order has
+no tracked journey, or none of its touches is a creditable channel touch.
 Order queries are never cached.
 
 ## Operations reports
@@ -364,11 +365,12 @@ other sales channels included, so its counts are higher.
   rows. Each row opens that breakdown on Multi-touch attribution.
 - **Why orders cannot be credited to a channel**: every order not creditable
   falls in the first reason that applies: no tracked journey; only the purchase
-  was recorded; its only channel touches are email or SMS (valid for the
+  was recorded; email or SMS with no creditable channel touch (valid for the
   all-channels rule, `is_valid_touch.marketing_channel_all`, but not the
   non-brand rule); a touch is tagged (a UTM source or medium, or a referrer) but
-  no channel rule matched it (`(other)`); its touches have a channel the models
-  leave out, such as brand search; or its touches are untagged. Tags compare
+  no channel rule matched it (`(other)`); a touch has a channel the models never
+  credit, such as brand search; or its touches are untagged. An order that fits
+  several reasons counts under the first, so its later tags are not listed. Tags compare
   trimmed and lower-cased, and an empty or `(not set)` value is no tag. The
   reasons and the creditable orders add up to the orders, and so does their
   revenue. Beneath, **Tags behind** each of the two tagged reasons lists its

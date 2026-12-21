@@ -159,15 +159,16 @@ export function spendSummary(rows: readonly Spend[]) {
 /** The wider preset an empty selection is offered. */
 export const WIDER_RANGE = "last-90-days";
 
-/**
- * The way out of an empty selection: with renewals left out, adding them back; otherwise the last 90
- * days, unless that is already the selection.
- */
 /** Subscription renewals the selection leaves out: none when they are included. */
 export function leftOutRenewals(rows: readonly Health[], renewals: "exclude" | "include") {
   if (renewals === "include") return 0n;
   return rows.find((row) => row.kind === "total")?.renewal_orders ?? 0n;
 }
+
+/**
+ * The way out of an empty selection: with renewals left out, adding them back; otherwise the last 90
+ * days, unless that is already the selection.
+ */
 
 export function emptyAction(
   pathname: string,
