@@ -43,11 +43,12 @@ const asset = (group: string, key: string, values: Partial<CreativeAsset> = {}):
   sm_ad_creative_asset_key: key,
   creative_group: group,
   ad_count: 1n,
+  campaign_count: 1n,
   asset_count: 2n,
   source_system: "meta_ads",
   ad_creative_id: group,
   ad_id: `ad-${group}`,
-  ad_campaign_id: null,
+  ad_campaign_id: "campaign-1",
   asset_role: "title",
   asset_pinned_position: null,
   asset_performance_label: null,
@@ -71,6 +72,14 @@ it("gathers asset rows into their creatives, in the order the creatives arrive",
   // An ad is named only when the creative runs on exactly one.
   expect(groups[0]).toMatchObject({ adId: "ad-a", adCount: 1, assetCount: 2 });
   expect(groups[1]).toMatchObject({ adId: null, adCount: 3, assetCount: 40 });
+  expect(groups[0]?.campaignId).toBeNull();
+  // Performance Max and Vibe publish to a campaign, not an ad: the campaign is named when there is one.
+  const [one, two] = groupAssets([
+    asset("pmax", "4", { ad_count: 0n, ad_id: null }),
+    asset("vibe", "5", { ad_count: 0n, ad_id: null, campaign_count: 2n }),
+  ]);
+  expect(one).toMatchObject({ adId: null, campaignId: "campaign-1" });
+  expect(two).toMatchObject({ campaignId: null, campaignCount: 2 });
   expect(groupAssets([])).toEqual([]);
 });
 

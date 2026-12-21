@@ -577,6 +577,7 @@ export function sampleCreativeAssets(filters: AssetScope, today: string) {
           sm_ad_creative_asset_key: key,
           creative_group: group,
           ad_count: 0n,
+          campaign_count: 1n,
           asset_count: 0n,
           source_system: c.source_system,
           ad_creative_id: c.id,

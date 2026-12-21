@@ -592,6 +592,7 @@ it("loads current assets independently of spend, scoped by store, platform and c
     sm_ad_creative_asset_key: "001",
     creative_group: "meta_ads|shared",
     ad_count: "2",
+    campaign_count: "1",
     asset_count: "40",
     source_system: "meta_ads",
     ad_creative_id: "shared",
@@ -656,6 +657,9 @@ it("loads current assets independently of spend, scoped by store, platform and c
   expect(query.query).toContain("ad_creative_id = @entity");
   expect(query.query).toContain("asset_role = @role");
   expect(query.query).toContain("creative_group > @cursor");
+  // TikTok images carry an ID and no URL: without the ID, all of a creative's images would read as one.
+  expect(query.query).toContain("PARTITION BY creative_group, asset_role, asset_id,");
+  expect(query.query).toContain("ORDER BY creative_group, asset_position, sm_ad_creative_asset_key");
   expect(query.queryParameters).toContainEqual({
     name: "limit",
     parameterType: { type: "INT64" },
