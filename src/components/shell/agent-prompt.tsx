@@ -195,6 +195,14 @@ export function AgentPrompt({
             onCloseAutoFocus={(event) => {
               if (pickingActive.current) event.preventDefault();
             }}
+            onKeyDown={(event) => {
+              // Radix listens for Escape only after the sheet's layer registers, a moment after it
+              // opens; until then nothing has handled the key, so close here. Once registered, or
+              // when a nested layer takes the key, it arrives already handled.
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              event.preventDefault();
+              show(false);
+            }}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
               requestInput.current?.focus();

@@ -1,4 +1,4 @@
-import { assetHref } from "./assets";
+import { assetHref, humanize } from "./assets";
 import { AssetGallery } from "./asset-gallery";
 import { creativeBindings, creativeBinding, type CreativeMeasure } from "./metrics";
 import { creativeChange } from "./change";
@@ -568,10 +568,10 @@ function firstSpendLabel(first: FirstSpend | null): string | null {
   return `${first.when === "launched" ? "Launched" : "Running since"} ${formatDate(first.date)}`;
 }
 
-function assetAction(params: SearchParams, creative: Creative) {
+function assetAction(params: SearchParams, creative: Creative, anchor: string) {
   switch (creative.assets) {
     case "available":
-      return { display: "View assets", href: assetHref(params, creative.channel, creative.creativeId) };
+      return { display: "View assets", href: assetHref(params, creative.channel, creative.creativeId, anchor) };
     case "no_match":
       return { display: "No current assets" };
     case "no_platform_inventory":
@@ -693,7 +693,7 @@ function CreativesView({
           ]}
           preservePageOnDataChange
           rows={data.creatives.map((c, index) => {
-            const action = assetAction(params, c);
+            const action = assetAction(params, c, GALLERY_HEADING);
             const change = <M extends CreativeMeasure>(measure: M, format: (value: Creative[M]) => string) => {
               const delta = creativeChange(c, shown, measure, format);
               return delta ? changeCell(delta) : { display: "" };
@@ -739,7 +739,7 @@ function CreativesView({
       ? selection.flatMap((identity) => data.creatives.filter((c) => matchesCreative(c, identity)))
       : data.creatives;
     const cards = creatives.map((creative, index) => {
-      const action = assetAction(params, creative);
+      const action = assetAction(params, creative, comparison ? COMPARISON_HEADING : rankedActionId(index));
       const metric = <M extends CreativeMeasure>(
         label: string,
         measure: M,
@@ -881,10 +881,4 @@ function CreativesView({
         ))}
     </div>
   );
-}
-
-/** SHOP_NOW -> Shop now. */
-function humanize(value: string): string {
-  const text = value.toLowerCase().replace(/_/g, " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
