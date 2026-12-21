@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { safeImageUrl } from "@/lib/image-url";
+import { addDays } from "@/lib/filters";
 
 export const JOURNEYS_RELATION = "obt_purchase_journeys_with_mta_models";
 export const AD_ATTRIBUTION_RELATION = "rpt_ad_attribution_performance_daily";
@@ -70,10 +71,18 @@ export const DEPTH_CAP = 10;
 export const DEPTH_BUCKETS = DEPTH_CAP + 1;
 /** A ranked list of up to MAX_NAMED_VALUES + 1 values shows them all; a longer one shows this many and sums the rest into one row. */
 export const MAX_NAMED_VALUES = 99;
-/** The ad list shows the ads with the most spend, at most this many. */
 /** SourceMedium's default attribution window: a touch can be credited for purchases up to this many days later. */
 export const MTA_LOOKBACK_DAYS = 120;
+/** The ad list shows the ads with the most spend, at most this many. */
 export const MAX_ADS = 200;
+
+/**
+ * Whether dates ending on `to` end inside the attribution window before `today`, so purchases still to come can
+ * credit their touches. A range ending exactly MTA_LOOKBACK_DAYS ago is complete.
+ */
+export function stillMaturing(to: string, today: string) {
+  return to > addDays(today, -MTA_LOOKBACK_DAYS);
+}
 /** More tracking sources than this fails Attribution health as result_too_large rather than totalling a partial list. */
 export const MAX_SOURCES = 20;
 

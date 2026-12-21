@@ -10,17 +10,11 @@ import { SectionBoundary } from "@/components/patterns/section-boundary";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { relatedAttributionReports } from "@/lib/attribution-reports";
-import { addDays, reportLink, withParams, type SearchParams } from "@/lib/filters";
+import { reportLink, withParams, type SearchParams } from "@/lib/filters";
 import { adPlatformKey } from "@/lib/ad-platforms";
 import { formatMoneyIn } from "@/lib/format";
 import { getAds, getCredit, getDays, getDepth, mtaOptions } from "./queries";
-import {
-  AD_ATTRIBUTION_RELATION,
-  JOURNEYS_RELATION,
-  MIN_VALUE_CHOICES,
-  MTA_DIMENSIONS,
-  MTA_LOOKBACK_DAYS,
-} from "./rows";
+import { AD_ATTRIBUTION_RELATION, JOURNEYS_RELATION, MIN_VALUE_CHOICES, MTA_DIMENSIONS, stillMaturing } from "./rows";
 import { AdsView, DaysView, ModelView } from "./sections";
 
 export const metadata: Metadata = { title: "Multi-touch attribution" };
@@ -182,7 +176,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                         min: String(options.minValues),
                       })
                     }
-                    maturing={filters.range.to > addDays(today, -MTA_LOOKBACK_DAYS)}
+                    maturing={stillMaturing(filters.range.to, today)}
                   />
                 )}
               </DataRegion>,

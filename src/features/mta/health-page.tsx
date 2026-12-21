@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ReportPage } from "@/components/shell/report-page";
 import { DataRegion, type RegionMissing } from "@/components/patterns/data-region";
-import { LoadingState } from "@/components/patterns/data-states";
+import { EmptyState, LoadingState } from "@/components/patterns/data-states";
 import { RelatedReports } from "@/components/patterns/related-reports";
 import { SectionBoundary } from "@/components/patterns/section-boundary";
 import { SectionHeader } from "@/components/patterns/section-header";
@@ -23,7 +23,7 @@ import {
   HealthSummary,
   HealthTrend,
 } from "./health-sections";
-import { emptyAction, splitHealth, supportRequest, widerDates } from "./health-summary";
+import { emptyAction, leftOutRenewals, splitHealth, supportRequest, widerDates } from "./health-summary";
 
 export const metadata: Metadata = { title: "Attribution health" };
 
@@ -106,11 +106,16 @@ type Region = Context & {
   timeZone: string;
   missing: Promise<RegionMissing | null> | undefined;
   wider: ReturnType<typeof widerDates>;
-  empty: ReturnType<typeof emptyAction>;
+  /** The way out of an empty selection, which can depend on the renewals it left out. */
+  empty: (rows: readonly Health[]) => ReturnType<typeof emptyAction>;
 };
 
 /** The journeys sections: one query, keyed by the dates and both comparison periods it reads. */
 function HealthRegion({ filters, plan, timeZone, missing, empty, ...rest }: Region) {
+  const emptyMessage =
+    filters.renewals === "exclude"
+      ? "No valid Online DTC orders other than subscription renewals in these dates."
+      : "No valid Online DTC orders in these dates.";
   return (
     <section id="health" className="flex flex-col gap-6">
       <SectionBoundary key={JSON.stringify([filters, plan?.slots[0].mode, plan?.slots[1].mode])}>
@@ -120,15 +125,18 @@ function HealthRegion({ filters, plan, timeZone, missing, empty, ...rest }: Regi
             showSampleTimestamp={false}
             missing={missing}
             load={() => getHealth(filters, planRanges(plan))}
-            isEmpty={(rows) => splitHealth(rows) === null}
-            emptyMessage={
-              filters.renewals === "exclude"
-                ? "No valid Online DTC orders other than subscription renewals in these dates."
-                : "No valid Online DTC orders in these dates."
-            }
-            emptyAction={empty}
+            // With no orders but renewals left out, the way out is to add them back, which only the rows can say.
+            isEmpty={(rows) => splitHealth(rows) === null && leftOutRenewals(rows, filters.renewals) === 0n}
+            emptyMessage={emptyMessage}
+            emptyAction={rest.wider}
           >
-            {(rows) => <JourneySections rows={rows} filters={filters} plan={plan} {...rest} />}
+            {(rows) =>
+              splitHealth(rows) === null ? (
+                <EmptyState message={emptyMessage} action={empty(rows)} />
+              ) : (
+                <JourneySections rows={rows} filters={filters} plan={plan} {...rest} />
+              )
+            }
           </DataRegion>
         </Suspense>
       </SectionBoundary>
@@ -141,7 +149,7 @@ function SpendRegion({ filters, money, timeZone, missing, wider }: Region) {
   return (
     <section id="health-spend" className="flex flex-col gap-3">
       <SectionHeader title={HEADINGS.spend} description="Online DTC ad spend by the level it is reported at." />
-      <SectionBoundary key={JSON.stringify(filters)}>
+      <SectionBoundary key={JSON.stringify({ storeId: filters.storeId, range: filters.range })}>
         <Suspense fallback={<LoadingState variant="table" label="Loading ad spend" />}>
           <DataRegion
             timestamp={timeZone}
@@ -202,7 +210,7 @@ export default async function AttributionHealthPage({ searchParams }: { searchPa
           creditHref: (dimension: string) => reportLink("/multi-touch-attribution", applied, { dimension }),
           selected,
           wider: widerDates(PATHNAME, applied),
-          empty: emptyAction(PATHNAME, applied, renewals),
+          empty: (rows: readonly Health[]) => emptyAction(PATHNAME, applied, renewals, rows),
           renewalsHref: (choice: RenewalChoice) =>
             withParams(PATHNAME, applied, { renewals: choice === DEFAULT_RENEWALS ? null : choice }),
         };

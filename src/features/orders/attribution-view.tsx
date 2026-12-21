@@ -40,13 +40,11 @@ function OrderAnswers({ data }: { data: OrderAttribution }) {
         <h4 id="journey-credit-heading" className="font-medium">
           Journey credit
         </h4>
-        <p className="text-xs text-muted-foreground">
-          What the multi-touch models credit in this order&apos;s journey.
-        </p>
+        <p className="text-xs text-muted-foreground">What the multi-touch models credit for this order.</p>
         {journey.empty ? (
           <p>
-            No touch in this journey can be credited to a marketing channel (email and SMS are not), so the models
-            credit no channel. The order source still applies.
+            The models credit no marketing channel for this order: it has no tracked journey, or none of its touches is
+            a creditable channel touch (email and SMS are not). The order source still applies.
           </p>
         ) : (
           <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-2">

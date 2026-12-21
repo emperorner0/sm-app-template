@@ -1,5 +1,13 @@
 import { expect, it } from "vitest";
-import { ASSET_CREATIVES_PER_PAGE, assetHref, assetPage, groupAssets, reportHref, type CreativeAsset } from "./assets";
+import {
+  ASSET_CREATIVES_PER_PAGE,
+  assetHref,
+  assetPage,
+  backLink,
+  groupAssets,
+  reportHref,
+  type CreativeAsset,
+} from "./assets";
 
 const query = (href: string) => Object.fromEntries(new URL(href, "https://app.test").searchParams);
 
@@ -95,4 +103,22 @@ it("returns to the creative the assets were opened from, through the asset view'
   // Opened from the report's header, or with an anchor that is not an element id, Back goes to the top.
   expect(reportHref(query(assetHref(report)))).not.toContain("#");
   expect(reportHref({ store: "s1", view: "assets", report_at: "x y<" })).not.toContain("#");
+});
+
+it("returns an ad's assets to Multi-touch attribution's breakdown, and anything else to Creative performance", () => {
+  const params = { store: "a", from: "2026-11-01", to: "2026-11-30", view: "assets", ad: "7", channel: "meta_ads" };
+  expect(backLink({ ...params, back: "mta", dimension: "campaign", min: "2" })).toEqual({
+    href: "/multi-touch-attribution?store=a&from=2026-11-01&to=2026-11-30&dimension=campaign&min=2#mta-ads",
+    label: "Back to multi-touch attribution",
+  });
+  // A breakdown that is not a choice's shape is dropped; that report falls back to its default.
+  expect(backLink({ ...params, back: "mta", dimension: "a b", min: "99" }).href).toBe(
+    "/multi-touch-attribution?store=a&from=2026-11-01&to=2026-11-30#mta-ads",
+  );
+  // Back never follows a path from the URL.
+  for (const back of ["//example.com", "https://example.com", "/orders", undefined]) {
+    const link = backLink({ ...params, ...(back ? { back } : {}) });
+    expect(link).toEqual({ href: reportHref(params), label: "Back to creative performance" });
+    expect(link.href.startsWith("/creatives")).toBe(true);
+  }
 });

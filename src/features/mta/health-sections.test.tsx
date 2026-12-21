@@ -78,9 +78,9 @@ it("lists reasons largest first, with revenue, that add up with the creditable o
     expect.arrayContaining([
       "No tracked journey",
       "Only the purchase was recorded",
-      "Only email or SMS touches",
+      "Email or SMS, no creditable channel",
       "Tagged, but no channel rule matches",
-      "Only touches attribution leaves out",
+      "A channel the models never credit",
       "Only untagged visits",
     ]),
   );
@@ -102,7 +102,7 @@ it("shows each tagged reason's tags and a request to copy about unmatched UTM ta
   const unmatched = screen.getByRole("table", { name: "Tags behind Tagged, but no channel rule matches" });
   expect(within(unmatched).getByText("Shopify / Web")).toBeTruthy();
   expect(within(unmatched).getByText("Referrer loopreturns, no UTM")).toBeTruthy();
-  expect(screen.getByRole("table", { name: "Tags behind Only touches attribution leaves out" })).toBeTruthy();
+  expect(screen.getByRole("table", { name: "Tags behind A channel the models never credit" })).toBeTruthy();
   expect(
     (screen.getByRole("textbox", { name: "Ask SourceMedium to review these tags" }) as HTMLTextAreaElement).value,
   ).toBe(request);

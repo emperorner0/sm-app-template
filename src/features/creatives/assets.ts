@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { safeImageUrl } from "@/lib/image-url";
-import { single, withParams, type SearchParams } from "@/lib/filters";
+import { parseChoice, reportLink, single, withParams, type SearchParams } from "@/lib/filters";
 import { CREATIVE_VIEWS } from "./filters";
 
 export const ASSET_RELATION = "rpt_ad_creative_assets";
@@ -172,4 +172,25 @@ export function reportHref(params: SearchParams) {
     cursor: null,
   });
   return anchor && ANCHOR_ID.test(anchor) ? `${href}#${anchor}` : href;
+}
+
+/**
+ * Multi-touch attribution's own choices an ad's link carries, so Back restores its breakdown, each kept only when it
+ * has the shape of a choice. That report checks them against its own lists again; this feature does not import it,
+ * so either can be removed alone.
+ */
+const MTA_KEPT = { dimension: /^[a-z_]{1,40}$/, min: /^[1-9]$/ } as const;
+
+/** Where Back goes: the report that linked to one ad's assets, else Creative performance. Never a path from the URL. */
+export function backLink(params: SearchParams) {
+  const from = parseChoice(params, "back", [...ASSET_RETURNS, ""], "");
+  if (from !== "mta") return { href: reportHref(params), label: "Back to creative performance" };
+  const kept = Object.entries(MTA_KEPT).flatMap(([name, shape]) => {
+    const value = single(params, name);
+    return value && shape.test(value) ? [[name, value] as const] : [];
+  });
+  return {
+    href: `${reportLink("/multi-touch-attribution", params, Object.fromEntries(kept))}#mta-ads`,
+    label: "Back to multi-touch attribution",
+  };
 }

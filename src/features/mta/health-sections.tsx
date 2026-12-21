@@ -375,20 +375,24 @@ export function HealthReasons({ total, money, children }: { total: Health; money
         <p data-metric-definition="Only the purchase was recorded">
           The journey has the purchase and no other touch. Subscription renewals usually look like this.
         </p>
-        <p data-metric-definition="Only email or SMS touches">
-          Its only channel touches are email or SMS, which do not make an order creditable to a channel.
+        <p data-metric-definition="Email or SMS, no creditable channel">
+          It has an email or SMS touch and no touch a channel can be credited for. Email and SMS do not make an order
+          creditable to a channel.
         </p>
         <p data-metric-definition="Tagged, but no channel rule matches">
           A touch carries a UTM source or medium, or a referrer, that no marketing channel rule matched. It may need a
           channel mapping, or it may be intended.
         </p>
-        <p data-metric-definition="Only touches attribution leaves out">
-          Its touches have a channel the models never credit, such as brand search.
+        <p data-metric-definition="A channel the models never credit">
+          A touch has a channel the models never credit, such as brand search.
         </p>
         <p data-metric-definition="Only untagged visits">
           Its touches have no UTM tags and no referrer, or only (not set).
         </p>
-        <p>An order with several tags is listed under each, so a reason&apos;s tags can add up to more orders.</p>
+        <p>
+          An order that fits several reasons counts under the first in this list, so its later tags are not listed. An
+          order with several tags is listed under each, so a reason&apos;s tags can add up to more orders.
+        </p>
       </Disclosure>
       {children}
     </div>

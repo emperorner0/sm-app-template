@@ -18,9 +18,9 @@ export const DEFAULT_RENEWALS: RenewalChoice = "exclude";
 export const UNCREDITED_REASONS = [
   { value: "not_tracked", label: "No tracked journey" },
   { value: "purchase_only", label: "Only the purchase was recorded" },
-  { value: "email_sms_only", label: "Only email or SMS touches" },
+  { value: "email_sms_only", label: "Email or SMS, no creditable channel" },
   { value: "unmatched_tags", label: "Tagged, but no channel rule matches" },
-  { value: "excluded_channel", label: "Only touches attribution leaves out" },
+  { value: "excluded_channel", label: "A channel the models never credit" },
   { value: "untagged", label: "Only untagged visits" },
 ] as const;
 export type UncreditedReason = (typeof UNCREDITED_REASONS)[number]["value"];

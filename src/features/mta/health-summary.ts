@@ -79,15 +79,21 @@ export function supportRequest(
   rows: readonly Tag[],
   context: { store: string; from: string; to: string; renewals: "exclude" | "include" },
 ) {
-  const tags = rows
-    .filter((row) => row.reason === "unmatched_tags" && (row.utm_source !== null || row.utm_medium !== null))
-    .slice(0, MAX_TAGS_PER_REASON);
+  const read = rows.filter((row) => row.reason === "unmatched_tags").slice(0, MAX_TAGS_PER_REASON);
+  const tags = read.filter((row) => row.utm_source !== null || row.utm_medium !== null);
   if (tags.length === 0) return null;
   const scope = context.renewals === "include" ? "including" : "excluding";
+  // Each row carries its reason's count of tags, so a list cut at the bound can say so.
+  const all = read[0]?.tags ?? 0n;
+  const partial =
+    all > BigInt(read.length)
+      ? [`This list is partial: these are the tags with the most orders, of ${all} unmatched tags in all.`]
+      : [];
   return [
     `Attribution health for store ${context.store}, ${context.from} to ${context.to}, valid Online DTC orders ${scope} subscription renewals.`,
     "These UTM tags reached orders, but no marketing channel rule matched them, so those orders get no channel credit. Please review whether they need a channel mapping:",
     ...tags.map((tag) => `- ${tagLabel(tag)}: ${tag.orders} ${tag.orders === 1n ? "order" : "orders"}`),
+    ...partial,
   ].join("\n");
 }
 
@@ -157,8 +163,19 @@ export const WIDER_RANGE = "last-90-days";
  * The way out of an empty selection: with renewals left out, adding them back; otherwise the last 90
  * days, unless that is already the selection.
  */
-export function emptyAction(pathname: string, params: SearchParams, renewals: "exclude" | "include") {
-  if (renewals === "exclude")
+/** Subscription renewals the selection leaves out: none when they are included. */
+export function leftOutRenewals(rows: readonly Health[], renewals: "exclude" | "include") {
+  if (renewals === "include") return 0n;
+  return rows.find((row) => row.kind === "total")?.renewal_orders ?? 0n;
+}
+
+export function emptyAction(
+  pathname: string,
+  params: SearchParams,
+  renewals: "exclude" | "include",
+  rows: readonly Health[],
+) {
+  if (leftOutRenewals(rows, renewals) > 0n)
     return { href: withParams(pathname, params, { renewals: "include" }), label: "Include subscription renewals" };
   return widerDates(pathname, params);
 }

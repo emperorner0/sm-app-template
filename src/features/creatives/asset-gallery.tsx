@@ -13,8 +13,6 @@ import {
   REPORT_FILTER_FORM_ID,
   SHARED_FILTERS,
   parseAdPlatform,
-  parseChoice,
-  reportLink,
   single,
   withParams,
   type SearchParams,
@@ -22,12 +20,11 @@ import {
 import {
   ASSET_PARAMS,
   ASSET_RELATION,
-  ASSET_RETURNS,
   assetHref,
   assetLabel,
   assetRoles,
+  backLink,
   humanize,
-  reportHref,
   type CreativeAsset,
   type CreativeAssetGroup,
 } from "./assets";
@@ -200,24 +197,8 @@ function CreativeAssetCard({ creative }: { creative: CreativeAssetGroup }) {
   );
 }
 
-/** Multi-touch attribution's own choices an ad's link carries, so Back restores its breakdown. */
-const MTA_KEPT = ["dimension", "min"] as const;
 /** The longest ad ID the view reads from its URL; platform IDs are far shorter. */
 const MAX_AD_ID_CHARS = 200;
-
-/** Where Back goes: the report that linked to one ad's assets, else Creative performance. Never a path from the URL. */
-function backLink(params: SearchParams) {
-  const from = parseChoice(params, "back", [...ASSET_RETURNS, ""], "");
-  if (from !== "mta") return { href: reportHref(params), label: "Back to creative performance" };
-  const kept = MTA_KEPT.flatMap((name) => {
-    const value = single(params, name);
-    return value ? [[name, value] as const] : [];
-  });
-  return {
-    href: `${reportLink("/multi-touch-attribution", params, Object.fromEntries(kept))}#mta-ads`,
-    label: "Back to multi-touch attribution",
-  };
-}
 
 export function AssetGallery({ params }: { params: SearchParams }) {
   const entity = single(params, "entity") ?? "";

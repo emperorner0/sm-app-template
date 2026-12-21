@@ -2,10 +2,17 @@ import { assert, expect, it } from "vitest";
 import { sumDecimals } from "@/lib/data/decimal";
 import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import type { ModelFilters } from "./queries";
-import { MAX_ADS, MTA_DIMENSIONS } from "./rows";
+import { MAX_ADS, MTA_DIMENSIONS, stillMaturing } from "./rows";
 import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
 import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
-import { emptyAction, splitHealth, supportRequest, uncreditedRows, widerDates } from "./health-summary";
+import {
+  emptyAction,
+  leftOutRenewals,
+  splitHealth,
+  supportRequest,
+  uncreditedRows,
+  widerDates,
+} from "./health-summary";
 import { MAX_TAGS_PER_REASON, SPEND_LEVELS, UNCREDITED_REASONS } from "./health-rows";
 
 const range = { from: "2026-09-01", to: "2026-09-28" };
@@ -116,8 +123,8 @@ it("lists the tags behind the tagged reasons, tied to their reasons, and asks on
     const mine = tags.filter((tag) => tag.reason === reason);
     expect(mine.length).toBeGreaterThan(0);
     expect(mine.length).toBeLessThanOrEqual(MAX_TAGS_PER_REASON + 1);
-    // Each sample order has one tag, so a reason's tags add up to its orders.
-    expect(mine.reduce((sum, tag) => sum + tag.orders, 0n)).toBe(total[reason]);
+    // An order with several tags is listed under each, so a reason's tags add up to at least its orders.
+    expect(mine.reduce((sum, tag) => sum + tag.orders, 0n)).toBeGreaterThanOrEqual(total[reason]);
   }
   const request = supportRequest(tags, { store, from: range.from, to: range.to, renewals: "exclude" });
   assert(request);
@@ -125,7 +132,19 @@ it("lists the tags behind the tagged reasons, tied to their reasons, and asks on
   expect(request).toContain("excluding subscription renewals");
   expect(request).not.toContain("loopreturns");
   expect(request).not.toContain("google / cpc");
+  expect(request).not.toContain("partial");
   expect(supportRequest([], { store, from: range.from, to: range.to, renewals: "exclude" })).toBeNull();
+  // More tags than the list holds: the request says it is partial and how many there are.
+  const [utm] = tags.filter((tag) => tag.reason === "unmatched_tags" && tag.utm_source !== null);
+  assert(utm);
+  const many = Array.from({ length: MAX_TAGS_PER_REASON + 1 }, (_, index) => ({
+    ...utm,
+    utm_source: `source-${index}`,
+    tags: 40n,
+  }));
+  const cut = supportRequest(many, { store, from: range.from, to: range.to, renewals: "exclude" });
+  expect(cut?.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(MAX_TAGS_PER_REASON);
+  expect(cut).toContain("of 40 unmatched tags in all");
 });
 
 it("fills each comparison period that is on, and only those", () => {
@@ -161,11 +180,31 @@ it("offers an empty selection the last 90 days, keeping the store and dropping f
   expect(widerDates("/attribution-health", { range: "last-90-days" })).toBeUndefined();
 });
 
-it("offers an empty selection with renewals left out the way to add them back", () => {
+it("offers an empty selection with renewals left out the way to add them back, only when there are some", () => {
   const params = { store: "a", from: "2026-09-01", to: "2026-09-28" };
-  expect(emptyAction("/attribution-health", params, "exclude")).toEqual({
+  const [total] = sampleHealth(excluded, [null, null]);
+  assert.isDefined(total);
+  const withRenewals = [{ ...total, kind: "total" as const, orders: 0n, renewal_orders: 3n }];
+  const without = [{ ...total, kind: "total" as const, orders: 0n, renewal_orders: 0n }];
+  expect(emptyAction("/attribution-health", params, "exclude", withRenewals)).toEqual({
     href: "/attribution-health?store=a&from=2026-09-01&to=2026-09-28&renewals=include",
     label: "Include subscription renewals",
   });
-  expect(emptyAction("/attribution-health", params, "include")).toEqual(widerDates("/attribution-health", params));
+  expect(leftOutRenewals(withRenewals, "exclude")).toBe(3n);
+  expect(leftOutRenewals(withRenewals, "include")).toBe(0n);
+  // Nothing left out: adding renewals back would only show another empty page.
+  expect(emptyAction("/attribution-health", params, "exclude", without)).toEqual(
+    widerDates("/attribution-health", params),
+  );
+  expect(emptyAction("/attribution-health", params, "include", withRenewals)).toEqual(
+    widerDates("/attribution-health", params),
+  );
+});
+
+it("says ad ROAS may still grow only while the dates end inside the 120-day attribution window", () => {
+  const today = "2026-12-21";
+  expect(stillMaturing("2026-12-21", today)).toBe(true);
+  expect(stillMaturing("2026-08-24", today)).toBe(true); // 119 days ago
+  expect(stillMaturing("2026-08-23", today)).toBe(false); // 120 days ago: complete
+  expect(stillMaturing("2026-08-22", today)).toBe(false);
 });
