@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { signalGroup, toOrderAttribution } from "./attribution";
+import { orderAnswers, signalGroup, toOrderAttribution } from "./attribution";
 const row = {
   evidence_type: "traffic_source_candidate",
   evidence_source: "shopify_landing_site",
@@ -35,4 +35,28 @@ it("retains empty, duplicate-winner and truncation states", () => {
     truncated: true,
   });
   expect(() => toOrderAttribution([row, { ...row, winner_count: "2" }], false)).toThrow("Conflicting attribution");
+});
+const mta = (source: string, channel: string) => ({
+  ...row,
+  evidence_source: source,
+  sm_marketing_channel: channel,
+  sm_utm_final_source_priority: null,
+});
+it("sets the order source beside the journey's first and last creditable touches", () => {
+  const answers = orderAnswers(
+    toOrderAttribution([row, mta("mta_first_touch", "organic_search"), mta("mta_last_touch", "meta")], false),
+  );
+  expect(answers.source).toEqual({
+    state: "one",
+    winner: { channel: "Paid Social", source: "meta", medium: "paid_social" },
+  });
+  expect(answers.journey.first?.channel).toBe("organic_search");
+  expect(answers.journey.last?.channel).toBe("meta");
+  expect(answers.journey.empty).toBe(false);
+});
+it("says journey credit is empty only when every signal was read", () => {
+  expect(orderAnswers(toOrderAttribution([row], false)).journey.empty).toBe(true);
+  expect(orderAnswers(toOrderAttribution([row], true)).journey.empty).toBe(false);
+  expect(orderAnswers(toOrderAttribution([], false)).source).toEqual({ state: "none", winner: null });
+  expect(orderAnswers(toOrderAttribution([{ ...row, winner_count: "2" }], false)).source.state).toBe("ambiguous");
 });

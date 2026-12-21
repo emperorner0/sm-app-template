@@ -193,8 +193,12 @@ Lists `obt_orders` newest first by processed time, 25 per page, searchable by
 order number or ID. It opens on valid orders; `?population=all` adds drafts,
 exchanged, excluded and other orders. **Why attributed here?** reads up to 100
 rows from `fct_order_attribution_signals` on request. Priority 1 is the published
-winner; a missing or multiple winner is shown as such. Order queries are never
-cached.
+winner; a missing or multiple winner is shown as such. Above the evidence,
+**Order source** (that winner) and **Journey credit** (the `mta_first_touch` and
+`mta_last_touch` rows: the first and last creditable marketing-channel touches)
+sit side by side; they can differ. When every row was read and none is an MTA
+touch, Journey credit says no touch could be credited to a marketing channel.
+Order queries are never cached.
 
 ## Operations reports
 

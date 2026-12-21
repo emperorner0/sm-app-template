@@ -1,11 +1,74 @@
-import { formatCount } from "@/lib/format";
-import { signalGroup, type OrderAttribution } from "./attribution";
+import { formatCount, formatLabel } from "@/lib/format";
+import { orderAnswers, signalGroup, type Answer, type OrderAttribution } from "./attribution";
+
+/** A channel with the source / medium behind it, or a dash for none. */
+function AnswerValue({ answer }: { answer: Answer | null }) {
+  if (!answer) return <dd>—</dd>;
+  const tag = [answer.source, answer.medium].some((value) => value !== null)
+    ? `${answer.source ?? "(none)"} / ${answer.medium ?? "(none)"}`
+    : null;
+  return (
+    <dd className="break-words">
+      <span className="font-medium">{formatLabel(answer.channel)}</span>
+      {tag && <span className="block text-xs text-muted-foreground">{tag}</span>}
+    </dd>
+  );
+}
+
+/**
+ * The order's two answers side by side: the one source it is attributed to, and the credit the
+ * multi-touch models give its journey. They can differ, and neither replaces the other.
+ */
+function OrderAnswers({ data }: { data: OrderAttribution }) {
+  const { source, journey } = orderAnswers(data);
+  return (
+    <div className="grid gap-3 sm:grid-cols-2" data-testid="order-answers">
+      <section aria-labelledby="order-source-heading" className="space-y-2 rounded-md border p-3">
+        <h4 id="order-source-heading" className="font-medium">
+          Order source
+        </h4>
+        <p className="text-xs text-muted-foreground">The one source reports attribute this order to.</p>
+        {source.state === "one" ? (
+          <dl>
+            <AnswerValue answer={source.winner} />
+          </dl>
+        ) : (
+          <p>{source.state === "none" ? "No order source was published." : "Several order sources were published."}</p>
+        )}
+      </section>
+      <section aria-labelledby="journey-credit-heading" className="space-y-2 rounded-md border p-3">
+        <h4 id="journey-credit-heading" className="font-medium">
+          Journey credit
+        </h4>
+        <p className="text-xs text-muted-foreground">
+          What the multi-touch models credit in this order&apos;s journey.
+        </p>
+        {journey.empty ? (
+          <p>
+            No touch in this journey can be credited to a marketing channel (email and SMS are not), so the models
+            credit no channel. The order source still applies.
+          </p>
+        ) : (
+          <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-3 gap-y-2">
+            <dt className="text-muted-foreground">First creditable touch</dt>
+            <AnswerValue answer={journey.first} />
+            <dt className="text-muted-foreground">Last creditable touch</dt>
+            <AnswerValue answer={journey.last} />
+          </dl>
+        )}
+      </section>
+    </div>
+  );
+}
+
 export function AttributionView({ data }: { data: OrderAttribution }) {
   return (
     <section aria-labelledby="order-attribution-heading" className="mt-6 space-y-4 text-sm">
       <h3 id="order-attribution-heading" className="font-semibold">
         Why attributed here?
       </h3>
+      <OrderAnswers data={data} />
+      <h4 className="font-medium">All evidence</h4>
       <p>
         {data.winnerCount === 1n
           ? "One published priority-1 traffic winner."

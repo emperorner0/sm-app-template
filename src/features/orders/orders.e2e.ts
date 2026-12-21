@@ -120,6 +120,11 @@ test("orders: attribution evidence is opt-in, safe and keyboard accessible", asy
   await expect(drawer.getByRole("heading", { name: "Why attributed here?" })).toBeVisible();
   await expect(drawer).toContainText("One published priority-1 traffic winner.");
   await expect(drawer).toContainText("evidence, not allocated order revenue");
+  // The order source and the journey's credit sit side by side, each named once.
+  await expect(drawer.getByRole("heading", { name: "Order source", exact: true })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "Journey credit", exact: true })).toBeVisible();
+  await expect(drawer.getByText("First creditable touch", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Last creditable touch", { exact: true })).toBeVisible();
   await expect(drawer).toContainText("Raw identifiers, URLs and survey answers are excluded.");
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/order=|evidence=/);

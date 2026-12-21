@@ -122,8 +122,16 @@ export async function sampleOrderAttribution(storeId: string, ref: OrderRef): Pr
     sm_attribution_inference_method: "not_applicable",
     sm_utm_final_source_priority: null,
     winner_count: String(channels.length),
-    signal_count: String(channels.length + Number(survey) + Number(code)),
+    signal_count: String(channels.length + (channels.length ? 2 : 0) + Number(survey) + Number(code)),
   };
+  // Synthetic journey credit: the models' first and last creditable touches, as fct_order_attribution_signals
+  // publishes them beside the order source. Here the journey opens on the first channel and closes on the last.
+  const touches = channels.length
+    ? [
+        ["mta_first_touch", channels[0]],
+        ["mta_last_touch", channels.at(-1)],
+      ]
+    : [];
   return toOrderAttribution(
     [
       ...channels.map((channel) => ({
@@ -135,6 +143,14 @@ export async function sampleOrderAttribution(storeId: string, ref: OrderRef): Pr
         sm_utm_medium: order.utmMedium,
         sm_attribution_inference_method: order.utmSource ? "raw_utm" : "referrer",
         sm_utm_final_source_priority: "1",
+      })),
+      ...touches.map(([source, channel]) => ({
+        ...context,
+        evidence_type: "traffic_source_candidate",
+        evidence_source: source,
+        sm_marketing_channel: channel,
+        sm_utm_source: order.utmSource,
+        sm_utm_medium: order.utmMedium,
       })),
       ...(survey ? [{ ...context, evidence_type: "zero_party_candidate", evidence_source: "pps_response" }] : []),
       ...(code ? [{ ...context, evidence_type: "order_discount_code", evidence_source: "order_discount_code" }] : []),

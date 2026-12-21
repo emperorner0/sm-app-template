@@ -31,3 +31,31 @@ export function signalGroup(row: AttributionSignal): string {
   if (row.evidence_type === "order_discount_code") return "Contextual discount-code evidence";
   return "Unranked supporting evidence";
 }
+
+/** One published answer for the order: its channel and source / medium, as the row states them. */
+export type Answer = { channel: string | null; source: string | null; medium: string | null };
+const answerOf = (row: AttributionSignal | undefined): Answer | null =>
+  row ? { channel: row.sm_marketing_channel, source: row.sm_utm_source, medium: row.sm_utm_medium } : null;
+
+/**
+ * The two answers to "where did this order come from", side by side. Order source is the published
+ * priority-1 winner (none, one, or ambiguous when several were published). Journey credit is what the
+ * multi-touch models credit: the first and last creditable marketing-channel touches. It is `empty` only
+ * when every signal was read and none was an MTA touch; a truncated list cannot say so.
+ */
+export function orderAnswers(data: OrderAttribution) {
+  const winners = data.signals.filter((row) => row.sm_utm_final_source_priority === 1n);
+  const first = data.signals.find((row) => row.evidence_source === "mta_first_touch");
+  const last = data.signals.find((row) => row.evidence_source === "mta_last_touch");
+  return {
+    source: {
+      state: data.winnerCount === 1n ? "one" : data.winnerCount === 0n ? "none" : "ambiguous",
+      winner: data.winnerCount === 1n ? answerOf(winners[0]) : null,
+    } as const,
+    journey: {
+      first: answerOf(first),
+      last: answerOf(last),
+      empty: !first && !last && !data.truncated,
+    },
+  };
+}
