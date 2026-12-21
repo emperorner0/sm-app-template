@@ -569,6 +569,9 @@ export function sampleCreativeAssets(filters: AssetScope, today: string) {
     for (const c of [...EVERGREEN, ...flights(FLIGHT_EPOCH, today)]) {
       if ((filters.entity && filters.entity !== c.id) || (filters.channel && filters.channel !== c.source_system))
         continue;
+      // Multi-touch attribution's sample ads are keyed by platform, campaign and ad name, as its delivery is.
+      const ads = placements(c).map((placement) => `${c.source_system}|${placement.campaign}|${placement.names.ad}`);
+      if (filters.ad && !ads.includes(filters.ad)) continue;
       const add = (role: string, values: Partial<CreativeAsset>, variant = 0) => {
         const key = `${c.id}-${role}-${variant}`;
         const group = `${c.source_system}|${c.id}`;
@@ -580,7 +583,7 @@ export function sampleCreativeAssets(filters: AssetScope, today: string) {
           asset_count: 0n,
           source_system: c.source_system,
           ad_creative_id: c.id,
-          ad_id: null,
+          ad_id: filters.ad || null,
           ad_campaign_id: c.campaign,
           asset_role: role,
           asset_pinned_position: null,

@@ -623,7 +623,14 @@ it("loads current assets independently of spend, scoped by store, platform and c
       ),
   });
   const { getCreativeAssets } = await import("./queries");
-  const scope = { storeId: FILTERS.storeId, channel: "meta_ads", entity: "shared", role: "video", cursor: "100" };
+  const scope = {
+    storeId: FILTERS.storeId,
+    channel: "meta_ads",
+    entity: "shared",
+    ad: "ad-7",
+    role: "video",
+    cursor: "100",
+  };
   const page = await getCreativeAssets(scope, FILTERS.range.to);
   expect(page.truncated).toBe(true);
   expect(page.creatives).toHaveLength(ASSET_CREATIVES_PER_PAGE);
@@ -643,6 +650,7 @@ it("loads current assets independently of spend, scoped by store, platform and c
   for (const [name, value] of Object.entries({
     channel: scope.channel,
     entity: scope.entity,
+    ad: scope.ad,
     role: scope.role,
     cursor: scope.cursor,
   })) {
@@ -654,6 +662,7 @@ it("loads current assets independently of spend, scoped by store, platform and c
   }
   expect(query.query).toContain(`(@channel = '' OR ${PLATFORM} = @channel)`);
   expect(query.query).toContain("ad_creative_id = @entity");
+  expect(query.query).toContain("(@ad = '' OR ad_id = @ad)");
   expect(query.query).toContain("asset_role = @role");
   expect(query.query).toContain("creative_group > @cursor");
   expect(query.queryParameters).toContainEqual({

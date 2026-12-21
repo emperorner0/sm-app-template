@@ -402,6 +402,12 @@ ads with the most spend, each with its most recent campaign name so ads that
 share a name can be told apart; its totals and ROAS cover every ad. Platform revenue
 is what the ad platform reports with its own window, so it is shown beside the
 models, not compared with them.
+Its credit is dated by the touch, so a touch's credit keeps growing while later
+purchases arrive within the attribution window (120 days by default); when the
+dates end inside that window the section says ROAS may still grow. Each ad's name
+opens its current assets on Creatives (`view=assets&ad=<ad_id>&back=mta`), whose
+Back link returns to this report with its breakdown. Back is chosen from a fixed
+list, never a path from the URL.
 
 ## Templates and Explore your data
 

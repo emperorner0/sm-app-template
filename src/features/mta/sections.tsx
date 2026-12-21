@@ -22,7 +22,7 @@ import {
   moneyAxis,
 } from "@/lib/format";
 import { AdThumbnail } from "./ad-thumbnail";
-import { MAX_ADS, MTA_DIMENSIONS, type Ad, type Credit, type Days, type Depth } from "./rows";
+import { MAX_ADS, MTA_DIMENSIONS, MTA_LOOKBACK_DAYS, type Ad, type Credit, type Days, type Depth } from "./rows";
 import { DEPTH_CAP } from "./rows";
 
 type Money = (value: string | number | null) => string;
@@ -208,6 +208,9 @@ export function ModelView({
         <p>First touch gives a purchase to its first tracked touch.</p>
         <p>Last touch gives it to its last.</p>
         <p>Linear splits it evenly across every touch.</p>
+        <p>
+          Touches count toward a purchase for up to {MTA_LOOKBACK_DAYS} days before it, SourceMedium&apos;s default.
+        </p>
       </Disclosure>
     </div>
   );
@@ -263,10 +266,16 @@ export function AdsView({
   heading,
   data,
   money,
+  assetsHref,
+  maturing,
 }: {
   heading: string;
   data: { rows: Ad[]; truncated: boolean };
   money: Money;
+  /** One ad's creative assets on Creative performance. */
+  assetsHref: (platform: string | null, adId: string) => string;
+  /** The dates end within the lookback window, so purchases still to come can credit their touches. */
+  maturing: boolean;
 }) {
   const [first] = data.rows;
   const spend = amount(first?.total_spend ?? null);
@@ -281,6 +290,7 @@ export function AdsView({
     cells: {
       ad: {
         ...cell(row.ad_name ?? "Unnamed ad", row.ad_name ?? row.ad_id),
+        href: assetsHref(row.platform, row.ad_id),
         clamp: true,
         leading: row.image_url ? <AdThumbnail src={row.image_url} /> : undefined,
         // The ID tells same-named ads apart in a wide table; a phone card has the platform and amounts for that.
@@ -305,6 +315,12 @@ export function AdsView({
   return (
     <div className="flex flex-col gap-4">
       <SectionHeader title={heading} description="Revenue each model credits to non-brand ads, beside spend." />
+      {maturing && (
+        <p className="text-sm text-muted-foreground">
+          These dates end within the last {MTA_LOOKBACK_DAYS} days, so purchases still to come can credit these
+          ads&apos; touches. ROAS here, first touch most of all, may still grow.
+        </p>
+      )}
       <div className={`${kpiStrip} grid-cols-2 lg:grid-cols-4`}>
         <KpiCard
           label="Ad spend"
@@ -314,17 +330,17 @@ export function AdsView({
         <KpiCard
           label="First-touch ROAS"
           value={roas(amount(first?.total_first_revenue ?? null), spend)}
-          description="First-touch revenue credit divided by ad spend."
+          description="First-touch revenue credit, dated by the touch, divided by ad spend."
         />
         <KpiCard
           label="Linear ROAS"
           value={roas(first?.total_linear_revenue ?? null, spend)}
-          description="Linear revenue credit divided by ad spend."
+          description="Linear revenue credit, dated by the touch, divided by ad spend."
         />
         <KpiCard
           label="Last-touch ROAS"
           value={roas(amount(first?.total_last_revenue ?? null), spend)}
-          description="Last-touch revenue credit divided by ad spend."
+          description="Last-touch revenue credit, dated by the touch, divided by ad spend."
         />
       </div>
       <DataTable

@@ -10,10 +10,17 @@ import { SectionBoundary } from "@/components/patterns/section-boundary";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { relatedAttributionReports } from "@/lib/attribution-reports";
-import { withParams, type SearchParams } from "@/lib/filters";
+import { addDays, reportLink, withParams, type SearchParams } from "@/lib/filters";
+import { adPlatformKey } from "@/lib/ad-platforms";
 import { formatMoneyIn } from "@/lib/format";
 import { getAds, getCredit, getDays, getDepth, mtaOptions } from "./queries";
-import { AD_ATTRIBUTION_RELATION, JOURNEYS_RELATION, MIN_VALUE_CHOICES, MTA_DIMENSIONS } from "./rows";
+import {
+  AD_ATTRIBUTION_RELATION,
+  JOURNEYS_RELATION,
+  MIN_VALUE_CHOICES,
+  MTA_DIMENSIONS,
+  MTA_LOOKBACK_DAYS,
+} from "./rows";
 import { AdsView, DaysView, ModelView } from "./sections";
 
 export const metadata: Metadata = { title: "Multi-touch attribution" };
@@ -56,7 +63,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
       params={params}
       agentFilters={{ dimension: options.dimension, min_values: String(options.minValues) }}
     >
-      {({ filters, params: applied, timeZone, currency, dataStatus, missingSection }) => {
+      {({ filters, params: applied, timeZone, today, currency, dataStatus, missingSection }) => {
         const money = formatMoneyIn(currency);
         const model = { ...filters, ...options };
         const name = dimension.label.toLowerCase();
@@ -160,7 +167,24 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                 isEmpty={(data) => data.rows.length === 0}
                 emptyMessage="No ad-level, non-brand ad activity for these dates."
               >
-                {(data) => <AdsView heading={HEADINGS["mta-ads"]} data={data} money={money} />}
+                {(data) => (
+                  <AdsView
+                    heading={HEADINGS["mta-ads"]}
+                    data={data}
+                    money={money}
+                    assetsHref={(platform, adId) =>
+                      reportLink("/creatives", applied, {
+                        view: "assets",
+                        ad: adId,
+                        ...(platform ? { channel: adPlatformKey(platform) } : {}),
+                        back: "mta",
+                        dimension: options.dimension,
+                        min: String(options.minValues),
+                      })
+                    }
+                    maturing={filters.range.to > addDays(today, -MTA_LOOKBACK_DAYS)}
+                  />
+                )}
               </DataRegion>,
             )}
           </AnchoredReportBody>

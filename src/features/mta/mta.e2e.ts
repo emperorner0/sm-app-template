@@ -69,6 +69,27 @@ test("Multi-touch attribution shows each section and follows the model dimension
   await expect(page.getByRole("heading", { name: "Multi-touch attribution", exact: true })).toBeVisible();
 });
 
+test("An ad opens its creative assets, and Back returns to the same breakdown", async ({ page }) => {
+  await page.goto(`${PAGE}&dimension=campaign#mta-ads`);
+  const ads = page.getByRole("table", { name: "Ads by spend" });
+  await ads.getByRole("row").nth(1).getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Creative assets", exact: true, level: 1 })).toBeVisible();
+  await expect(page).toHaveURL((url) => url.searchParams.get("back") === "mta" && url.searchParams.has("ad"));
+  await expect(page.getByRole("list", { name: "Creative assets" }).getByRole("listitem")).not.toHaveCount(0);
+  await page.getByRole("link", { name: "Back to multi-touch attribution" }).click();
+  await expect(page.getByRole("heading", { name: "Credit by model: campaign", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("from") === "2026-09-01" && !url.searchParams.has("ad") && url.hash === "#mta-ads",
+  );
+
+  // Back never follows a path from the URL: anything but a known report returns to Creative performance.
+  await page.goto("/creatives?store=sample-store-a&view=assets&back=//example.com");
+  await expect(page.getByRole("link", { name: "Back to creative performance" })).toHaveAttribute(
+    "href",
+    /^\/creatives/,
+  );
+});
+
 test("Attribution health leads with compared shares, then explains what attribution cannot credit", async ({
   page,
   context,

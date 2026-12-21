@@ -108,6 +108,8 @@ it("shows each ad in one compact row: its image only when it has one, a clamped 
     <AdsView
       heading="Ad creatives"
       money={money}
+      assetsHref={(platform, adId) => `/creatives?view=assets&channel=${platform ?? ""}&ad=${adId}`}
+      maturing={false}
       data={{
         rows: [
           ad({ ad_id: "1" }),
@@ -127,6 +129,11 @@ it("shows each ad in one compact row: its image only when it has one, a clamped 
   // No image URL: no image slot at all, so no empty grey box.
   expect(first.querySelector("[aria-hidden].size-10")).toBeNull();
   expect(within(second).getByText("Unnamed ad")).toBeTruthy();
+  // Each ad's name opens its creative assets.
+  expect(within(first).getByRole("link", { name: LONG_AD }).getAttribute("href")).toBe(
+    "/creatives?view=assets&channel=meta_ads&ad=1",
+  );
+  expect(screen.queryByText(/may still grow/)).toBeNull();
   // The campaign tells same-named ads apart; an ad without one shows a dash.
   expect(within(first).getByText("Prospecting")).toBeTruthy();
   expect(within(second).getByText("—")).toBeTruthy();
@@ -154,6 +161,8 @@ it("drops an ad's image slot when its image fails to load, leaving no grey box",
     <AdsView
       heading="Ad creatives"
       money={money}
+      assetsHref={(platform, adId) => `/creatives?view=assets&channel=${platform ?? ""}&ad=${adId}`}
+      maturing={false}
       data={{ rows: [ad({ image_url: "https://example.com/missing.png" })], truncated: false }}
     />,
   );
@@ -196,4 +205,17 @@ it.each([
   for (const label of ["Creditable purchases", "Creditable revenue"])
     expect(screen.getByText(label, { exact: true })).toBeTruthy();
   expect(screen.queryByText(/modeled|distinct|attributable/i)).toBeNull();
+});
+
+it("warns that ROAS may still grow when the dates end inside the lookback window", () => {
+  render(
+    <AdsView
+      heading="Ad creatives"
+      money={money}
+      assetsHref={() => "/creatives"}
+      maturing
+      data={{ rows: [ad({ ad_id: "1" })], truncated: false }}
+    />,
+  );
+  expect(screen.getByText(/within the last 120 days/).textContent).toContain("may still grow");
 });

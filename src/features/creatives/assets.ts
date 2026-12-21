@@ -103,10 +103,22 @@ export function humanize(value: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export type AssetScope = { storeId: string; channel: string; entity: string; role: string; cursor: string };
+export type AssetScope = {
+  storeId: string;
+  channel: string;
+  entity: string;
+  /** One ad's assets, when another report links to them; empty for every ad. */
+  ad: string;
+  role: string;
+  cursor: string;
+};
 
 /** The asset view's own URL parameters. The others are Creative performance's and ride along, so returning keeps them. */
-export const ASSET_PARAMS = ["view", "channel", "role", "entity", "cursor"];
+export const ASSET_PARAMS = ["view", "channel", "role", "entity", "ad", "back", "cursor"];
+
+/** Reports other than Creative performance that link to one ad's assets, and where Back returns for each. */
+export const ASSET_RETURNS = ["mta"] as const;
+export type AssetReturn = (typeof ASSET_RETURNS)[number];
 
 /**
  * Creative performance's own parameters that the asset view also uses (its layout and its ad platform),
@@ -135,6 +147,7 @@ export function assetHref(params: SearchParams, channel?: string | null, entity?
     view: "assets",
     channel: channel || null,
     entity: entity || null,
+    ad: null,
     role: null,
     cursor: null,
   });
@@ -154,6 +167,8 @@ export function reportHref(params: SearchParams) {
     ...Object.fromEntries(REPORT_OWNED.map((name) => [stashed(name), null])),
     role: null,
     entity: null,
+    ad: null,
+    back: null,
     cursor: null,
   });
   return anchor && ANCHOR_ID.test(anchor) ? `${href}#${anchor}` : href;

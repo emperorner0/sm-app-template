@@ -71,6 +71,8 @@ export const DEPTH_BUCKETS = DEPTH_CAP + 1;
 /** A ranked list of up to MAX_NAMED_VALUES + 1 values shows them all; a longer one shows this many and sums the rest into one row. */
 export const MAX_NAMED_VALUES = 99;
 /** The ad list shows the ads with the most spend, at most this many. */
+/** SourceMedium's default attribution window: a touch can be credited for purchases up to this many days later. */
+export const MTA_LOOKBACK_DAYS = 120;
 export const MAX_ADS = 200;
 /** More tracking sources than this fails Attribution health as result_too_large rather than totalling a partial list. */
 export const MAX_SOURCES = 20;

@@ -416,7 +416,8 @@ export async function queryCreativeAssets(filters: AssetScope) {
             COALESCE(ad_creative_id, CONCAT('ad ', ad_id), CONCAT('asset ', sm_ad_creative_asset_key))) AS creative_group
         FROM ${warehouse.table(ASSET_RELATION)}
         WHERE sm_store_id = @store_id AND (@channel = '' OR ${AD_PLATFORM_SQL} = @channel)
-          AND (@entity = '' OR ad_creative_id = @entity) AND (@role = '' OR asset_role = @role)
+          AND (@entity = '' OR ad_creative_id = @entity) AND (@ad = '' OR ad_id = @ad)
+          AND (@role = '' OR asset_role = @role)
       ), page AS (
         SELECT creative_group FROM scoped WHERE creative_group > @cursor
         GROUP BY creative_group ORDER BY creative_group LIMIT @limit
@@ -437,6 +438,7 @@ export async function queryCreativeAssets(filters: AssetScope) {
       { name: "store_id", type: "STRING", value: filters.storeId },
       { name: "channel", type: "STRING", value: filters.channel },
       { name: "entity", type: "STRING", value: filters.entity },
+      { name: "ad", type: "STRING", value: filters.ad },
       { name: "role", type: "STRING", value: filters.role },
       { name: "cursor", type: "STRING", value: filters.cursor },
       { name: "limit", type: "INT64", value: ASSET_CREATIVES_PER_PAGE + 1 },
