@@ -5,11 +5,35 @@ import { COMPARISON_DASH, LineSwatch } from "@/components/ui/line-swatch";
 
 type TrendValues = readonly (number | bigint | null)[];
 type Grain = "hour" | "day" | "week";
-/** How a grain reads in a trend's name, and what its link opens: a weekly trend's table still lists days. */
-const GRAIN_WORDS: Record<Grain, { adjective: string; plural: string; table: string }> = {
-  hour: { adjective: "hourly", plural: "hours", table: "Hourly" },
-  day: { adjective: "daily", plural: "days", table: "Daily" },
-  week: { adjective: "weekly", plural: "weeks", table: "Daily" },
+/** How a grain reads in a trend's name, and what its link opens: a weekly trend's table still lists days, while an hourly trend opens today's pacing chart. */
+const GRAIN_WORDS: Record<
+  Grain,
+  { adjective: string; plural: string; period: string; values: string; link: string; destination: string }
+> = {
+  hour: {
+    adjective: "hourly",
+    plural: "hours",
+    period: "today",
+    values: "Hourly",
+    link: "hourly pacing",
+    destination: "the pacing chart",
+  },
+  day: {
+    adjective: "daily",
+    plural: "days",
+    period: "the selected period",
+    values: "Daily",
+    link: "daily values",
+    destination: "the table",
+  },
+  week: {
+    adjective: "weekly",
+    plural: "weeks",
+    period: "the selected period",
+    values: "Daily",
+    link: "daily values",
+    destination: "the table",
+  },
 };
 /** One comparison period's values, aligned to the selected dates with comparisonDates(); null is a gap. */
 export type KpiTrendComparison = { label: string; values: TrendValues };
@@ -59,10 +83,11 @@ function Sparkline({
   const scale = { min: Math.min(...present) / size, max: Math.max(...present) / size, size };
   const current = linePath(values, scale);
   const prior = comparison ? linePath(comparison.values, scale) : null;
+  const words = GRAIN_WORDS[grain];
   return (
     <svg
       role="img"
-      aria-label={`${label}: ${GRAIN_WORDS[grain].adjective} trend for the selected period${comparison ? `, with the ${comparison.label} dashed behind it` : ""}. Missing ${GRAIN_WORDS[grain].plural} are gaps.`}
+      aria-label={`${label}: ${words.adjective} trend for ${words.period}${comparison ? `, with the ${comparison.label} dashed behind it` : ""}. Missing ${words.plural} are gaps.`}
       viewBox="0 0 200 44"
       preserveAspectRatio="none"
       className="h-11 w-full"
@@ -133,7 +158,7 @@ export function KpiTrend({
   const plottable = exact(raw, values);
   const present = values.some((value) => value !== null);
   const drawn = plottable && present;
-  const { table } = GRAIN_WORDS[grain];
+  const words = GRAIN_WORDS[grain];
   const line = (slot: 0 | 1) => (
     <Sparkline label={label} grain={grain} values={values} comparison={prior[slot] ?? null} />
   );
@@ -143,11 +168,11 @@ export function KpiTrend({
     return comparison ? <ComparisonKey label={comparison.label} /> : null;
   };
   return (
-    <div className="mt-2 min-w-0">
+    <div className="col-span-full mt-2 min-w-0">
       <ReportAnchor
         href={tableHref}
-        aria-label={`View ${table.toLowerCase()} values for ${label}`}
-        title={`View ${table.toLowerCase()} values`}
+        aria-label={`View ${words.link} for ${label}`}
+        title={`View ${words.link}`}
         className="block min-w-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         {drawn ? (
@@ -158,7 +183,9 @@ export function KpiTrend({
           )
         ) : (
           <span className="flex h-11 items-center text-xs text-muted-foreground">
-            {plottable ? `No ${table.toLowerCase()} values` : `${table} values available in the table`}
+            {plottable
+              ? `No ${words.values.toLowerCase()} values`
+              : `${words.values} values available in ${words.destination}`}
           </span>
         )}
       </ReportAnchor>

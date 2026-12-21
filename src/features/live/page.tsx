@@ -10,7 +10,7 @@ import { SectionHeader } from "@/components/patterns/section-header";
 import { KpiCard, KpiDeltaRows, kpiStrip, type KpiDelta } from "@/components/patterns/kpi-card";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import type { ChartDatum } from "@/components/charts/chart-card";
-import { MetricChart, type ChartMetric } from "@/components/charts/metric-chart";
+import { MetricChart, MetricChartGroup, type ChartMetric } from "@/components/charts/metric-chart";
 import { Disclosure } from "@/components/ui/disclosure";
 import {
   formatDay,
@@ -153,68 +153,79 @@ export async function Pacing({
     loadHours(storeId, channel),
     loadToday(storeId, channel).catch(() => null),
   ]);
+  const panels = stores.map((store) => {
+    const todayRows = today?.rows.filter((row) => row.sm_store_id === store.id) ?? [];
+    const metrics: ChartMetric[] = [];
+    let date: string | undefined;
+    let final = false;
+    for (const metric of PACING_METRICS) {
+      const card = cardByMetric.get(metric);
+      const metricRows = hours.get(store.id)?.get(metric) ?? [];
+      const first = metricRows[0];
+      if (!card || !first) continue;
+      date ??= first.date;
+      const compared = formatDay(comparisonDate(first.date, daysAgo));
+      final ||= metricRows.some(
+        (row) => (daysAgo === 1 ? row.prior_day_cumulative_value : row.prior_week_cumulative_value) !== null,
+      );
+      const currency = first.store_currency_code;
+      const format = (value: string | null) => formatLive(metric, value, currency);
+      const todayRow = todayRows.find((row) => row.metric_name === metric);
+      metrics.push({
+        key: metric,
+        label: card.label,
+        series: [
+          { key: "live", label: "Today", color: "var(--chart-1)" },
+          { key: "core", label: compared, color: "var(--chart-2)", dashed: true },
+        ],
+        data: buildPacingCurve(metricRows, daysAgo),
+        valueFormat: liveMetrics.get(metric)?.value_format === "currency" ? moneyAxis(currency) : undefined,
+        headline: todayRow && (
+          <LiveHeadline value={format(todayRow.value)} deltas={liveDeltas(todayRow, format, card.better, daysAgo)} />
+        ),
+      });
+    }
+    return { store, todayRows, metrics, date, final };
+  });
+  const sharedKeys = PACING_METRICS.filter((metric) =>
+    panels.some((panel) => panel.metrics.some((item) => item.key === metric)),
+  );
+  const grouped = panels.filter((panel) => panel.date).length > 1 && panels.some((panel) => panel.metrics.length > 1);
+  const charts = panels.map(({ store, todayRows, metrics, date, final }) => {
+    if (!date) {
+      const orderStatus = today
+        ? (todayRows.find((row) => row.metric_name === liveCards.orders[0]?.metric) ?? notYetCaptured)
+        : { state: "ready", reason: null };
+      return <p key={store.id}>{livePacingEmptyMessage(store.label, orderStatus)}</p>;
+    }
+    return (
+      <div key={store.id} className="space-y-4">
+        {!final && <p>The comparison day&apos;s numbers are not available for {store.label}.</p>}
+        <MetricChart
+          param={LEAD_PARAM}
+          // The store switcher names a single store; all stores need it in each title.
+          titleSuffix={stores.length > 1 ? `so far at ${store.label}` : "so far"}
+          kind="line"
+          categoryHeader="Local hour"
+          description={`Today against ${formatDay(comparisonDate(date, daysAgo))} at the same time of day. The latest hour is still in progress.`}
+          metrics={metrics}
+        />
+      </div>
+    );
+  });
   return (
     <div className="space-y-4">
       {today && today.excluded.length > 0 && (
         <p className="text-sm">Not included in Live: {today.excluded.map((store) => store.label).join(", ")}.</p>
       )}
       {stores.length === 0 && <p>Live pacing is unavailable for this selection.</p>}
-      {stores.map((store) => {
-        const todayRows = today?.rows.filter((row) => row.sm_store_id === store.id) ?? [];
-        const metrics: ChartMetric[] = [];
-        let date: string | undefined;
-        let final = false;
-        for (const metric of PACING_METRICS) {
-          const card = cardByMetric.get(metric);
-          const metricRows = hours.get(store.id)?.get(metric) ?? [];
-          const first = metricRows[0];
-          if (!card || !first) continue;
-          date ??= first.date;
-          const compared = formatDay(comparisonDate(first.date, daysAgo));
-          final ||= metricRows.some(
-            (row) => (daysAgo === 1 ? row.prior_day_cumulative_value : row.prior_week_cumulative_value) !== null,
-          );
-          const currency = first.store_currency_code;
-          const format = (value: string | null) => formatLive(metric, value, currency);
-          const todayRow = todayRows.find((row) => row.metric_name === metric);
-          metrics.push({
-            key: metric,
-            label: card.label,
-            series: [
-              { key: "live", label: "Today", color: "var(--chart-1)" },
-              { key: "core", label: compared, color: "var(--chart-2)", dashed: true },
-            ],
-            data: buildPacingCurve(metricRows, daysAgo),
-            valueFormat: liveMetrics.get(metric)?.value_format === "currency" ? moneyAxis(currency) : undefined,
-            headline: todayRow && (
-              <LiveHeadline
-                value={format(todayRow.value)}
-                deltas={liveDeltas(todayRow, format, card.better, daysAgo)}
-              />
-            ),
-          });
-        }
-        if (!date) {
-          const orderStatus = today
-            ? (todayRows.find((row) => row.metric_name === liveCards.orders[0]?.metric) ?? notYetCaptured)
-            : { state: "ready", reason: null };
-          return <p key={store.id}>{livePacingEmptyMessage(store.label, orderStatus)}</p>;
-        }
-        return (
-          <div key={store.id} className="space-y-4">
-            {!final && <p>The comparison day&apos;s numbers are not available for {store.label}.</p>}
-            <MetricChart
-              param={LEAD_PARAM}
-              // The store switcher names a single store; all stores need it in each title.
-              titleSuffix={stores.length > 1 ? `so far at ${store.label}` : "so far"}
-              kind="line"
-              categoryHeader="Local hour"
-              description={`Today against ${formatDay(comparisonDate(date, daysAgo))} at the same time of day. The latest hour is still in progress.`}
-              metrics={metrics}
-            />
-          </div>
-        );
-      })}
+      {grouped ? (
+        <MetricChartGroup param={LEAD_PARAM} keys={sharedKeys}>
+          {charts}
+        </MetricChartGroup>
+      ) : (
+        charts
+      )}
     </div>
   );
 }

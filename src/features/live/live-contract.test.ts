@@ -381,4 +381,29 @@ it("draws the lead chart from the hourly read, and degrades cleanly when live_to
   expect(emptyErrorHtml).toContain("Live pacing is unavailable for store-1 right now.");
   expect(emptyErrorHtml).not.toContain("so far");
   expect(emptyErrorHtml).not.toContain("arrive within the hour");
+
+  // 4. Multi-store portfolio where both stores have pacing charts emits one shared hidden live_metric input.
+  await goLive({
+    submit: withStores(
+      (call) => {
+        const body = call.body as { query: string };
+        if (isScope(body.query))
+          return rowsResponse(scopeFields, [
+            { sm_store_id: "store-1", built_at: "1765900000000000" },
+            { sm_store_id: "store-2", built_at: "1765900000000000" },
+          ]);
+        if (body.query.includes("cumulative_value"))
+          return rowsResponse(hourFields, [
+            ...sampleHourRows,
+            ...sampleHourRows.slice(0, 2).map((row) => ({ ...row, sm_store_id: "store-2" })),
+          ]);
+        return rowsResponse(todayFields, []);
+      },
+      ["store-1", "store-2"],
+    ),
+  });
+  const multiHtml = renderToStaticMarkup(await Pacing({ storeId: null, channel: "all", daysAgo: 7 }));
+  expect(multiHtml).toContain('data-agent-target="Gross after discounts so far at store-1"');
+  expect(multiHtml).toContain('data-agent-target="Gross after discounts so far at store-2"');
+  expect(multiHtml.match(/name="live_metric"/g)).toHaveLength(1);
 });
