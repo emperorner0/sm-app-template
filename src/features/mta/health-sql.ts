@@ -4,80 +4,127 @@
  */
 import { ONLINE_DTC_ORDER_SQL } from "@/lib/data/channel-sql";
 import { periodSql } from "@/lib/data/period-sql";
-import { HEALTH_PERIOD_COUNTS, UNCREDITED_REASONS } from "./health-rows";
+import { MAX_TAGS_PER_REASON, UNCREDITED_REASONS } from "./health-rows";
 import { MTA_DIMENSIONS } from "./rows";
 
-const purchasePeriods = periodSql("purchase_date");
 const orderPeriods = periodSql("order_date");
+const purchasePeriods = periodSql("purchase_date");
 const PERIODS = [
   ["", "selected"],
   ["previous_", "compared"],
   ["second_", "second"],
 ] as const;
 
-/** `condition` counted in each period, as `name`, `previous_name` and `second_name`. */
-function periodCounts(periods: ReturnType<typeof periodSql>, condition: string, name: string) {
-  return PERIODS.map(([prefix, window]) => `COUNTIF((${periods[window]}) AND ${condition}) AS ${prefix}${name}`).join(
-    ",\n ",
-  );
+/** A UTM value as a tag: trimmed and lower-cased, with empty and `(not set)` read as no value. */
+const tagValue = (column: string) => `NULLIF(NULLIF(LOWER(TRIM(${column})), ''), '(not set)')`;
+
+/** In-scope orders meeting `condition`, counted in each period as `name`, `previous_name` and `second_name`. */
+function periodCounts(condition: string, name: string) {
+  return PERIODS.map(
+    ([prefix, window]) => `COUNTIF((${orderPeriods[window]}) AND in_scope AND ${condition}) AS ${prefix}${name}`,
+  ).join(",\n ");
 }
 
 /**
- * One row per purchase: its tracking source, date and revenue from the purchase row, what each
- * dimension can attribute, and why it cannot be credited to a channel when it cannot. The reasons
- * apply in UNCREDITED_REASONS order, so every purchase has one bucket.
+ * One row per touch with what the reasons read: whether it is the purchase, its channel and whether that
+ * channel is a valid touch, and its tags. A touch is `unmatched` when no channel rule matched it, (other),
+ * though it carries a UTM source or medium or a referrer; `excluded` when it has a channel the models leave
+ * out, such as brand search.
  */
-function purchasesSql(journeys: string) {
+function touchesSql(journeys: string) {
+  return `touches AS (
+SELECT purchase_sm_order_key AS order_key, IFNULL(sm_event_name = 'purchase', FALSE) AS is_purchase,
+ source_system, DATE(purchase_local_datetime) AS purchase_date, sm_is_purchase_attributable_by,
+ IFNULL(is_valid_touch.marketing_channel_all, FALSE) AS channel_touch, dimension_value.marketing_channel AS channel,
+ ${tagValue("attribution_metadata.event_utm_source")} AS utm_source,
+ ${tagValue("attribution_metadata.event_utm_medium")} AS utm_medium,
+ ${tagValue("attribution_metadata.event_referrer_domain")} AS referrer,
+ TRIM(attribution_metadata.event_utm_source) AS raw_source, TRIM(attribution_metadata.event_utm_medium) AS raw_medium,
+ TRIM(attribution_metadata.event_referrer_domain) AS raw_referrer
+FROM ${journeys}
+WHERE sm_store_id = @store_id AND ${purchasePeriods.dateTimeRows("purchase_local_datetime")}
+), tagged_touches AS (
+SELECT *, IFNULL(channel = '(other)' AND COALESCE(utm_source, utm_medium, referrer) IS NOT NULL, FALSE) AS unmatched,
+ IFNULL(channel NOT IN ('(none)', '(other)'), FALSE) AND NOT channel_touch AS excluded
+FROM touches
+)`;
+}
+
+/**
+ * One row per tracked purchase: its tracking source and date, what each dimension can attribute, whether it
+ * recorded any touch besides the purchase, and why it cannot be credited to a channel when it cannot. The
+ * reasons apply in UNCREDITED_REASONS order, so every purchase has one.
+ */
+function purchasesSql() {
   const attributable = MTA_DIMENSIONS.map(
     ({ value, plural }) =>
       `IFNULL(LOGICAL_OR(is_purchase AND sm_is_purchase_attributable_by.${plural}), FALSE) AS by_${value}`,
   );
-  return `touches AS (
-SELECT purchase_sm_order_key AS order_key, IFNULL(sm_event_name = 'purchase', FALSE) AS is_purchase,
- source_system, DATE(purchase_local_datetime) AS purchase_date, purchase_order_revenue,
- sm_is_purchase_attributable_by, IFNULL(is_valid_touch.marketing_channel_all, FALSE) AS channel_touch
-FROM ${journeys}
-WHERE sm_store_id = @store_id AND ${purchasePeriods.dateTimeRows("purchase_local_datetime")}
-), purchases AS (
+  return `purchases AS (
 SELECT order_key, MAX(IF(is_purchase, source_system, NULL)) AS source_system,
  MAX(IF(is_purchase, purchase_date, NULL)) AS purchase_date,
- MAX(IF(is_purchase, purchase_order_revenue, NULL)) AS revenue,
  ${attributable.join(",\n ")},
+ COUNTIF(NOT is_purchase) > 0 AS multi_touch,
  CASE WHEN IFNULL(LOGICAL_OR(is_purchase AND sm_is_purchase_attributable_by.marketing_channels), FALSE) THEN 'creditable'
   WHEN COUNTIF(NOT is_purchase) = 0 THEN 'purchase_only'
   WHEN LOGICAL_OR(NOT is_purchase AND channel_touch) THEN 'email_sms_only'
-  ELSE 'no_channel' END AS reason
-FROM touches WHERE order_key IS NOT NULL
+  WHEN LOGICAL_OR(NOT is_purchase AND unmatched) THEN 'unmatched_tags'
+  WHEN LOGICAL_OR(NOT is_purchase AND excluded) THEN 'excluded_channel'
+  ELSE 'untagged' END AS reason
+FROM tagged_touches WHERE order_key IS NOT NULL
 GROUP BY order_key HAVING COUNTIF(is_purchase) > 0
 )`;
 }
 
-/** Valid Online DTC orders in each period, and those with a tracked purchase journey. */
+/**
+ * Valid Online DTC orders by processed date, each with its tracked purchase when there is one. Revenue is
+ * the order's net revenue, so an untracked order counts too. A renewal is a repeat order that is a recurring
+ * subscription order, as Order journeys' Repeat recurring; an order missing either field is not one.
+ * `in_scope` leaves renewals out unless @include_renewals.
+ */
 function ordersSql(orders: string) {
-  return `online AS (
-SELECT DATE(order_processed_at_local_datetime) AS order_date, purchases.order_key IS NOT NULL AS tracked
-FROM ${orders} LEFT JOIN purchases ON purchases.order_key = sm_order_key
-WHERE sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("order_processed_at_local_datetime")} AND ${ONLINE_DTC_ORDER_SQL}
-), order_totals AS (
-SELECT 'total' AS kind, ${periodCounts(orderPeriods, "TRUE", "orders")},
- ${periodCounts(orderPeriods, "tracked", "tracked_orders")}
-FROM online
+  return `scoped AS (
+SELECT DATE(o.order_processed_at_local_datetime) AS order_date, o.sm_order_key AS order_key, o.order_net_revenue AS revenue,
+ IFNULL(o.sm_valid_order_index > 1 AND o.is_recurring_subscription_order, FALSE) AS renewal,
+ p.order_key IS NOT NULL AS tracked, p.source_system, p.purchase_date,
+ ${MTA_DIMENSIONS.map(({ value }) => `IFNULL(p.by_${value}, FALSE) AS by_${value}`).join(", ")},
+ IFNULL(p.multi_touch, FALSE) AS multi_touch, IFNULL(p.reason, 'not_tracked') AS reason
+FROM ${orders} AS o LEFT JOIN purchases AS p ON p.order_key = o.sm_order_key
+WHERE o.sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("o.order_processed_at_local_datetime")}
+ AND ${ONLINE_DTC_ORDER_SQL.replaceAll(/\b(sm_channel|is_order_sm_valid|sm_order_key)\b/g, "o.$1")}
+), orders AS (
+SELECT *, @include_renewals OR NOT renewal AS in_scope FROM scoped
 )`;
+}
+
+/** The order population every Health statement reads, through the `orders` CTE. */
+export function healthOrdersSql(journeys: string, orders: string) {
+  return `${touchesSql(journeys)}, ${purchasesSql()}, ${ordersSql(orders)}`;
 }
 
 /** The per-group measures: compared headline counts, then the selected period's reasons and dimensions. */
 function measures() {
-  const selected = purchasePeriods.selected;
-  const reasons = UNCREDITED_REASONS.map(({ value }) => `COUNTIF((${selected}) AND reason = '${value}') AS ${value}`);
-  const dimensions = MTA_DIMENSIONS.flatMap(({ value }) => [
-    `COUNTIF((${selected}) AND by_${value}) AS ${value}_purchases`,
-    `SUM(IF((${selected}) AND by_${value}, revenue, NULL)) AS ${value}_revenue`,
+  const selected = `(${orderPeriods.selected}) AND in_scope`;
+  const reasons = UNCREDITED_REASONS.flatMap(({ value }) => [
+    `COUNTIF(${selected} AND reason = '${value}') AS ${value}`,
+    `SUM(IF(${selected} AND reason = '${value}', revenue, NULL)) AS ${value}_revenue`,
   ]);
+  const dimensions = MTA_DIMENSIONS.flatMap(({ value }) => [
+    `COUNTIF(${selected} AND by_${value}) AS ${value}_orders`,
+    `SUM(IF(${selected} AND by_${value}, revenue, NULL)) AS ${value}_revenue`,
+  ]);
+  const revenue = PERIODS.map(
+    ([prefix, window]) => `SUM(IF((${orderPeriods[window]}) AND in_scope, revenue, NULL)) AS ${prefix}revenue`,
+  );
   return [
-    periodCounts(purchasePeriods, "TRUE", "purchases"),
-    periodCounts(purchasePeriods, "reason = 'creditable'", "creditable"),
-    periodCounts(purchasePeriods, "reason != 'purchase_only'", "multi_touch"),
-    purchasePeriods.sum("revenue", "revenue"),
+    periodCounts("TRUE", "orders"),
+    periodCounts("tracked", "tracked_orders"),
+    periodCounts("reason = 'creditable'", "creditable"),
+    periodCounts("multi_touch", "multi_touch"),
+    PERIODS.map(([prefix, window]) => `COUNTIF((${orderPeriods[window]}) AND renewal) AS ${prefix}renewal_orders`).join(
+      ",\n ",
+    ),
+    ...revenue,
     ...reasons,
     ...dimensions,
     purchasePeriods.latestDates,
@@ -85,25 +132,51 @@ function measures() {
 }
 
 /**
- * Attribution health in one scan: a total row with every compared measure, a row per tracking source
- * and a row per source and selected day. Order counts join the total row only.
+ * Attribution health in one scan of valid Online DTC orders: a total row with every compared measure,
+ * then a row per tracking source and a row per source and selected day, over tracked orders only. A
+ * tracked purchase with no tracking source is grouped as (none), so untracked orders stay out of them.
  */
 export function healthSql(journeys: string, orders: string) {
-  const orderColumns = HEALTH_PERIOD_COUNTS.filter((name) => name.endsWith("orders")).flatMap((name) => [
-    name,
-    `previous_${name}`,
-    `second_${name}`,
-  ]);
-  return `WITH ${purchasesSql(journeys)}, ${ordersSql(orders)}, grouped AS (
-SELECT CASE WHEN GROUPING(source_system) = 1 THEN 'total' WHEN GROUPING(purchase_date) = 1 THEN 'source' ELSE 'day' END AS kind,
- IF(GROUPING(purchase_date) = 0, purchase_date, NULL) AS day, source_system,
+  return `WITH ${healthOrdersSql(journeys, orders)}, keyed AS (
+SELECT *, IF(tracked, IFNULL(source_system, '(none)'), NULL) AS source_key FROM orders
+), grouped AS (
+SELECT CASE WHEN GROUPING(source_key) = 1 THEN 'total' WHEN GROUPING(order_date) = 1 THEN 'source' ELSE 'day' END AS kind,
+ IF(GROUPING(order_date) = 0, order_date, NULL) AS day, source_key AS source_system,
  ${measures()}
-FROM purchases GROUP BY GROUPING SETS ((), (source_system), (purchase_date, source_system))
+FROM keyed GROUP BY GROUPING SETS ((), (source_key), (order_date, source_key))
 )
-SELECT grouped.*, ${orderColumns.map((column) => `order_totals.${column}`).join(", ")}
-FROM grouped LEFT JOIN order_totals USING (kind)
-WHERE kind != 'day' OR day BETWEEN @start_date AND @end_date
-ORDER BY kind, day, purchases DESC, source_system`;
+SELECT * FROM grouped
+WHERE kind = 'total' OR (source_system IS NOT NULL AND orders > 0 AND (kind != 'day' OR day BETWEEN @start_date AND @end_date))
+ORDER BY kind, day, orders DESC, source_system`;
+}
+
+/**
+ * The tags behind the selected period's in-scope orders of each tagged reason: the touches that put the order
+ * there (unmatched ones for unmatched_tags, excluded ones for excluded_channel), one row per distinct tag with
+ * its distinct orders and their revenue. The referrer is the tag only when the touch had no UTM. Each reason
+ * keeps its MAX_TAGS_PER_REASON + 1 largest, so a longer list shows as one; `tags` counts them all.
+ */
+export function tagsSql(journeys: string, orders: string) {
+  return `WITH ${healthOrdersSql(journeys, orders)}, order_tags AS (
+SELECT o.reason, o.order_key, ANY_VALUE(o.revenue) AS revenue, t.channel, t.utm_source AS key_source,
+ t.utm_medium AS key_medium, IF(COALESCE(t.utm_source, t.utm_medium) IS NULL, t.referrer, NULL) AS key_referrer,
+ -- The spelling as recorded, for showing and copying; across orders the most frequent one is kept below.
+ MIN(t.raw_source) AS raw_source, MIN(t.raw_medium) AS raw_medium, MIN(t.raw_referrer) AS raw_referrer
+FROM orders AS o JOIN tagged_touches AS t ON t.order_key = o.order_key AND NOT t.is_purchase
+WHERE (${orderPeriods.selected}) AND o.in_scope
+ AND ((o.reason = 'unmatched_tags' AND t.unmatched) OR (o.reason = 'excluded_channel' AND t.excluded))
+GROUP BY o.reason, o.order_key, t.channel, key_source, key_medium, key_referrer
+)
+SELECT reason, channel,
+ IF(key_source IS NULL, NULL, APPROX_TOP_COUNT(raw_source, 1)[SAFE_OFFSET(0)].value) AS utm_source,
+ IF(key_medium IS NULL, NULL, APPROX_TOP_COUNT(raw_medium, 1)[SAFE_OFFSET(0)].value) AS utm_medium,
+ IF(key_referrer IS NULL, NULL, APPROX_TOP_COUNT(raw_referrer, 1)[SAFE_OFFSET(0)].value) AS referrer,
+ COUNT(*) AS orders, SUM(revenue) AS revenue, COUNT(*) OVER (PARTITION BY reason) AS tags
+FROM order_tags GROUP BY reason, channel, key_source, key_medium, key_referrer
+QUALIFY ROW_NUMBER() OVER (
+ PARTITION BY reason ORDER BY orders DESC, revenue DESC, channel, key_source, key_medium, key_referrer
+) <= ${MAX_TAGS_PER_REASON + 1}
+ORDER BY reason, orders DESC, revenue DESC, channel, utm_source, utm_medium, referrer`;
 }
 
 /**

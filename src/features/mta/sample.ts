@@ -67,18 +67,25 @@ export type Journey = {
   purchaseOnly: boolean;
   /** Its other touches carry email or SMS and nothing a channel can be credited for. */
   emailSmsOnly: boolean;
+  /** The journey's own seed, for draws made elsewhere (Attribution health's) that leave these as they are. */
+  seed: string;
 };
 
 /**
  * The purchase-only and email-or-SMS draws use their own seed, so they leave the other draws, and the
  * Multi-touch attribution sample built from them, as they were apart from the emptied journeys.
  */
-function withRecording(journey: Omit<Journey, "purchaseOnly" | "emailSmsOnly">, seed: string): Journey {
+function withRecording(journey: Omit<Journey, "purchaseOnly" | "emailSmsOnly" | "seed">, seed: string): Journey {
   const random = seededRandom(`mta-recording|${seed}`);
   const purchaseOnly = random() < PURCHASE_ONLY_SHARE;
   const emailSmsOnly = random() < EMAIL_SMS_ONLY_SHARE;
-  if (purchaseOnly) return { ...journey, touches: NO_TOUCHES, purchaseOnly, emailSmsOnly: false };
-  return { ...journey, purchaseOnly, emailSmsOnly: emailSmsOnly && journey.touches.marketing_channel.length === 0 };
+  if (purchaseOnly) return { ...journey, touches: NO_TOUCHES, purchaseOnly, emailSmsOnly: false, seed };
+  return {
+    ...journey,
+    purchaseOnly,
+    emailSmsOnly: emailSmsOnly && journey.touches.marketing_channel.length === 0,
+    seed,
+  };
 }
 
 export function sampleJourneys(storeId: string, range: ReportFilters["range"]): Journey[] {

@@ -10,11 +10,24 @@ import { decimalToNumber } from "@/lib/data/decimal";
 import { slotColumn } from "@/lib/data/period-sql";
 import type { DateRange } from "@/lib/filters";
 import { formatCount, formatDay, formatLabel, formatPoints, formatShare } from "@/lib/format";
-import type { Health, Spend } from "./health-rows";
-import { coverageRows, shareOf, spendSummary, trendRows, uncreditedRows, type HealthParts } from "./health-summary";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import type { Health, RenewalChoice, Spend, Tag } from "./health-rows";
+import {
+  coverageRows,
+  shareOf,
+  spendSummary,
+  tagGroups,
+  tagLabel,
+  trendRows,
+  uncreditedOrders,
+  uncreditedRows,
+  type HealthParts,
+} from "./health-summary";
+import { SupportRequest } from "./support-request";
 
 type Money = (value: string | number | null) => string;
-type Count = "purchases" | "creditable" | "multi_touch" | "orders" | "tracked_orders";
+type Count = "creditable" | "multi_touch" | "orders" | "tracked_orders";
 
 /** The compared shares, each with which way is good beside its definition. */
 const SHARES = [
@@ -24,23 +37,23 @@ const SHARES = [
     whole: "orders",
     noun: "orders",
     better: "higher",
-    description: "Valid Online DTC orders in these dates that have a tracked purchase journey.",
+    description: "Orders in these dates that have a tracked purchase journey.",
   },
   {
     label: "Creditable to a channel",
     part: "creditable",
-    whole: "purchases",
-    noun: "tracked purchases",
+    whole: "orders",
+    noun: "orders",
     better: "higher",
-    description: "Tracked purchases with a touch a marketing channel can be credited for.",
+    description: "Orders whose journey has a touch a marketing channel can be credited for.",
   },
   {
     label: "More than one touch",
     part: "multi_touch",
-    whole: "purchases",
-    noun: "tracked purchases",
+    whole: "orders",
+    noun: "orders",
     better: "higher",
-    description: "Tracked purchases whose journey recorded any touch besides the purchase.",
+    description: "Orders whose tracked journey recorded any touch besides the purchase.",
   },
 ] as const satisfies readonly {
   label: string;
@@ -79,6 +92,71 @@ export function shareDelta(current: number | null, baseline: number | null, bett
   return { ...delta, short: `${delta.direction === "up" ? "+" : ""}${formatPoints(delta.difference)}` };
 }
 
+/** The Exclude / Include renewals choice, as links that keep everything else on the page. */
+function RenewalScope({ renewals, href }: { renewals: RenewalChoice; href: (choice: RenewalChoice) => string }) {
+  const options = [
+    ["exclude", "Exclude renewals"],
+    ["include", "Include renewals"],
+  ] as const;
+  return (
+    <nav aria-label="Subscription renewals" className="inline-flex rounded-md border p-0.5 text-sm">
+      {options.map(([value, label]) => (
+        <Link
+          key={value}
+          prefetch={false}
+          href={href(value)}
+          aria-current={renewals === value ? "true" : undefined}
+          className={
+            "rounded px-2.5 py-1 " +
+            (renewals === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")
+          }
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * One sentence that ties the cards together on one population: orders, tracked, creditable, and what is left,
+ * with the reasons a link away. Renewals left out are counted, with the way to add them back.
+ */
+export function HealthSummary({
+  total,
+  renewals,
+  renewalsHref,
+}: {
+  total: Health;
+  renewals: RenewalChoice;
+  renewalsHref: (choice: RenewalChoice) => string;
+}) {
+  const uncredited = uncreditedOrders(total);
+  const left = total.renewal_orders ?? 0n;
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <p className="text-sm" data-metric-definition="Orders in Attribution health">
+        Of {formatCount(total.orders)} orders, {formatCount(total.tracked_orders)} have a tracked journey and{" "}
+        {formatCount(total.creditable)} can be credited to a channel.{" "}
+        {uncredited > 0n && (
+          <>
+            {formatCount(uncredited)} cannot
+            {total.not_tracked > 0n && <>, {formatCount(total.not_tracked)} of them with no tracked journey</>}:{" "}
+            <a className="underline" href="#reasons">
+              see why
+            </a>
+            .{" "}
+          </>
+        )}
+        {renewals === "exclude"
+          ? left > 0n && <>{formatCount(left)} subscription renewals are left out.</>
+          : left > 0n && <>Includes {formatCount(left)} subscription renewals.</>}
+      </p>
+      <RenewalScope renewals={renewals} href={renewalsHref} />
+    </div>
+  );
+}
+
 export function HealthHeadline({
   total,
   plan,
@@ -112,9 +190,9 @@ export function HealthHeadline({
           />
         ))}
         <KpiCard
-          label="Tracked purchase revenue"
+          label="Order revenue"
           value={money(total.revenue)}
-          description="Order revenue of the tracked purchases."
+          description="Net revenue of the orders, tracked or not."
           deltas={slotDeltas(plan, changes, (label, slot) =>
             kpiDelta(total.revenue, total[slotColumn(slot, "revenue")], money, REVENUE_POLARITY, label),
           )}
@@ -139,7 +217,7 @@ export function HealthTrend({ parts, range }: { parts: HealthParts; range: DateR
   }));
   return (
     <ChartCard
-      title="Tracked purchases by day"
+      title="Tracked orders by day"
       description="A drop in one source can mean its tracking stopped."
       kind="line"
       series={series.map((item, index) => ({
@@ -151,7 +229,7 @@ export function HealthTrend({ parts, range }: { parts: HealthParts; range: DateR
       categoryHeader="Date"
       tableView={
         <DataTable
-          caption="Tracked purchases by day and tracking source"
+          caption="Tracked orders by day and tracking source"
           columns={[{ key: "date", header: "Date" }, ...series.map((item) => right(item.key, label(item.source)))]}
           rows={rows}
           stackOnMobile
@@ -186,62 +264,133 @@ export function HealthCoverage({
         }),
       },
       share: shareCell(row.share),
-      purchases: cell(formatCount(row.purchases), row.purchases),
+      orders: cell(formatCount(row.orders), row.orders),
       revenue: cell(money(row.revenue), decimalToNumber(row.revenue)),
     },
   }));
   return (
     <div className="flex flex-col gap-3">
-      <SectionHeader title="What attribution can credit" description="A purchase can count in more than one row." />
+      <SectionHeader title="What attribution can credit" description="An order can count in more than one row." />
       <DataTable
-        caption="Creditable purchases by breakdown"
+        caption="Creditable orders by breakdown"
         columns={[
           { key: "breakdown", header: "Credit by" },
-          right("share", "Share of tracked purchases"),
-          right("purchases", "Creditable purchases"),
+          right("share", "Share of orders"),
+          right("orders", "Creditable orders"),
           right("revenue", "Creditable revenue"),
         ]}
         rows={rows}
         {...table}
       />
+      <Disclosure summary="Why Multi-touch attribution shows other counts" variant="note">
+        <p data-metric-definition="Creditable orders">
+          Here every count is of valid Online DTC orders, without subscription renewals unless you include them.
+          Multi-touch attribution counts every published purchase journey, renewals and other sales channels included,
+          so its counts are higher.
+        </p>
+      </Disclosure>
     </div>
   );
 }
 
-export function HealthReasons({ total }: { total: Health }) {
+/**
+ * The tags behind the tagged reasons, each reason's largest first, with how many more it has, then the
+ * request about unmatched UTM tags when there are any.
+ */
+export function ReasonTags({ tags, request, money }: { tags: Tag[]; request: string | null; money: Money }) {
+  return (
+    <>
+      <TagTables tags={tags} money={money} />
+      {request && <SupportRequest text={request} />}
+    </>
+  );
+}
+
+function TagTables({ tags, money }: { tags: Tag[]; money: Money }) {
+  return tagGroups(tags).map((group) => {
+    const rows: DataTableRow[] = group.tags.map((tag, index) => ({
+      id: `${group.reason}|${index}`,
+      cells: {
+        tag: cell(tagLabel(tag), tagLabel(tag)),
+        channel: cell(formatLabel(tag.channel), tag.channel),
+        orders: cell(formatCount(tag.orders), tag.orders),
+        revenue: cell(money(tag.revenue), decimalToNumber(tag.revenue)),
+      },
+    }));
+    const more = group.total - BigInt(group.tags.length);
+    return (
+      <div key={group.reason} className="flex flex-col gap-2">
+        <h4 className="text-sm font-medium">Tags behind “{group.label}”</h4>
+        <DataTable
+          caption={`Tags behind ${group.label}`}
+          columns={[
+            { key: "tag", header: "Source / medium" },
+            { key: "channel", header: "Channel" },
+            right("orders", "Orders"),
+            right("revenue", "Revenue"),
+          ]}
+          rows={rows}
+          {...table}
+        />
+        {more > 0n && (
+          <p className="text-xs text-muted-foreground">
+            The {formatCount(BigInt(group.tags.length))} tags with the most orders, of {formatCount(group.total)}.
+          </p>
+        )}
+      </div>
+    );
+  });
+}
+
+/** `children` is the tags region, loaded on its own beneath the reasons. */
+export function HealthReasons({ total, money, children }: { total: Health; money: Money; children?: ReactNode }) {
   const rows: DataTableRow[] = uncreditedRows(total).map((row) => ({
     id: row.value,
     cells: {
       reason: cell(row.label, row.label),
-      purchases: cell(formatCount(row.purchases), row.purchases),
-      share: shareCell(shareOf(row.purchases, total.purchases)),
+      orders: cell(formatCount(row.orders), row.orders),
+      revenue: cell(money(row.revenue), decimalToNumber(row.revenue)),
+      share: shareCell(shareOf(row.orders, total.orders)),
     },
   }));
   return (
-    <div className="flex flex-col gap-3">
+    <div id="reasons" className="flex scroll-mt-20 flex-col gap-3">
       <SectionHeader
-        title="Why purchases cannot be credited to a channel"
-        description={`${formatCount((total.purchases ?? 0n) - (total.creditable ?? 0n))} tracked purchases, by first reason that applies.`}
+        title="Why orders cannot be credited to a channel"
+        description={`${formatCount(uncreditedOrders(total))} orders, each by the first reason that applies.`}
       />
       <DataTable
-        caption="Purchases not creditable to a channel by reason"
+        caption="Orders not creditable to a channel by reason"
         columns={[
           { key: "reason", header: "Reason" },
-          right("purchases", "Purchases"),
-          right("share", "Share of tracked purchases"),
+          right("orders", "Orders"),
+          right("revenue", "Revenue"),
+          right("share", "Share of orders"),
         ]}
         rows={rows}
         {...table}
       />
       <Disclosure summary="About these reasons" variant="note">
+        <p data-metric-definition="No tracked journey">The order has no tracked purchase journey.</p>
+        <p data-metric-definition="Only the purchase was recorded">
+          The journey has the purchase and no other touch. Subscription renewals usually look like this.
+        </p>
         <p data-metric-definition="Only email or SMS touches">
-          Email and SMS touches do not make a purchase creditable to a channel.
+          Its only channel touches are email or SMS, which do not make an order creditable to a channel.
         </p>
-        <p data-metric-definition="No touch with a creditable channel">
-          Brand search, touches with no source, and pages such as order confirmation or account pages are never credited
-          to a channel.
+        <p data-metric-definition="Tagged, but no channel rule matches">
+          A touch carries a UTM source or medium, or a referrer, that no marketing channel rule matched. It may need a
+          channel mapping, or it may be intended.
         </p>
+        <p data-metric-definition="Only touches attribution leaves out">
+          Its touches have a channel the models never credit, such as brand search.
+        </p>
+        <p data-metric-definition="Only untagged visits">
+          Its touches have no UTM tags and no referrer, or only (not set).
+        </p>
+        <p>An order with several tags is listed under each, so a reason&apos;s tags can add up to more orders.</p>
       </Disclosure>
+      {children}
     </div>
   );
 }
@@ -251,25 +400,41 @@ export function HealthSources({ parts, money }: { parts: HealthParts; money: Mon
     id: row.source_system ?? "(none)",
     cells: {
       source: cell(formatLabel(row.source_system), row.source_system),
-      purchases: cell(formatCount(row.purchases), row.purchases),
+      orders: cell(formatCount(row.orders), row.orders),
       revenue: cell(money(row.revenue), decimalToNumber(row.revenue)),
-      creditable: cell(formatShare(shareOf(row.creditable, row.purchases)), shareOf(row.creditable, row.purchases)),
-      multi: cell(formatShare(shareOf(row.multi_touch, row.purchases)), shareOf(row.multi_touch, row.purchases)),
+      creditable: cell(formatShare(shareOf(row.creditable, row.orders)), shareOf(row.creditable, row.orders)),
+      multi: cell(formatShare(shareOf(row.multi_touch, row.orders)), shareOf(row.multi_touch, row.orders)),
     },
   }));
+  const untracked = parts.total.not_tracked;
+  const missing: DataTableRow[] =
+    untracked > 0n
+      ? [
+          {
+            id: "not_tracked",
+            cells: {
+              source: cell("No tracked journey", null),
+              orders: cell(formatCount(untracked), untracked),
+              revenue: cell(money(parts.total.not_tracked_revenue), decimalToNumber(parts.total.not_tracked_revenue)),
+              creditable: cell("—", null),
+              multi: cell("—", null),
+            },
+          },
+        ]
+      : [];
   return (
     <div className="flex flex-col gap-3">
-      <SectionHeader title="Tracking sources" description="The tool that recorded each purchase." />
+      <SectionHeader title="Tracking sources" description="The tool that recorded each order's purchase." />
       <DataTable
-        caption="Tracked purchases by tracking source"
+        caption="Orders by tracking source"
         columns={[
           { key: "source", header: "Tracking source" },
-          right("purchases", "Tracked purchases"),
+          right("orders", "Orders"),
           right("revenue", "Revenue"),
           right("creditable", "Creditable to a channel"),
           right("multi", "More than one touch"),
         ]}
-        rows={rows}
+        rows={[...rows, ...missing]}
         {...table}
       />
     </div>

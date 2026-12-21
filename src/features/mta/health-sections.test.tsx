@@ -1,25 +1,28 @@
 import { render, screen, within } from "@testing-library/react";
 import { assert, beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
-import { sampleHealth, sampleSpend } from "./health-sample";
-import { splitHealth } from "./health-summary";
+import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
+import { splitHealth, supportRequest } from "./health-summary";
 import {
   HealthCoverage,
   HealthHeadline,
   HealthReasons,
   HealthSources,
   HealthSpend,
+  HealthSummary,
   HealthTrend,
+  ReasonTags,
   shareDelta,
 } from "./health-sections";
 import type { Health } from "./health-rows";
+import { formatCount } from "@/lib/format";
 
 // Inspect the series passed to the chart without relying on measured SVG layout.
 vi.mock("@/components/charts/chart-card", () => ({ ChartCard: vi.fn(() => null) }));
 
 const money = (value: string | number | null) => (value === null ? "—" : `$${value}`);
 const range = { from: "2026-09-01", to: "2026-09-28" };
-const filters = { storeId: "sample-store-a", range };
+const filters = { storeId: "sample-store-a", range, renewals: "exclude" as const };
 const parts = () => {
   const split = splitHealth(sampleHealth(filters, [null, null]));
   assert(split);
@@ -33,10 +36,11 @@ beforeEach(() => vi.mocked(ChartCard).mockClear());
 it("leads with four cards, each share with the two counts behind it", () => {
   render(<HealthHeadline total={parts().total} plan={undefined} changes={null} money={money} />);
   const cards = within(screen.getByRole("region", { name: "Attribution health totals" }));
-  for (const label of ["Orders tracked", "Creditable to a channel", "More than one touch", "Tracked purchase revenue"])
+  for (const label of ["Orders tracked", "Creditable to a channel", "More than one touch", "Order revenue"])
     expect(cards.getByText(label, { exact: true })).toBeTruthy();
-  expect(cards.getByText(/ of [\d,]+ orders$/)).toBeTruthy();
-  expect(cards.getAllByText(/ of [\d,]+ tracked purchases$/)).toHaveLength(2);
+  // One population: every share is of the same orders.
+  const total = parts().total;
+  expect(cards.getAllByText(new RegExp(` of ${formatCount(total.orders)} orders$`))).toHaveLength(3);
 });
 
 it("shows a share's change in percentage points, at a glance and in the details", () => {
@@ -50,21 +54,59 @@ it("shows a share's change in percentage points, at a glance and in the details"
   expect(shareDelta(0.4, null, "higher").short).toBeUndefined();
 });
 
-it("lists reasons largest first that add up, with the creditable purchases, to every tracked purchase", () => {
+it("ties the cards together in one sentence that links to the reasons and counts renewals left out", () => {
   const { total } = parts();
-  render(<HealthReasons total={total} />);
-  const table = screen.getByRole("table", { name: "Purchases not creditable to a channel by reason" });
+  const href = (choice: string) => `/attribution-health?renewals=${choice}`;
+  render(<HealthSummary total={total} renewals="exclude" renewalsHref={href} />);
+  const sentence = screen.getByText(/^Of [\d,]+ orders, [\d,]+ have a tracked journey and [\d,]+ can be credited/);
+  expect(sentence.textContent).toContain(`${formatCount((total.orders ?? 0n) - (total.creditable ?? 0n))} cannot`);
+  expect(sentence.textContent).toContain(`${formatCount(total.renewal_orders)} subscription renewals are left out.`);
+  expect(within(sentence).getByRole("link", { name: "see why" }).getAttribute("href")).toBe("#reasons");
+  const scope = screen.getByRole("navigation", { name: "Subscription renewals" });
+  expect(within(scope).getByRole("link", { name: "Exclude renewals" }).getAttribute("aria-current")).toBe("true");
+  expect(within(scope).getByRole("link", { name: "Include renewals" }).getAttribute("href")).toBe(
+    "/attribution-health?renewals=include",
+  );
+});
+
+it("lists reasons largest first, with revenue, that add up with the creditable orders to every order", () => {
+  const { total } = parts();
+  render(<HealthReasons total={total} money={money} />);
+  const table = screen.getByRole("table", { name: "Orders not creditable to a channel by reason" });
   const rows = within(table).getAllByRole("row").slice(1);
   expect(rows.map((row) => within(row).getAllByRole("cell")[0]?.textContent)).toEqual(
     expect.arrayContaining([
+      "No tracked journey",
       "Only the purchase was recorded",
       "Only email or SMS touches",
-      "No touch with a creditable channel",
+      "Tagged, but no channel rule matches",
+      "Only touches attribution leaves out",
+      "Only untagged visits",
     ]),
   );
-  const purchases = rows.map((row) => count(within(row).getAllByRole("cell")[1]?.textContent ?? "0"));
-  expect(purchases).toEqual(purchases.toSorted((a, b) => Number(b - a)));
-  expect(purchases.reduce((sum, value) => sum + value, 0n) + (total.creditable ?? 0n)).toBe(total.purchases);
+  const orders = rows.map((row) => count(within(row).getAllByRole("cell")[1]?.textContent ?? "0"));
+  expect(orders).toEqual(orders.toSorted((a, b) => Number(b - a)));
+  expect(orders.reduce((sum, value) => sum + value, 0n) + (total.creditable ?? 0n)).toBe(total.orders);
+  expect(document.getElementById("reasons")).toBeTruthy();
+});
+
+it("shows each tagged reason's tags and a request to copy about unmatched UTM tags", () => {
+  const tags = sampleHealthTags(filters);
+  const request = supportRequest(tags, {
+    store: "sample-store-a",
+    from: range.from,
+    to: range.to,
+    renewals: "exclude",
+  });
+  render(<ReasonTags tags={tags} request={request} money={money} />);
+  const unmatched = screen.getByRole("table", { name: "Tags behind Tagged, but no channel rule matches" });
+  expect(within(unmatched).getByText("Shopify / Web")).toBeTruthy();
+  expect(within(unmatched).getByText("Referrer loopreturns, no UTM")).toBeTruthy();
+  expect(screen.getByRole("table", { name: "Tags behind Only touches attribution leaves out" })).toBeTruthy();
+  expect(
+    (screen.getByRole("textbox", { name: "Ask SourceMedium to review these tags" }) as HTMLTextAreaElement).value,
+  ).toBe(request);
+  expect(screen.getByRole("button", { name: "Copy request" })).toBeTruthy();
 });
 
 it("sorts what attribution can credit by share, linking each row to its breakdown, without the word dimension", () => {
@@ -75,7 +117,7 @@ it("sorts what attribution can credit by share, linking each row to its breakdow
       creditHref={(value) => `/multi-touch-attribution?dimension=${value}`}
     />,
   );
-  const table = screen.getByRole("table", { name: "Creditable purchases by breakdown" });
+  const table = screen.getByRole("table", { name: "Creditable orders by breakdown" });
   const shares = within(table)
     .getAllByRole("row")
     .slice(1)
@@ -114,8 +156,10 @@ it("keeps the tracking sources table with a single source, and charts that sourc
     days: split.days.filter((row) => row.source_system === split.sources[0]?.source_system),
   };
   render(<HealthSources parts={one} money={money} />);
-  const table = screen.getByRole("table", { name: "Tracked purchases by tracking source" });
-  expect(within(table).getAllByRole("row")).toHaveLength(2);
+  const table = screen.getByRole("table", { name: "Orders by tracking source" });
+  // The one source, then the orders with no tracked journey.
+  expect(within(table).getAllByRole("row")).toHaveLength(3);
+  expect(within(table).getByText("No tracked journey")).toBeTruthy();
   render(<HealthTrend parts={one} range={range} />);
   expect(chartProps()?.series).toHaveLength(1);
   expect(chartProps()?.data).toHaveLength(28);
@@ -134,7 +178,7 @@ it("charts one series per source, with zero for a source missing on a day that h
   expect(first).toBeDefined();
 });
 
-it("leaves a day with no tracked purchases at all as a gap", () => {
+it("leaves a day with no tracked orders at all as a gap", () => {
   const split = parts();
   const days: Health[] = split.days.filter((row) => row.day !== range.from);
   render(<HealthTrend parts={{ ...split, days }} range={range} />);

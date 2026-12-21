@@ -43,7 +43,7 @@ project that the app can read. The app reads these:
 | `rpt_executive_summary_daily`                                                                                 | Overview, Performance tables, All stores, each store's first day of data |
 | `rpt_ad_performance_daily`                                                                                    | Paid marketing, Creatives, Performance tables                            |
 | `rpt_ad_creative_assets`                                                                                      | Creatives' assets and card images                                        |
-| `obt_orders`                                                                                                  | Orders, Geography, Order journeys                                        |
+| `obt_orders`                                                                                                  | Orders, Geography, Order journeys, Attribution health                    |
 | `obt_order_lines`                                                                                             | Products, Inventory days of cover                                        |
 | `dim_product_variants`                                                                                        | Products thumbnails                                                      |
 | `rpt_cohort_ltv_by_first_valid_purchase_attribute_no_product_filters`                                         | Retention                                                                |

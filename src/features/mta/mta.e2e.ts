@@ -48,7 +48,7 @@ test("Multi-touch attribution shows each section and follows the model dimension
       !url.searchParams.has("min"),
   );
   const marked = page
-    .getByRole("table", { name: "Creditable purchases by breakdown" })
+    .getByRole("table", { name: "Creditable orders by breakdown" })
     .getByRole("row")
     .filter({ hasText: "Selected on Multi-touch attribution" });
   await expect(marked).toHaveCount(1);
@@ -71,23 +71,42 @@ test("Multi-touch attribution shows each section and follows the model dimension
 
 test("Attribution health leads with compared shares, then explains what attribution cannot credit", async ({
   page,
+  context,
 }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const health = PAGE.replace("/multi-touch-attribution", "/attribution-health");
   await page.goto(health);
   await expect(page.getByRole("heading", { name: "Attribution health", exact: true, level: 1 })).toBeVisible();
   const cards = page.getByRole("region", { name: "Attribution health totals" });
-  for (const label of ["Orders tracked", "Creditable to a channel", "More than one touch", "Tracked purchase revenue"])
+  for (const label of ["Orders tracked", "Creditable to a channel", "More than one touch", "Order revenue"])
     await expect(cards.getByText(label, { exact: true })).toBeVisible();
   // Each card compares with the default comparison periods.
   await expect(cards.locator('[data-slot="kpi-comparison"]').first()).toBeVisible();
-  await expect(page.getByText("Tracked purchases by day", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Tracked orders by day", { exact: true }).first()).toBeVisible();
   await expect(page.locator("#report h2")).toHaveText([
     "What attribution can credit",
-    "Why purchases cannot be credited to a channel",
+    "Why orders cannot be credited to a channel",
     "Tracking sources",
     "Ad spend attribution can see",
   ]);
-  await expect(page.getByRole("table", { name: "Purchases not creditable to a channel by reason" })).toBeVisible();
+  const reasons = page.getByRole("table", { name: "Orders not creditable to a channel by reason" });
+  await expect(reasons).toBeVisible();
+  // The sentence over the cards leads to the reasons, and renewals are left out until included.
+  const sentence = page.getByText(/^Of [\d,]+ orders, [\d,]+ have a tracked journey/);
+  await expect(sentence).toContainText("subscription renewals are left out.");
+  await sentence.getByRole("link", { name: "see why" }).click();
+  await expect(page).toHaveURL(/#reasons$/);
+  await expect(page.getByRole("table", { name: "Tags behind Tagged, but no channel rule matches" })).toBeVisible();
+  await page.getByRole("button", { name: "Copy request" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Shopify / Web");
+  const excluded = await reasons.getByRole("row").count();
+  const scope = page.getByRole("navigation", { name: "Subscription renewals" });
+  await scope.getByRole("link", { name: "Include renewals" }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("renewals") === "include");
+  await expect(scope.getByRole("link", { name: "Include renewals" })).toHaveAttribute("aria-current", "true");
+  await expect(page.getByText(/^Of [\d,]+ orders/)).toContainText("Includes ");
+  expect(await reasons.getByRole("row").count()).toBe(excluded);
   await expect(page.getByRole("table", { name: "Online DTC ad spend by reporting level" })).toBeVisible();
   await expect(
     page.getByText(/spend is on ads, ad groups, campaigns or channels that received credit\.$/),
@@ -97,7 +116,7 @@ test("Attribution health leads with compared shares, then explains what attribut
   const sidebar = page.locator('[data-slot="sidebar-content"]');
   for (const name of ["Multi-touch attribution", "Order journeys", "Attribution health"])
     await expect(sidebar.getByRole("link", { name, exact: true })).toBeVisible();
-  const coverage = page.getByRole("table", { name: "Creditable purchases by breakdown" });
+  const coverage = page.getByRole("table", { name: "Creditable orders by breakdown" });
   await coverage.getByRole("link", { name: "Landing page", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Credit by model: landing page", exact: true })).toBeVisible();
   await expect(page).toHaveURL((url) => url.searchParams.get("from") === "2026-09-01");

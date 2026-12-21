@@ -7,7 +7,7 @@ import { dateTimeWindow, periodParams } from "@/lib/data/period-sql";
 import type { BaselineRanges } from "@/lib/comparison";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import type { ReportFilters } from "@/lib/filters";
-import type { ModelFilters } from "./queries";
+import type { HealthFilters, ModelFilters } from "./queries";
 import {
   AD_ATTRIBUTION_RELATION,
   AdRow,
@@ -22,8 +22,17 @@ import {
   MTA_DIMENSIONS,
   type MtaDimension,
 } from "./rows";
-import { HealthRow, MAX_HEALTH_ROWS, MAX_SPEND_LEVELS, ORDERS_RELATION, SpendRow, type Health } from "./health-rows";
-import { healthSql, spendSql } from "./health-sql";
+import {
+  HealthRow,
+  MAX_HEALTH_ROWS,
+  MAX_SPEND_LEVELS,
+  MAX_TAG_ROWS,
+  ORDERS_RELATION,
+  SpendRow,
+  TagRow,
+  type Health,
+} from "./health-rows";
+import { healthSql, spendSql, tagsSql } from "./health-sql";
 
 type Warehouse = Parameters<typeof experimentalDataset>[0];
 
@@ -169,8 +178,14 @@ function modelParams(filters: ModelFilters) {
   return [...rangeParams(filters), { name: "min_values", type: "INT64" as const, value: filters.minValues }];
 }
 
+const renewalParam = (filters: HealthFilters) => ({
+  name: "include_renewals",
+  type: "BOOL" as const,
+  value: filters.renewals === "include",
+});
+
 /** Attribution health for the selected dates and each comparison period the plan names. */
-export async function queryHealth(filters: ReportFilters, baselines: BaselineRanges): Promise<Health[]> {
+export async function queryHealth(filters: HealthFilters, baselines: BaselineRanges): Promise<Health[]> {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
   const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
   const result = await warehouse.query({
@@ -181,9 +196,28 @@ export async function queryHealth(filters: ReportFilters, baselines: BaselineRan
     params: [
       { name: "store_id", type: "STRING", value: filters.storeId },
       ...periodParams(filters.range, ...baselines),
+      renewalParam(filters),
     ],
   });
   return decodeRows(HealthRow, result.rows, JOURNEYS_RELATION) as Health[];
+}
+
+/** The tags behind the selected dates' unmatched and left-out orders: each reason's largest, plus one. */
+export async function queryHealthTags(filters: HealthFilters) {
+  const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
+  const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
+  const result = await warehouse.query({
+    name: "mta_health_tags",
+    cache: CACHE_POLICY.aggregate,
+    maxRows: MAX_TAG_ROWS,
+    sql: tagsSql(warehouse.table(JOURNEYS_RELATION, dataset), warehouse.table(ORDERS_RELATION)),
+    params: [
+      { name: "store_id", type: "STRING", value: filters.storeId },
+      ...periodParams(filters.range, null),
+      renewalParam(filters),
+    ],
+  });
+  return decodeRows(TagRow, result.rows, JOURNEYS_RELATION);
 }
 
 /** Online DTC ad spend by the level it is reported at. */

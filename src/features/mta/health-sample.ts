@@ -1,18 +1,45 @@
 /**
- * Attribution health on the synthetic journeys, aggregated as healthSql and spendSql aggregate the
- * warehouse, so the sample's sections agree with each other and with Multi-touch attribution's.
+ * Attribution health on synthetic orders: every sample journey is a tracked order, plus orders tracking
+ * missed, aggregated as healthSql, tagsSql and spendSql aggregate the warehouse, so the sample's sections
+ * agree with each other and with Multi-touch attribution's.
  */
 import type { BaselineRanges } from "@/lib/comparison";
 import { datesInRange, type DateRange, type ReportFilters } from "@/lib/filters";
 import { samplePaidSource } from "@/lib/sample/ad-delivery";
-import { seededRandom } from "@/lib/sample/random";
+import { randomInt, seededRandom } from "@/lib/sample/random";
 import { SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
-import { SPEND_LEVELS, UNCREDITED_REASONS, type Health, type Spend, type UncreditedReason } from "./health-rows";
+import {
+  MAX_TAGS_PER_REASON,
+  SPEND_LEVELS,
+  UNCREDITED_REASONS,
+  type Health,
+  type Spend,
+  type Tag,
+  type TaggedReason,
+  type UncreditedReason,
+} from "./health-rows";
+import type { HealthFilters } from "./queries";
 import { MTA_DIMENSIONS } from "./rows";
-import { money, sampleJourneys, sumCents, type Journey } from "./sample";
+import { money, sampleJourneys, type Journey } from "./sample";
 
 /** Valid Online DTC orders per day that tracking missed, per unit of store scale, at most. */
 const MAX_UNTRACKED_ORDERS_PER_DAY = 14;
+const MIN_UNTRACKED_CENTS = 2_500;
+const MAX_UNTRACKED_CENTS = 18_000;
+/** Share of tracked sample orders that are subscription renewals. */
+const RENEWAL_SHARE = 0.3;
+/** Of the orders with touches but no channel credit and no email or SMS, the share whose tags no rule matched. */
+const UNMATCHED_SHARE = 0.45;
+/** Of the same orders, the share (after the unmatched ones) with only touches the models leave out. */
+const EXCLUDED_SHARE = 0.1;
+/** Sample tags, as raw as stores record them: unmatched ones and a left-out brand search. */
+const UNMATCHED_TAGS = [
+  { utm_source: "Shopify", utm_medium: "Web", referrer: null },
+  { utm_source: "superfiliate", utm_medium: "PP", referrer: null },
+  { utm_source: "AMZN_US_ShopDirect", utm_medium: null, referrer: null },
+  { utm_source: null, utm_medium: null, referrer: "loopreturns" },
+] as const;
+const EXCLUDED_TAGS = [{ utm_source: "google", utm_medium: "cpc", referrer: null }] as const;
 /**
  * The level each sample campaign's spend is reported at, by its place among the campaigns: most at ad
  * level, and at least one at each other level, so every row of the section shows.
@@ -22,98 +49,175 @@ const CAMPAIGN_LEVELS = [0, 0, 1, 0, 2, 0, 3] as const;
 const CREDITED_SHARE = [0.85, 0.7, 0.6, 0] as const;
 
 type Bucket = UncreditedReason | "creditable";
+/** One sample order: a tracked journey's, or one tracking missed. */
+type Order = {
+  date: string;
+  cents: bigint;
+  renewal: boolean;
+  reason: Bucket;
+  journey: Journey | null;
+  tag: { utm_source: string | null; utm_medium: string | null; referrer: string | null } | null;
+};
 
-function reasonOf(journey: Journey): Bucket {
-  if (journey.touches.marketing_channel.length > 0) return "creditable";
+function trackedOrder(journey: Journey): Order {
+  const random = seededRandom(`mta-health|${journey.seed}`);
+  const renewal = random() < RENEWAL_SHARE;
+  const split = random();
+  const pick = random();
+  const base = { date: journey.date, cents: journey.cents, renewal, journey, tag: null };
+  if (journey.touches.marketing_channel.length > 0) return { ...base, reason: "creditable" };
   if (journey.purchaseOnly || MTA_DIMENSIONS.every(({ value }) => journey.touches[value].length === 0))
-    return "purchase_only";
-  return journey.emailSmsOnly ? "email_sms_only" : "no_channel";
+    return { ...base, reason: "purchase_only" };
+  if (journey.emailSmsOnly) return { ...base, reason: "email_sms_only" };
+  if (split < UNMATCHED_SHARE)
+    return { ...base, reason: "unmatched_tags", tag: UNMATCHED_TAGS[Math.floor(pick * UNMATCHED_TAGS.length)] ?? null };
+  if (split < UNMATCHED_SHARE + EXCLUDED_SHARE) return { ...base, reason: "excluded_channel", tag: EXCLUDED_TAGS[0] };
+  return { ...base, reason: "untagged" };
 }
 
-const countOf = (journeys: readonly Journey[], keep: (journey: Journey) => boolean) =>
-  BigInt(journeys.filter(keep).length);
+/** The orders tracking missed on each date: never renewals, each with its own revenue. */
+function untrackedOrders(storeId: string, range: DateRange): Order[] {
+  const scale = SAMPLE_STORE_SCALE.get(storeId) ?? 0;
+  return datesInRange(range).flatMap((date) => {
+    const random = seededRandom(`mta-untracked|${storeId}|${date}`);
+    const count = Math.round(random() * MAX_UNTRACKED_ORDERS_PER_DAY * scale);
+    return Array.from({ length: count }, () => ({
+      date,
+      cents: BigInt(randomInt(random, MIN_UNTRACKED_CENTS, MAX_UNTRACKED_CENTS)),
+      renewal: false,
+      reason: "not_tracked" as const,
+      journey: null,
+      tag: null,
+    }));
+  });
+}
 
-/** The selected period's measures over some journeys: reasons and what each dimension can attribute. */
-function selectedMeasures(journeys: readonly Journey[]) {
+/** A period's orders, renewals included; empty when the comparison is off. */
+function sampleOrders(storeId: string, range: DateRange | null): Order[] {
+  if (!range) return [];
+  return [...sampleJourneys(storeId, range).map(trackedOrder), ...untrackedOrders(storeId, range)];
+}
+
+const inScope = (filters: HealthFilters) => (order: Order) => filters.renewals === "include" || !order.renewal;
+const countOf = (orders: readonly Order[], keep: (order: Order) => boolean = () => true) =>
+  BigInt(orders.filter(keep).length);
+const centsOf = (orders: readonly Order[]) => orders.reduce((total, order) => total + order.cents, 0n);
+const revenueOf = (orders: readonly Order[]) => (orders.length ? money(centsOf(orders)) : null);
+const multiTouch = (order: Order) => order.journey !== null && order.reason !== "purchase_only";
+
+/** One period's compared measures, under `prefix`, over that period's orders (renewals counted apart). */
+function periodMeasures(all: readonly Order[], filters: HealthFilters, prefix: "" | "previous_" | "second_") {
+  const orders = all.filter(inScope(filters));
+  const tracked = orders.filter((order) => order.journey !== null);
+  return {
+    [`${prefix}orders`]: countOf(orders),
+    [`${prefix}tracked_orders`]: countOf(tracked),
+    [`${prefix}creditable`]: countOf(orders, (order) => order.reason === "creditable"),
+    [`${prefix}multi_touch`]: countOf(orders, multiTouch),
+    [`${prefix}renewal_orders`]: countOf(all, (order) => order.renewal),
+    [`${prefix}revenue`]: revenueOf(orders),
+    [`${prefix}latest_date`]:
+      all
+        .filter((order) => order.journey !== null)
+        .map((order) => order.date)
+        .toSorted()
+        .at(-1) ?? null,
+  };
+}
+
+/** The selected period's reasons and what each dimension can attribute, over in-scope orders. */
+function selectedMeasures(orders: readonly Order[]) {
   const reasons = Object.fromEntries(
-    UNCREDITED_REASONS.map(({ value }) => [value, countOf(journeys, (journey) => reasonOf(journey) === value)]),
+    UNCREDITED_REASONS.flatMap(({ value }) => {
+      const mine = orders.filter((order) => order.reason === value);
+      return [
+        [value, BigInt(mine.length)],
+        [`${value}_revenue`, revenueOf(mine)],
+      ];
+    }),
   );
   const dimensions = Object.fromEntries(
     MTA_DIMENSIONS.flatMap(({ value }) => {
-      const attributable = journeys.filter((journey) => journey.touches[value].length > 0);
+      const mine = orders.filter((order) => (order.journey?.touches[value].length ?? 0) > 0);
       return [
-        [`${value}_purchases`, BigInt(attributable.length)],
-        [`${value}_revenue`, money(sumCents(attributable))],
+        [`${value}_orders`, BigInt(mine.length)],
+        [`${value}_revenue`, revenueOf(mine)],
       ];
     }),
   );
   return { ...reasons, ...dimensions };
 }
 
-/** One period's compared purchase measures, under `prefix`; null columns for a comparison that is off. */
-function periodMeasures(journeys: readonly Journey[] | null, prefix: "" | "previous_" | "second_") {
-  const latest =
-    journeys
-      ?.map((journey) => journey.date)
-      .toSorted()
-      .at(-1) ?? null;
-  return {
-    [`${prefix}purchases`]: journeys ? BigInt(journeys.length) : 0n,
-    [`${prefix}creditable`]: journeys ? countOf(journeys, (journey) => reasonOf(journey) === "creditable") : 0n,
-    [`${prefix}multi_touch`]: journeys ? countOf(journeys, (journey) => reasonOf(journey) !== "purchase_only") : 0n,
-    [`${prefix}revenue`]: journeys?.length ? money(sumCents(journeys)) : null,
-    [`${prefix}latest_date`]: latest,
-  };
-}
+const EMPTY_PERIOD = (prefix: "previous_" | "second_") => ({
+  [`${prefix}orders`]: 0n,
+  [`${prefix}tracked_orders`]: 0n,
+  [`${prefix}creditable`]: 0n,
+  [`${prefix}multi_touch`]: 0n,
+  [`${prefix}renewal_orders`]: 0n,
+  [`${prefix}revenue`]: null,
+  [`${prefix}latest_date`]: null,
+});
 
-/** Each period's valid Online DTC orders: every tracked purchase is one, plus the orders tracking missed. */
-function orderMeasures(storeId: string, range: DateRange | null, prefix: "" | "previous_" | "second_") {
-  const scale = SAMPLE_STORE_SCALE.get(storeId) ?? 0;
-  const tracked = range ? BigInt(sampleJourneys(storeId, range).length) : 0n;
-  const missed = (range ? datesInRange(range) : []).reduce((total, date) => {
-    const draw = seededRandom(`mta-untracked|${storeId}|${date}`)();
-    return total + BigInt(Math.round(draw * MAX_UNTRACKED_ORDERS_PER_DAY * scale));
-  }, 0n);
-  return { [`${prefix}orders`]: tracked + missed, [`${prefix}tracked_orders`]: tracked };
-}
-
-const EMPTY_ORDERS = { orders: null, previous_orders: null, second_orders: null };
-const EMPTY_TRACKED = { tracked_orders: null, previous_tracked_orders: null, second_tracked_orders: null };
-
-function groupRow(kind: Health["kind"], day: string | null, source: string | null, journeys: Journey[]): Health {
+function groupRow(
+  kind: Health["kind"],
+  day: string | null,
+  source: string | null,
+  orders: Order[],
+  filters: HealthFilters,
+): Health {
   return {
     kind,
     day,
     source_system: source,
-    ...periodMeasures(journeys, ""),
-    ...periodMeasures(null, "previous_"),
-    ...periodMeasures(null, "second_"),
-    ...selectedMeasures(journeys),
-    ...EMPTY_ORDERS,
-    ...EMPTY_TRACKED,
+    ...periodMeasures(orders, filters, ""),
+    ...EMPTY_PERIOD("previous_"),
+    ...EMPTY_PERIOD("second_"),
+    ...selectedMeasures(orders.filter(inScope(filters))),
   } as Health;
 }
 
-export function sampleHealth(filters: ReportFilters, [baseline, second]: BaselineRanges): Health[] {
-  const journeys = sampleJourneys(filters.storeId, filters.range);
-  if (journeys.length === 0) return [];
-  const prior = (range: DateRange | null) => (range ? sampleJourneys(filters.storeId, range) : null);
+export function sampleHealth(filters: HealthFilters, [baseline, second]: BaselineRanges): Health[] {
+  const orders = sampleOrders(filters.storeId, filters.range);
+  if (orders.length === 0) return [];
   const total = {
-    ...groupRow("total", null, null, journeys),
-    ...periodMeasures(prior(baseline), "previous_"),
-    ...periodMeasures(prior(second), "second_"),
-    ...orderMeasures(filters.storeId, filters.range, ""),
-    ...orderMeasures(filters.storeId, baseline, "previous_"),
-    ...orderMeasures(filters.storeId, second, "second_"),
+    ...groupRow("total", null, null, orders, filters),
+    ...(baseline ? periodMeasures(sampleOrders(filters.storeId, baseline), filters, "previous_") : {}),
+    ...(second ? periodMeasures(sampleOrders(filters.storeId, second), filters, "second_") : {}),
   } as Health;
-  const bySource = Map.groupBy(journeys, (journey) => journey.source);
+  // Source and day rows cover tracked, in-scope orders only, as in healthSql.
+  const tracked = orders.filter((order) => order.journey !== null && inScope(filters)(order));
+  const bySource = Map.groupBy(tracked, (order) => order.journey?.source ?? "(none)");
   const sources = [...bySource.entries()]
-    .map(([source, mine]) => groupRow("source", null, source, mine))
-    .toSorted((a, b) => Number((b.purchases ?? 0n) - (a.purchases ?? 0n)));
-  const days = [...Map.groupBy(journeys, (journey) => `${journey.date}|${journey.source}`).values()].map((mine) =>
-    groupRow("day", mine[0]?.date ?? null, mine[0]?.source ?? null, mine),
+    .map(([source, mine]) => groupRow("source", null, source, mine, filters))
+    .toSorted((a, b) => Number((b.orders ?? 0n) - (a.orders ?? 0n)));
+  const days = [...Map.groupBy(tracked, (order) => `${order.date}|${order.journey?.source}`).values()].map((mine) =>
+    groupRow("day", mine[0]?.date ?? null, mine[0]?.journey?.source ?? null, mine, filters),
   );
   return [total, ...sources, ...days];
+}
+
+/** The sample's tags per tagged reason, each reason's largest first plus one, as tagsSql returns them. */
+export function sampleHealthTags(filters: HealthFilters): Tag[] {
+  const orders = sampleOrders(filters.storeId, filters.range).filter(inScope(filters));
+  const reasons: TaggedReason[] = ["excluded_channel", "unmatched_tags"];
+  return reasons.flatMap((reason) => {
+    const mine = orders.filter((order) => order.reason === reason && order.tag);
+    const groups = [...Map.groupBy(mine, (order) => JSON.stringify(order.tag)).values()].map((group) => {
+      const tag = group[0]?.tag ?? { utm_source: null, utm_medium: null, referrer: null };
+      return {
+        reason,
+        channel: reason === "excluded_channel" ? "brand_search" : "(other)",
+        ...tag,
+        orders: BigInt(group.length),
+        revenue: money(centsOf(group)),
+        cents: centsOf(group),
+      };
+    });
+    const ranked = groups.toSorted((a, b) => Number(b.orders - a.orders) || Number(b.cents - a.cents));
+    return ranked
+      .slice(0, MAX_TAGS_PER_REASON + 1)
+      .map(({ cents: _cents, ...row }) => ({ ...row, tags: BigInt(ranked.length) }));
+  });
 }
 
 /** The sample campaign's reporting level, fixed per campaign. */

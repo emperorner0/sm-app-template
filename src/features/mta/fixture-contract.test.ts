@@ -4,18 +4,21 @@ import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import type { ModelFilters } from "./queries";
 import { MAX_ADS, MTA_DIMENSIONS } from "./rows";
 import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
-import { sampleHealth, sampleSpend } from "./health-sample";
-import { splitHealth, uncreditedRows, widerDates } from "./health-summary";
-import { SPEND_LEVELS, UNCREDITED_REASONS } from "./health-rows";
+import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
+import { emptyAction, splitHealth, supportRequest, uncreditedRows, widerDates } from "./health-summary";
+import { MAX_TAGS_PER_REASON, SPEND_LEVELS, UNCREDITED_REASONS } from "./health-rows";
 
 const range = { from: "2026-09-01", to: "2026-09-28" };
 const store = "sample-store-a";
+const excluded = { storeId: store, range, renewals: "exclude" as const };
+const included = { storeId: store, range, renewals: "include" as const };
 
-it("models exactly the purchases each dimension can attribute, and every section agrees", () => {
-  const health = sampleHealth({ storeId: store, range }, [null, null]).filter((row) => row.kind === "total");
+it("models exactly the orders each dimension can attribute, renewals included, and every section agrees", () => {
+  // Multi-touch attribution counts every journey; Health matches it only with renewals included.
+  const health = sampleHealth(included, [null, null]).filter((row) => row.kind === "total");
   for (const { value } of MTA_DIMENSIONS) {
     const filters: ModelFilters = { storeId: store, range, dimension: value, minValues: 1 };
-    const attributable = health.reduce((total, row) => total + row[`${value}_purchases`], 0n);
+    const attributable = health.reduce((total, row) => total + row[`${value}_orders`], 0n);
     const depth = sampleDepth(filters);
     const credit = sampleCredit(filters);
     const days = sampleDays(filters);
@@ -56,41 +59,82 @@ it("gives brand campaigns no ad credit and totals every ad before the list is cu
 });
 
 it("has no journeys for a store without published sample data", () => {
-  expect(sampleHealth({ storeId: "sample-store-c", range }, [null, null])).toEqual([]);
+  expect(sampleHealth({ ...excluded, storeId: "sample-store-c" }, [null, null])).toEqual([]);
   expect(sampleAds({ storeId: "sample-store-c", range }).rows).toEqual([]);
 });
 
-it("splits the purchases no channel can be credited for into reasons that add up with the creditable ones", () => {
-  const rows = sampleHealth({ storeId: store, range }, [null, null]);
-  const health = splitHealth(rows);
+it("splits the orders no channel can be credited for into reasons that add up with the creditable ones", () => {
+  for (const filters of [excluded, included]) {
+    const health = splitHealth(sampleHealth(filters, [null, null]));
+    assert(health);
+    const { total } = health;
+    const reasons = uncreditedRows(total);
+    // Every reason is present, largest first, and with the creditable orders they make every order.
+    expect(reasons.map((row) => row.value).toSorted()).toEqual(UNCREDITED_REASONS.map((row) => row.value).toSorted());
+    expect(reasons.every((row) => row.orders > 0n)).toBe(true);
+    expect(reasons.map((row) => row.orders)).toEqual(
+      reasons.map((row) => row.orders).toSorted((a, b) => Number(b - a)),
+    );
+    expect(reasons.reduce((sum, row) => sum + row.orders, 0n) + (total.creditable ?? 0n)).toBe(total.orders);
+    // Their revenue and the creditable revenue make the orders' revenue.
+    expect(sumDecimals([...reasons.map((row) => row.revenue), total.marketing_channel_revenue])).toBe(total.revenue);
+    // Creditable to a channel is the marketing channel row of the coverage table.
+    expect(total.creditable).toBe(total.marketing_channel_orders);
+    // Untracked orders are neither tracked nor multi-touch; every other tracked order with a touch is.
+    expect(total.tracked_orders).toBe((total.orders ?? 0n) - total.not_tracked);
+    expect((total.multi_touch ?? 0n) + total.purchase_only + total.not_tracked).toBe(total.orders);
+    // Sources and days cover the tracked orders only, and the sample has more than one source.
+    expect(health.sources.length).toBeGreaterThan(1);
+    expect(health.sources.reduce((sum, row) => sum + (row.orders ?? 0n), 0n)).toBe(total.tracked_orders);
+    expect(health.days.reduce((sum, row) => sum + (row.orders ?? 0n), 0n)).toBe(total.tracked_orders);
+  }
+});
+
+it("leaves renewals out by default, counts them apart, and adds them back when included", () => {
+  const [out] = sampleHealth(excluded, [null, null]);
+  const [all] = sampleHealth(included, [null, null]);
+  assert(out && all);
+  expect(out.renewal_orders).toBeGreaterThan(0n);
+  expect(out.renewal_orders).toBe(all.renewal_orders);
+  expect((out.orders ?? 0n) + (out.renewal_orders ?? 0n)).toBe(all.orders);
+});
+
+it("keeps the total when orders exist but nothing was tracked", () => {
+  const [total] = sampleHealth(excluded, [null, null]);
+  assert(total);
+  const health = splitHealth([{ ...total, tracked_orders: 0n, creditable: 0n }]);
   assert(health);
-  const { total } = health;
-  const reasons = uncreditedRows(total);
-  // Every reason is present, largest first, and with the creditable purchases they make every tracked purchase.
-  expect(reasons.map((row) => row.value).toSorted()).toEqual(UNCREDITED_REASONS.map((row) => row.value).toSorted());
-  expect(reasons.every((row) => row.purchases > 0n)).toBe(true);
-  expect(reasons.map((row) => row.purchases)).toEqual(
-    reasons.map((row) => row.purchases).toSorted((a, b) => Number(b - a)),
-  );
-  expect(reasons.reduce((sum, row) => sum + row.purchases, 0n) + (total.creditable ?? 0n)).toBe(total.purchases);
-  // Creditable to a channel is the marketing channel row of the coverage table.
-  expect(total.creditable).toBe(total.marketing_channel_purchases);
-  // Every purchase with more than the purchase recorded is a multi-touch one.
-  expect((total.multi_touch ?? 0n) + total.purchase_only).toBe(total.purchases);
-  // Sources and days add up to the total, and the sample has more than one source.
-  expect(health.sources.length).toBeGreaterThan(1);
-  expect(health.sources.reduce((sum, row) => sum + (row.purchases ?? 0n), 0n)).toBe(total.purchases);
-  expect(health.days.reduce((sum, row) => sum + (row.purchases ?? 0n), 0n)).toBe(total.purchases);
-  expect((total.tracked_orders ?? 0n) <= (total.orders ?? 0n)).toBe(true);
+  expect(health.sources).toEqual([]);
+  expect(health.days).toEqual([]);
+});
+
+it("lists the tags behind the tagged reasons, tied to their reasons, and asks only about UTM tags", () => {
+  const [total] = sampleHealth(excluded, [null, null]);
+  const tags = sampleHealthTags(excluded);
+  assert(total);
+  for (const reason of ["unmatched_tags", "excluded_channel"] as const) {
+    const mine = tags.filter((tag) => tag.reason === reason);
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.length).toBeLessThanOrEqual(MAX_TAGS_PER_REASON + 1);
+    // Each sample order has one tag, so a reason's tags add up to its orders.
+    expect(mine.reduce((sum, tag) => sum + tag.orders, 0n)).toBe(total[reason]);
+  }
+  const request = supportRequest(tags, { store, from: range.from, to: range.to, renewals: "exclude" });
+  assert(request);
+  expect(request).toContain("Shopify / Web");
+  expect(request).toContain("excluding subscription renewals");
+  expect(request).not.toContain("loopreturns");
+  expect(request).not.toContain("google / cpc");
+  expect(supportRequest([], { store, from: range.from, to: range.to, renewals: "exclude" })).toBeNull();
 });
 
 it("fills each comparison period that is on, and only those", () => {
   const previous = { from: "2026-08-04", to: "2026-08-31" };
-  const [total] = sampleHealth({ storeId: store, range }, [previous, null]);
-  expect(total?.previous_purchases).toBeGreaterThan(0n);
+  const [total] = sampleHealth(excluded, [previous, null]);
   expect(total?.previous_orders).toBeGreaterThan(0n);
+  expect(total?.previous_creditable).toBeGreaterThan(0n);
   expect(total?.previous_latest_date).toBe(previous.to);
-  expect(total?.second_purchases).toBe(0n);
+  expect(total?.second_orders).toBe(0n);
   expect(total?.second_latest_date).toBeNull();
 });
 
@@ -115,4 +159,13 @@ it("offers an empty selection the last 90 days, keeping the store and dropping f
   });
   expect(action?.href).toBe("/attribution-health?store=a&compare=year&range=last-90-days");
   expect(widerDates("/attribution-health", { range: "last-90-days" })).toBeUndefined();
+});
+
+it("offers an empty selection with renewals left out the way to add them back", () => {
+  const params = { store: "a", from: "2026-09-01", to: "2026-09-28" };
+  expect(emptyAction("/attribution-health", params, "exclude")).toEqual({
+    href: "/attribution-health?store=a&from=2026-09-01&to=2026-09-28&renewals=include",
+    label: "Include subscription renewals",
+  });
+  expect(emptyAction("/attribution-health", params, "include")).toEqual(widerDates("/attribution-health", params));
 });

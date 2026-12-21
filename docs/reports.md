@@ -320,37 +320,56 @@ attribution models. Its dates are purchase dates, except **Ad creatives**, which
 dates credit by the touch.
 
 `/attribution-health` (in `src/features/mta/health-page.tsx`) asks whether
-attribution can work with what was tracked. Its dates are purchase dates, and its
-journeys sections come from one scan grouped to one row per purchase (one purchase
-event's order key). A tracked purchase is creditable to a channel when the journeys
-table marks it attributable by marketing channel
-(`sm_is_purchase_attributable_by.marketing_channels`), the same count as that row of
-the coverage table.
+attribution can work with what was tracked. Every count is of one population:
+valid Online DTC orders by processed date (`ONLINE_DTC_ORDER_SQL` on `obt_orders`,
+the population Order journeys counts), each joined to its tracked purchase
+journey by order key. Revenue is the order's net revenue, so an untracked order
+has revenue too. An order is creditable to a channel when the journeys table marks
+its purchase attributable by marketing channel
+(`sm_is_purchase_attributable_by.marketing_channels`), the same count as that row
+of the coverage table.
 
-- **Orders tracked**: valid Online DTC orders in the dates (the population the
-  Order journeys page counts, `ONLINE_DTC_ORDER_SQL`) that have a tracked purchase
-  journey, as a share. **Creditable to a channel** and **More than one touch**
-  (a journey with any row besides the purchase) are shares of tracked purchases.
-  These three and tracked purchase revenue compare with the selected comparison
-  periods; higher shares are better, revenue is neutral. A share's change is in
+Subscription renewals (a repeat order that is a recurring subscription order,
+Order journeys' **Repeat recurring**; an order missing either field is not one)
+are left out by default, because on a subscription store they are most orders and
+usually record only the purchase. **Exclude renewals / Include renewals** beside
+the sentence over the cards switches them (`renewals=include` in the URL), and
+the sentence says how many were left out. Leaving the page resets the choice.
+Multi-touch attribution counts every published purchase journey, renewals and
+other sales channels included, so its counts are higher.
+
+- **The sentence over the cards** ties them together: of the orders, how many
+  have a tracked journey and how many can be credited to a channel; the rest,
+  with those that have no tracked journey, link to the reasons.
+- **Orders tracked**, **Creditable to a channel** and **More than one touch**
+  (a tracked journey with any row besides the purchase) are shares of the orders.
+  These three and order revenue compare with the selected comparison periods;
+  higher shares are better, revenue is neutral. A share's change is in
   percentage points (40% to 50% is +10.00 pts), on the card and in its details.
-- **Tracked purchases by day**: one line per tracking source (the top seven and
+- **Tracked orders by day**: one line per tracking source (the top seven and
   the rest as one when there are more than eight). A source with none on a day
   others have is 0; a day with none at all is a gap.
-- **What attribution can credit**: per breakdown, the share of tracked purchases
-  it can credit, with those purchases and their revenue. A purchase can count in
-  several rows. Each row opens that breakdown on Multi-touch attribution.
-- **Why purchases cannot be credited to a channel**: every tracked purchase not
-  creditable falls in the first reason that applies: only the purchase was
-  recorded; its other touches include an email or SMS touch valid for the
-  channel model's all-channels rule (`is_valid_touch.marketing_channel_all`)
-  but none valid for the non-brand rule; or no touch is valid for a channel
-  (brand search, no source, `(none)`/`(other)` and pages such as order
-  confirmation or accounts). The model excludes brand search from both rules,
-  so the only difference between them is email and SMS. The reasons and the
-  creditable purchases add up to tracked purchases.
-- **Tracking sources**: purchases, revenue and each source's creditable and
-  multi-touch shares, shown with one source too.
+- **What attribution can credit**: per breakdown, the share of orders it can
+  credit, with those orders and their revenue. An order can count in several
+  rows. Each row opens that breakdown on Multi-touch attribution.
+- **Why orders cannot be credited to a channel**: every order not creditable
+  falls in the first reason that applies: no tracked journey; only the purchase
+  was recorded; its only channel touches are email or SMS (valid for the
+  all-channels rule, `is_valid_touch.marketing_channel_all`, but not the
+  non-brand rule); a touch is tagged (a UTM source or medium, or a referrer) but
+  no channel rule matched it (`(other)`); its touches have a channel the models
+  leave out, such as brand search; or its touches are untagged. Tags compare
+  trimmed and lower-cased, and an empty or `(not set)` value is no tag. The
+  reasons and the creditable orders add up to the orders, and so does their
+  revenue. Beneath, **Tags behind** each of the two tagged reasons lists its
+  tags (source / medium, or the referrer when the touch had no UTM, spelled as
+  most often recorded) with their orders and revenue, the 25 with the most
+  orders and how many there are. An order with several tags is under each.
+  **Ask SourceMedium to review these tags** is a request to copy listing the
+  unmatched UTM tags; referrers are left out, since they are often post-purchase
+  or subscription apps. It sends nothing.
+- **Tracking sources**: tracked orders, revenue and each source's creditable and
+  multi-touch shares, then one row for orders with no tracked journey.
 - **Ad spend attribution can see** (its own section, gated on the ad table):
   Online DTC spend from `rpt_ad_attribution_performance_daily` by
   `waterfall_level`, and the share on rows whose first-touch, linear or

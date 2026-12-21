@@ -1,7 +1,15 @@
 /** Attribution health's rows arranged for its sections. Pure, so the sample's and the warehouse's read alike. */
 import { decimalToNumber, ratio, sumDecimals } from "@/lib/data/decimal";
 import { datesInRange, single, withParams, type DateRange, type SearchParams } from "@/lib/filters";
-import { SPEND_LEVELS, UNCREDITED_REASONS, type Health, type Spend } from "./health-rows";
+import {
+  MAX_TAGS_PER_REASON,
+  SPEND_LEVELS,
+  TAGGED_REASONS,
+  UNCREDITED_REASONS,
+  type Health,
+  type Spend,
+  type Tag,
+} from "./health-rows";
 import { MTA_DIMENSIONS } from "./rows";
 
 /** Chart colors run --chart-1 to --chart-8: past that many sources, the rest share one series. */
@@ -10,28 +18,77 @@ export const OTHER_SOURCES = "Other sources";
 
 export type HealthParts = { total: Health; sources: Health[]; days: Health[] };
 
-/** The total row, the source rows by purchases, and the day rows; null when nothing was tracked. */
+/**
+ * The total row, the source rows by tracked orders, and the day rows; null when there were no orders.
+ * Orders with nothing tracked still return their total, since that is when tracking matters most.
+ */
 export function splitHealth(rows: readonly Health[]): HealthParts | null {
   const total = rows.find((row) => row.kind === "total");
-  if (!total || !total.purchases) return null;
+  if (!total || !total.orders) return null;
   return {
     total,
     sources: rows
       .filter((row) => row.kind === "source")
-      .toSorted((a, b) => Number((b.purchases ?? 0n) - (a.purchases ?? 0n))),
+      .toSorted((a, b) => Number((b.orders ?? 0n) - (a.orders ?? 0n))),
     days: rows.filter((row) => row.kind === "day"),
   };
 }
 
-/** A count's share of the tracked purchases. */
+/** A count's share of the orders. */
 export const shareOf = (part: bigint | null, whole: bigint | null) =>
   ratio(part === null ? null : Number(part), whole === null ? null : Number(whole));
 
-/** The reasons purchases cannot be credited to a channel, largest first. */
+/** The reasons orders cannot be credited to a channel, largest first. */
 export function uncreditedRows(total: Health) {
-  return UNCREDITED_REASONS.map(({ value, label }) => ({ value, label, purchases: total[value] })).toSorted(
-    (a, b) => Number(b.purchases - a.purchases) || a.label.localeCompare(b.label),
-  );
+  return UNCREDITED_REASONS.map(({ value, label }) => ({
+    value,
+    label,
+    orders: total[value],
+    revenue: total[`${value}_revenue`],
+  })).toSorted((a, b) => Number(b.orders - a.orders) || a.label.localeCompare(b.label));
+}
+
+/** Orders that cannot be credited to a channel: every order not creditable, untracked ones included. */
+export const uncreditedOrders = (total: Health) => (total.orders ?? 0n) - (total.creditable ?? 0n);
+
+/** How a tag reads: source / medium, or the referrer when the touch had no UTM. */
+export function tagLabel(tag: Pick<Tag, "utm_source" | "utm_medium" | "referrer">) {
+  if (tag.utm_source === null && tag.utm_medium === null)
+    return tag.referrer === null ? "(none)" : `Referrer ${tag.referrer}, no UTM`;
+  return `${tag.utm_source ?? "(none)"} / ${tag.utm_medium ?? "(none)"}`;
+}
+
+/** Each tagged reason's listed tags (at most MAX_TAGS_PER_REASON), and how many it has in all. */
+export function tagGroups(rows: readonly Tag[]) {
+  return TAGGED_REASONS.map((reason) => {
+    const mine = rows.filter((row) => row.reason === reason);
+    return {
+      reason,
+      label: UNCREDITED_REASONS.find((item) => item.value === reason)?.label ?? reason,
+      tags: mine.slice(0, MAX_TAGS_PER_REASON),
+      total: mine[0]?.tags ?? 0n,
+    };
+  }).filter((group) => group.tags.length > 0);
+}
+
+/**
+ * The text a viewer copies to ask SourceMedium about unmatched tags: only UTM tags, since a referrer with no
+ * UTM is often a post-purchase or subscription app rather than a merchant's tag. Null when there are none.
+ */
+export function supportRequest(
+  rows: readonly Tag[],
+  context: { store: string; from: string; to: string; renewals: "exclude" | "include" },
+) {
+  const tags = rows
+    .filter((row) => row.reason === "unmatched_tags" && (row.utm_source !== null || row.utm_medium !== null))
+    .slice(0, MAX_TAGS_PER_REASON);
+  if (tags.length === 0) return null;
+  const scope = context.renewals === "include" ? "including" : "excluding";
+  return [
+    `Attribution health for store ${context.store}, ${context.from} to ${context.to}, valid Online DTC orders ${scope} subscription renewals.`,
+    "These UTM tags reached orders, but no marketing channel rule matched them, so those orders get no channel credit. Please review whether they need a channel mapping:",
+    ...tags.map((tag) => `- ${tagLabel(tag)}: ${tag.orders} ${tag.orders === 1n ? "order" : "orders"}`),
+  ].join("\n");
 }
 
 /** What each dimension can credit, largest share first. */
@@ -39,15 +96,15 @@ export function coverageRows(total: Health) {
   return MTA_DIMENSIONS.map(({ value, label }) => ({
     value,
     label,
-    purchases: total[`${value}_purchases`],
+    orders: total[`${value}_orders`],
     revenue: total[`${value}_revenue`],
-    share: shareOf(total[`${value}_purchases`], total.purchases),
+    share: shareOf(total[`${value}_orders`], total.orders),
   })).toSorted((a, b) => (b.share ?? 0) - (a.share ?? 0) || a.label.localeCompare(b.label));
 }
 
 type TrendSeries = { key: string; source: string | null; sources: (string | null)[] };
 
-/** One series per source by purchases, the smallest past MAX_CHARTED_SOURCES - 1 summed into one. */
+/** One series per source by tracked orders, the smallest past MAX_CHARTED_SOURCES - 1 summed into one. */
 function trendSeries(sources: readonly Health[]): TrendSeries[] {
   const named = sources.length > MAX_CHARTED_SOURCES ? sources.slice(0, MAX_CHARTED_SOURCES - 1) : sources;
   const rest = sources.slice(named.length);
@@ -61,8 +118,8 @@ function trendSeries(sources: readonly Health[]): TrendSeries[] {
 }
 
 /**
- * Tracked purchases per day and series. A source with no purchases on a day that has some is 0, which is
- * how an outage shows; a day with none at all is a gap, since it may not have loaded.
+ * Tracked orders per day and series. A source with no orders on a day that has some is 0, which is how an
+ * outage shows; a day with none at all is a gap, since it may not have loaded.
  */
 export function trendRows(parts: HealthParts, range: DateRange) {
   const series = trendSeries(parts.sources);
@@ -72,7 +129,7 @@ export function trendRows(parts: HealthParts, range: DateRange) {
     const values = series.map((item) => {
       if (!rows) return [item.key, null] as const;
       const mine = rows.filter((row) => item.sources.includes(row.source_system));
-      return [item.key, Number(mine.reduce((sum, row) => sum + (row.purchases ?? 0n), 0n))] as const;
+      return [item.key, Number(mine.reduce((sum, row) => sum + (row.orders ?? 0n), 0n))] as const;
     });
     return { date, values: Object.fromEntries(values) as Record<string, number | null> };
   });
@@ -95,6 +152,16 @@ export function spendSummary(rows: readonly Spend[]) {
 
 /** The wider preset an empty selection is offered. */
 export const WIDER_RANGE = "last-90-days";
+
+/**
+ * The way out of an empty selection: with renewals left out, adding them back; otherwise the last 90
+ * days, unless that is already the selection.
+ */
+export function emptyAction(pathname: string, params: SearchParams, renewals: "exclude" | "include") {
+  if (renewals === "exclude")
+    return { href: withParams(pathname, params, { renewals: "include" }), label: "Include subscription renewals" };
+  return widerDates(pathname, params);
+}
 
 /** The way out of an empty selection: the last 90 days, unless that is already the selection. */
 export function widerDates(pathname: string, params: SearchParams) {
