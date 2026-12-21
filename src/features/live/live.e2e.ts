@@ -21,7 +21,7 @@ test("Live leads with today's sales over the pacing chart, then cards whose spar
   await expectNoSeriousA11yViolations(page);
   // A card's sparkline shows that metric's hours in the lead chart, without reloading the page.
   await page.evaluate(() => Object.assign(window, { liveMark: true }));
-  await page.getByRole("link", { name: "View hourly values for New customer orders" }).click();
+  await page.getByRole("link", { name: "View hourly pacing for New customer orders" }).click();
   await expect(lead.getByRole("button", { name: "Measure: New customer orders" })).toBeVisible();
   await expect(page).toHaveURL(/live_metric=new_customer_order_count_summary#live-pacing$/);
   expect(await page.evaluate(() => "liveMark" in window)).toBe(true);

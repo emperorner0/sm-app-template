@@ -139,7 +139,7 @@ it("names the dashed comparison line beneath the sparkline, and leaves out one i
   expect(screen.queryByText("last year")).not.toBeInTheDocument();
 });
 
-it("opens an hourly trend's metric in the page's chart in place, and leaves new-tab clicks to the browser", () => {
+it("opens an hourly trend's metric in the page's chart in place, spans full width in compact cards, and uses today copy", () => {
   window.history.replaceState(null, "", "/live?store=a");
   const scrolled = vi.fn();
   render(
@@ -151,6 +151,7 @@ it("opens an hourly trend's metric in the page's chart in place, and leaves new-
         }}
       />
       <KpiCard
+        compact
         label="Orders"
         value="42"
         trend={{
@@ -161,8 +162,12 @@ it("opens an hourly trend's metric in the page's chart in place, and leaves new-
       />
     </>,
   );
-  expect(screen.getByRole("img", { name: /Orders: hourly trend/ })).toBeInTheDocument();
-  const link = screen.getByRole("link", { name: "View hourly values for Orders" });
+  expect(
+    screen.getByRole("img", { name: "Orders: hourly trend for today. Missing hours are gaps." }),
+  ).toBeInTheDocument();
+  const link = screen.getByRole("link", { name: "View hourly pacing for Orders" });
+  expect(link).toHaveAttribute("title", "View hourly pacing");
+  expect(link.parentElement).toHaveClass("col-span-full");
   expect(link).toHaveAttribute("href", "?store=a&live_metric=orders#lead");
   expect(fireEvent.click(link, { metaKey: true })).toBe(true);
   expect(window.location.search).toBe("?store=a");
@@ -170,4 +175,24 @@ it("opens an hourly trend's metric in the page's chart in place, and leaves new-
   expect(window.location.search).toBe("?store=a&live_metric=orders");
   expect(window.location.hash).toBe("#lead");
   expect(scrolled).toHaveBeenCalledOnce();
+});
+
+it("directs unplottable hourly trends to the pacing chart rather than a table", () => {
+  render(
+    <KpiCard
+      compact
+      label="Impressions"
+      value="9,007,199,254,740,993"
+      trend={{
+        grain: "hour",
+        values: [9007199254740993n, 1n],
+        tableHref: { query: { live_metric: "total_ad_impressions" }, fragment: "live-pacing", presentation: true },
+      }}
+    />,
+  );
+  expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  expect(screen.getByText("Hourly values available in the pacing chart")).toBeVisible();
+  expect(screen.getByRole("link", { name: "View hourly pacing for Impressions" }).parentElement).toHaveClass(
+    "col-span-full",
+  );
 });
