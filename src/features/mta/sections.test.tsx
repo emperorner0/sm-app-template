@@ -219,3 +219,19 @@ it("warns that ROAS may still grow when the dates end inside the lookback window
   );
   expect(screen.getByText(/within the last 120 days/).textContent).toContain("may still grow");
 });
+
+it("shows where the models can differ and how each value's credit moves from first to last touch", () => {
+  const depth = [
+    { distinct_values: 1n, purchases: 3n, revenue: "30.00" },
+    { distinct_values: 2n, purchases: 1n, revenue: "10.00" },
+  ];
+  const moved: Credit = { ...credit("Meta"), first_revenue: "30.10", last_revenue: "20.05" };
+  render(<ModelView dimension={dimension("campaign")} depth={depth} credit={[moved]} money={money} currency={null} />);
+  const card = screen.getByText("Models can differ", { exact: true }).closest('[data-agent-component="KpiCard"]');
+  expect(card?.textContent).toContain("25%");
+  expect(card?.textContent).toContain("1 of 4 purchases");
+  render(<>{vi.mocked(ChartCard).mock.calls.at(-1)?.[0].tableView}</>);
+  // Last touch minus first touch, exactly.
+  expect(screen.getByRole("columnheader", { name: /First to last change/ })).toBeTruthy();
+  expect(screen.getByRole("cell", { name: money("-10.05") })).toBeTruthy();
+});

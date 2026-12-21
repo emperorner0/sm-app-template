@@ -7,7 +7,7 @@ import type { Group } from "./evidence";
 
 type Panel = { key: Group; label: string; orders: string; amount: string; table: ReactNode };
 
-/** One bounded, uncached query already supplied all four panels. Switch locally, including on Back. */
+/** One bounded, uncached query already supplied every panel. Switch locally, including on Back. */
 export function ComparisonGroups({ panels }: { panels: Panel[] }) {
   const group = usePresentationParams().get("group");
   const selected = panels.find((panel) => panel.key === group) ?? panels[0];
@@ -18,7 +18,7 @@ export function ComparisonGroups({ panels }: { panels: Panel[] }) {
       className="flex scroll-mt-20 flex-col gap-3"
       data-agent-filters={JSON.stringify({ group: selected.key })}
     >
-      <nav aria-label="Comparison groups" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <nav aria-label="Comparison groups" className="grid grid-cols-2 gap-2 lg:grid-cols-5">
         {panels.map(({ key, label, orders, amount }) => (
           <ReportAnchor
             key={key}
@@ -32,11 +32,6 @@ export function ComparisonGroups({ panels }: { panels: Panel[] }) {
           </ReportAnchor>
         ))}
       </nav>
-      <p className="text-sm text-muted-foreground">
-        Each order counts once. Orders without a single credited last touch count separately, including incomplete or
-        conflicting journeys. Among the rest, missing or ambiguous winners have no clear order source. A different
-        channel does not mean incremental revenue.
-      </p>
       <h3 className="font-medium">{selected.label}</h3>
       <div key={selected.key}>{selected.table}</div>
     </div>

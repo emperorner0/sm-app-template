@@ -69,8 +69,8 @@ All colors come from `src/styles/tokens.css` through theme classes
 
 ## Layout
 
-- The shell: a sidebar of views grouped by job (Business, Marketing, Sales,
-  Reference, Operations), with views whose data a store lacks under Needs data,
+- The shell: a sidebar of views grouped by job (Business, Marketing,
+  Attribution, Sales, Reference, Operations), with views whose data a store lacks under Needs data,
   and the theme control and a fixed SourceMedium Admin link at the bottom. The
   top bar keeps a labeled Admin link when the sidebar is collapsed or closed,
   alongside the navigation toggle, store, Vibe code, and data chip.

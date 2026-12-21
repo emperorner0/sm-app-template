@@ -29,8 +29,8 @@ function periodCounts(condition: string, name: string) {
 /**
  * One row per touch with what the reasons read: whether it is the purchase, its channel and whether that
  * channel is a valid touch, and its tags. A touch is `unmatched` when no channel rule matched it, (other),
- * though it carries a UTM source or medium or a referrer. A mapped visit may be ineligible
- * because of its channel, event or page.
+ * though it carries a UTM source or medium or a referrer; `excluded` when it has a channel the models leave
+ * out, such as brand search.
  */
 function touchesSql(journeys: string) {
   return `touches AS (
@@ -53,7 +53,7 @@ FROM touches
 
 /**
  * One row per tracked purchase: its tracking source and date, what each dimension can attribute, whether it
- * recorded any touch besides the purchase, and why it cannot be credited to a channel when it cannot. The
+ * has a visit before the purchase, and why it cannot be credited to a channel when it cannot. The
  * reasons apply in UNCREDITED_REASONS order, so every purchase has one.
  */
 function purchasesSql() {
@@ -69,7 +69,7 @@ SELECT order_key, MAX(IF(is_purchase, source_system, NULL)) AS source_system,
      IF(utm_source IS NULL AND utm_medium IS NULL, CONCAT('Referrer ', referrer),
        CONCAT(IFNULL(utm_source, '(none)'), ' / ', IFNULL(utm_medium, '(none)'))), NULL)) AS unmatched_visit,
    MIN(IF(NOT is_purchase AND excluded, channel, NULL)) AS excluded_visit,
- COUNTIF(NOT is_purchase) > 0 AS multi_touch,
+ COUNTIF(NOT is_purchase) > 0 AS visited,
  CASE WHEN IFNULL(LOGICAL_OR(is_purchase AND sm_is_purchase_attributable_by.marketing_channels), FALSE) THEN 'creditable'
   WHEN COUNTIF(NOT is_purchase) = 0 THEN 'purchase_only'
   WHEN LOGICAL_OR(NOT is_purchase AND channel_touch) THEN 'email_sms_only'
@@ -94,7 +94,7 @@ SELECT DATE(o.order_processed_at_local_datetime) AS order_date, ${orderDetails},
  p.order_key IS NOT NULL AS tracked, p.source_system, p.purchase_date,
  ${MTA_DIMENSIONS.map(({ value }) => `IFNULL(p.by_${value}, FALSE) AS by_${value}`).join(", ")},
  CASE p.reason WHEN 'unmatched_tags' THEN p.unmatched_visit WHEN 'excluded_channel' THEN p.excluded_visit END AS visit,
- IFNULL(p.multi_touch, FALSE) AS multi_touch, IFNULL(p.reason, 'not_tracked') AS reason
+ IFNULL(p.visited, FALSE) AS visited, IFNULL(p.reason, 'not_tracked') AS reason
 FROM ${orders} AS o LEFT JOIN purchases AS p ON p.order_key = o.sm_order_key
 WHERE o.sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("o.order_processed_at_local_datetime")} AND ${segmentSql}
 ), orders AS (
@@ -125,7 +125,7 @@ function measures() {
     periodCounts("TRUE", "orders"),
     periodCounts("tracked", "tracked_orders"),
     periodCounts("reason = 'creditable'", "creditable"),
-    periodCounts("multi_touch", "multi_touch"),
+    periodCounts("visited", "visited"),
     PERIODS.map(([prefix, window]) => `COUNTIF((${orderPeriods[window]}) AND renewal) AS ${prefix}renewal_orders`).join(
       ",\n ",
     ),

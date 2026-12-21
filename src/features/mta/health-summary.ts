@@ -1,5 +1,6 @@
 /** Attribution health's rows arranged for its sections. Pure, so the sample's and the warehouse's read alike. */
 import { decimalToNumber, ratio, sumDecimals } from "@/lib/data/decimal";
+import { narrowed, orderScope } from "@/lib/attribution-scope";
 import { datesInRange, single, withParams, type DateRange, type SearchParams } from "@/lib/filters";
 import {
   MAX_TAGS_PER_REASON,
@@ -40,8 +41,9 @@ export const shareOf = (part: bigint | null, whole: bigint | null) =>
 
 /** The reasons orders cannot be credited to a channel, largest first. */
 export function uncreditedRows(total: Health) {
-  return UNCREDITED_REASONS.map(({ value, label }) => ({
+  return UNCREDITED_REASONS.map(({ value, group, label }) => ({
     value,
+    group,
     label,
     orders: total[value],
     revenue: total[`${value}_revenue`],
@@ -177,18 +179,19 @@ export function leftOutRenewals(rows: readonly Health[], renewals: "exclude" | "
 }
 
 /**
- * The way out of an empty selection: with renewals left out, adding them back; otherwise the last 90
- * days, unless that is already the selection.
+ * The way out of an empty selection: adding back the renewals it left out, when `rows` counted any; then
+ * dropping the order filters that narrow it; then wider dates.
  */
-
-export function emptyAction(
-  pathname: string,
-  params: SearchParams,
-  renewals: "exclude" | "include",
-  rows: readonly Health[],
-) {
-  if (leftOutRenewals(rows, renewals) > 0n)
+export function emptyAction(pathname: string, params: SearchParams, rows: readonly Health[] = []) {
+  const scope = orderScope(params);
+  if (leftOutRenewals(rows, scope.renewals) > 0n)
     return { href: withParams(pathname, params, { renewals: "include" }), label: "Include subscription renewals" };
+  const active = narrowed(scope);
+  if (active.length > 0)
+    return {
+      href: withParams(pathname, params, { ...Object.fromEntries(active.map((key) => [key, null])), reason: null }),
+      label: "Reset order filters",
+    };
   return widerDates(pathname, params);
 }
 

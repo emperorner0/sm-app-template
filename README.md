@@ -108,25 +108,27 @@ warehouse results. Appearance (light, dark or system) is at the foot of the side
 Every report keeps its own filters under one **Filters** button that says what
 is applied.
 
-| Report                 | Start with this question                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------ |
-| **Overview**           | How did revenue, orders, and spend change, and which channels moved?                 |
-| **Today (Live)**       | How is today going so far, against the same hours yesterday or last week?            |
-| **Performance tables** | How do business metrics and platform totals compare by day, week or month?           |
-| **All stores**         | Which stores are growing, and which need a look?                                     |
-| **Paid marketing**     | Where is spend going, and what returns do platforms report?                          |
-| **Creatives**          | Which ads are delivering, at what cost, and how do they compare side by side?        |
-| **Products**           | Which products and variants drive sales, and which gained or declined?               |
-| **Retention**          | How do customers from each cohort return over time?                                  |
-| **Geography**          | Where are valid-order sales happening, and which shipping destinations are changing? |
-| **Orders**             | What happened with a particular order, and why was it attributed where it was?       |
-| **Subscriptions**      | How are active subscriptions, starts and cancellations changing?                     |
-| **Inventory**          | Which items have the least stock, and where are the remaining units?                 |
-| **Customer service**   | When do tickets arrive, and which open tickets are oldest?                           |
-| **Order journeys**     | Which channels start and finish orders, and which orders have no primary channel?    |
-| **Fulfillment**        | Which outstanding Shopify orders have been waiting longest?                          |
-| **Explore your data**  | What do these metrics mean, where do they appear, and which evidence is available?   |
-| **Templates**          | Which report answers a common question, and is it ready for this store?              |
+| Report                      | Start with this question                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| **Overview**                | How did revenue, orders, and spend change, and which channels moved?                 |
+| **Today (Live)**            | How is today going so far, against the same hours yesterday or last week?            |
+| **Performance tables**      | How do business metrics and platform totals compare by day, week or month?           |
+| **All stores**              | Which stores are growing, and which need a look?                                     |
+| **Paid marketing**          | Where is spend going, and what returns do platforms report?                          |
+| **Creatives**               | Which ads are delivering, at what cost, and how do they compare side by side?        |
+| **Products**                | Which products and variants drive sales, and which gained or declined?               |
+| **Retention**               | How do customers from each cohort return over time?                                  |
+| **Geography**               | Where are valid-order sales happening, and which shipping destinations are changing? |
+| **Orders**                  | What happened with a particular order, and why was it attributed where it was?       |
+| **Subscriptions**           | How are active subscriptions, starts and cancellations changing?                     |
+| **Inventory**               | Which items have the least stock, and where are the remaining units?                 |
+| **Customer service**        | When do tickets arrive, and which open tickets are oldest?                           |
+| **Order journeys**          | Which channels start and finish orders, and which orders have no primary channel?    |
+| **Multi-touch attribution** | How does each attribution model credit your channels, campaigns and ads?             |
+| **Attribution health**      | Which orders can attribution credit, and why not the rest?                           |
+| **Fulfillment**             | Which outstanding Shopify orders have been waiting longest?                          |
+| **Explore your data**       | What do these metrics mean, where do they appear, and which evidence is available?   |
+| **Templates**               | Which report answers a common question, and is it ready for this store?              |
 
 [What each report counts](docs/reports.md) covers the sources it needs, its
 populations and date bases, and its known limits.

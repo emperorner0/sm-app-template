@@ -55,14 +55,14 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - name: Execute the commerce sections' SQL on DuckDB
-        # A copy that removed the commerce example has no SQL to run (docs/removing-the-example.md).
-        if: hashFiles('tests/test_commerce_sql.py') != ''
+      - name: Execute the commerce and attribution SQL on DuckDB
+        # A copy that removed both examples has no SQL to run (docs/removing-the-example.md).
+        if: hashFiles('tests/test_*_sql.py') != ''
         run: |
           pnpm install --frozen-lockfile
           python3 -m venv "$RUNNER_TEMP/sql-check"
           "$RUNNER_TEMP/sql-check/bin/pip" install uv==0.13.8
-          "$RUNNER_TEMP/sql-check/bin/uv" run --script tests/test_commerce_sql.py
+          for check in tests/test_*_sql.py; do "$RUNNER_TEMP/sql-check/bin/uv" run --script "$check"; done
 
   build:
     name: Builds, secret isolation, and Worker smoke

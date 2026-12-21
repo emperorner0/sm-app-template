@@ -134,7 +134,6 @@ the browser.
   assets each, including creatives without delivery in the selected dates. While
   that view is open the sidebar lists **Creative assets** under Creatives
   (`subpages` in `app.config.ts`), and **Creatives** returns to performance.
-  the daily performance table.
 
 Platform models, attribution windows and conversion events are unknown unless you
 verify them.
@@ -343,73 +342,96 @@ its purchase attributable by marketing channel
 (`sm_is_purchase_attributable_by.marketing_channels`), the same count as that row
 of the coverage table.
 
-Subscription renewals (a repeat order that is a recurring subscription order,
-Order journeys' **Repeat recurring**; an order missing either field is not one)
-are left out by default, because on a subscription store they are most orders and
-usually record only the purchase. **Include renewals** adds them back
-(`renewals=include`). Selecting Recurring automatically includes renewals.
-The two reports carry the order filters between them. Purchase sequence,
-subscription type and mixed carts are independent. Search the survey answer,
-referral domain or order landing page by substring. Inspect or exclude
-`(none) / (none)`, `(direct) / (none)` and campaign `(not set)` on the order.
-A campaign can overlap either source / medium, so excluding all three removes
-an order once.
+**Filters** (`src/features/mta/scope-controls.tsx`) chooses the orders and lists
+the choices in force while it is closed. The two reports carry them between
+them. Subscription renewals (a repeat order that is a recurring subscription
+order, Order journeys' **Repeat recurring**; an order missing either field is
+not one) are left out by default, because on a subscription store they are most
+orders and usually record only the purchase. Attribution health names how many it
+left out and offers to include them (`renewals=include`). Choosing Recurring
+includes them. Purchase sequence, subscription type, mixed carts and survey
+answers are independent. The text filters match part of the survey answer,
+referral domain or order landing page. Inspect or exclude `(none) / (none)`,
+`(direct) / (none)` and campaign `(not set)` on the order; a campaign can overlap
+either source / medium, so **Exclude all three** (Multi-touch attribution only)
+removes an order once. A choice that would contradict another clears it, and a
+section with nothing to show offers to reset the order filters before it offers
+wider dates.
 
 **Compare order sources** compares the single priority-1 marketing channel in
 `fct_order_attribution_signals` with the channel that received last-touch credit.
-The first touch provides context. Orders without one clear last touch count
-separately first, including incomplete and conflicting journeys. The remaining orders have a missing or ambiguous winner, a match or a
-disagreement. Each group shows its full count and net revenue with up to 25
-recent examples. Selecting a Health reason also shows up to 25 orders with
-a next step. The visit example shows one unmatched tag or excluded channel
-alongside the order's own source and medium. Open a live order to see its
-attribution evidence.
+The first touch provides context. Each order counts in the first group that
+applies:
 
-- **The sentence over the cards** ties them together: of the orders, how many
-  have a tracked journey and how many can be credited to a channel; the rest,
-  with those that have no tracked journey, link to the reasons.
-- **Orders tracked**, **Creditable to a channel** and **More than one touch**
-  (a tracked journey with any row besides the purchase) are shares of the orders.
-  These three and order revenue compare with the selected comparison periods;
-  higher shares are better, revenue is neutral. A share's change is in
-  percentage points (40% to 50% is +10.00 pts), on the card and in its details.
+- **No journey credit**: the journey has no single credited last touch; it is
+  missing, incomplete or conflicting.
+- **No clear order source**: the winner is missing or ambiguous.
+- **Same channel**: the two match.
+- **Order source the models don't credit**: they differ, and no journey in the
+  selected dates, whatever the order filters, credits the order source with a
+  last touch, so the two could not have matched. Brand search, email and survey
+  answers usually fall here. The rule reads the journeys; it holds no channel
+  list.
+- **Different channel**: they differ, and the models credit both.
+
+Each group shows its full count and net revenue with up to 25 recent examples.
+Selecting a Health reason also shows up to 25 orders with a next step. The visit
+example shows one unmatched tag or excluded channel alongside the order's own
+source and medium. Open a live order to read **Why attributed here?**.
+
+- **Orders tracked**, **With a visit before purchase** (a tracked journey with any
+  row besides the purchase) and **Creditable to a channel** are shares of the
+  orders. These three and order revenue compare
+  with the selected comparison periods; higher shares are better, revenue is
+  neutral. A share's change is in percentage points (40% to 50% is +10.00 pts),
+  on the card and in its details.
 - **Tracked orders by day**: one line per tracking source (the top seven and
   the rest as one when there are more than eight). A source with none on a day
-  others have is 0; a day with none at all is a gap.
+  others have is 0; a day with none at all is a gap. The journeys table keeps one
+  source per order, the most complete journey when several tools recorded the
+  purchase, so a source can fall because another recorded more.
 - **What attribution can credit**: per breakdown, the share of orders it can
   credit, with those orders and their revenue. An order can count in several
   rows. Each row opens that breakdown on Multi-touch attribution.
 - **Why orders cannot be credited to a channel**: every order not creditable
-  falls in the first reason that applies: no tracked journey; only the purchase
-  was recorded; email or SMS with no creditable channel touch (valid for the
-  all-channels rule, `is_valid_touch.marketing_channel_all`, but not the
-  non-brand rule); a touch is tagged (a UTM source or medium, or a referrer) but
-  no channel rule matched it (`(other)`), a visit was excluded by channel,
-  event or page, or its touches are untagged. An order that fits
-  several reasons counts under the first, so its later tags are not listed. Tags compare
-  trimmed and lower-cased, and an empty or `(not set)` value is no tag. The
-  reasons and the creditable orders add up to the orders, and so does their
-  revenue. Beneath, **Tags behind** each of the two tagged reasons lists its
-  tags (source / medium, or the referrer when the touch had no UTM, spelled as
-  most often recorded) with their orders and revenue, the 25 with the most
-  orders and how many there are. An order with several tags is under each.
-  **Ask SourceMedium to review these tags** is a request to copy listing the
-  unmatched UTM tags; referrers are left out, since they are often post-purchase
-  or subscription apps. It sends nothing.
-- **Tracking sources**: tracked orders, revenue and each source's creditable and
-  multi-touch shares, then one row for orders with no tracked journey.
-- **Ad spend attribution can see** (its own section, gated on the ad table):
-  Online DTC spend from `rpt_ad_attribution_performance_daily` by
-  `waterfall_level`, and the share on rows whose first-touch, linear or
-  last-touch conversions, summed per ad or lowest id over the dates, are above
-  zero.
+  falls in the first reason that applies, and the reasons are listed in two
+  tables. **Worth checking** can point to a tracking or tagging problem: no
+  tracked journey; no qualifying visit (the purchase, and no visit before it the
+  models can read); tagged (a UTM source or medium, or a referrer) but no channel
+  rule matched (`(other)`); or only untagged visits. **Not credited by design**
+  is how the channel models work: email or SMS with no creditable channel touch
+  (valid for the all-channels rule, `is_valid_touch.marketing_channel_all`, but
+  not the non-brand rule), or a visit from a channel the models never credit,
+  such as brand search. An order that fits several reasons counts under the
+  first, so its later tags are not listed. Tags compare trimmed and lower-cased,
+  and an empty or `(not set)` value is no tag. The reasons and the creditable
+  orders add up to the orders, and so does their revenue. Beneath, **Tags
+  behind** each of the two tagged reasons lists its tags (source / medium, or the
+  referrer when the touch had no UTM, spelled as most often recorded) with their
+  orders and revenue, the 25 with the most orders and how many there are. An
+  order with several tags is under each. **Ask SourceMedium to review these
+  tags** is a request to copy listing the unmatched UTM tags; referrers are left
+  out, since they are often post-purchase or subscription apps. It sends nothing.
+- **Tracking sources**: orders, revenue and each source's shares with a visit
+  before purchase and creditable, then one row for orders with no tracked journey.
+- **Ad spend attribution can see** (its own section, gated on the ad table; order
+  filters do not apply): Online DTC spend from
+  `rpt_ad_attribution_performance_daily` by `waterfall_level`, and the share on
+  rows whose first-touch, linear or last-touch conversions, summed per ad or
+  lowest id over the dates, are above zero.
 
 **Break down by** and the minimum below it (**Channels involved**, **Campaigns
 involved** and so on, named for the breakdown), on Credit by model, choose the
 creditable purchases: those the dimension can credit, with a single purchase
 event, that touched at least that many distinct values. **Credit by model**, its depth table and **Days
-to conversion** all count that one population, so their purchases agree. Each
-model divides the same revenue, so do not add the columns. Last-touch credit can
+to conversion** all count that one population, so their purchases agree. A
+purchase that involved one value (one channel, say) gives it the same credit in
+every model, so **Models can differ** counts the purchases that involved two or
+more. **First to last
+change** is last-touch revenue less first-touch revenue: above zero, the row
+closes more than it opens. Campaign, ad group and ad credit a touch only when it
+matches an ID the ad platforms report. Each model divides the same revenue, so do
+not add the columns. Last-touch credit can
 reach purchases the dimension cannot otherwise credit; this view leaves those
 out, so its last-touch totals can be lower than the ad report's. Linear credit
 and platform revenue are FLOAT64. Lists show up to 100 values; above that, they

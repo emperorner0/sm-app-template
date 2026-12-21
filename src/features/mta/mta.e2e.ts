@@ -7,10 +7,10 @@ test("Multi-touch attribution shows each section and follows the model dimension
   await page.goto(PAGE);
   await expect(page.getByRole("heading", { name: "Multi-touch attribution", exact: true })).toBeVisible();
   // Credit leads; the coverage behind it has its own report.
-  const headings = ["Credit by model: marketing channel", "Days to conversion", "Ad creatives"];
+  const headings = ["Credit by model: marketing channel", "Ad creatives", "Days to conversion"];
   await expect(page.locator("#report h2")).toHaveText(headings);
-  // Order filters and breakdowns are visible on the report.
-  await expect(page.getByRole("button", { name: /^Filters/ })).toHaveCount(0);
+  // The order filters fold behind the same button as every report's, which says what is applied.
+  await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAccessibleName(/Renewals left out/);
   const breakdown = page.getByRole("navigation", { name: "Break down by" });
   await expect(breakdown.getByRole("link", { name: "Marketing channel" })).toHaveAttribute("aria-current", "true");
   await expect(page.getByText("Creditable purchases", { exact: true })).toBeVisible();
@@ -100,7 +100,7 @@ test("Attribution health leads with compared shares, then explains what attribut
   await page.goto(health);
   await expect(page.getByRole("heading", { name: "Attribution health", exact: true, level: 1 })).toBeVisible();
   const cards = page.getByRole("region", { name: "Attribution health totals" });
-  for (const label of ["Orders tracked", "Creditable to a channel", "More than one touch", "Order revenue"])
+  for (const label of ["Orders tracked", "With a visit before purchase", "Creditable to a channel", "Order revenue"])
     await expect(cards.getByText(label, { exact: true })).toBeVisible();
   // Each card compares with the default comparison periods.
   await expect(cards.locator('[data-slot="kpi-comparison"]').first()).toBeVisible();
@@ -111,23 +111,27 @@ test("Attribution health leads with compared shares, then explains what attribut
     "Tracking sources",
     "Ad spend attribution can see",
   ]);
-  const reasons = page.getByRole("table", { name: "Orders not creditable to a channel by reason" });
+  const reasons = page.getByRole("table", { name: "Orders not creditable to a channel: worth checking" });
   await expect(reasons).toBeVisible();
-  // The sentence over the cards leads to the reasons, and renewals are left out until included.
-  const sentence = page.getByText(/^Of [\d,]+ orders, [\d,]+ have a tracked journey/);
-  await expect(sentence).toContainText("subscription renewals are left out.");
-  await sentence.getByRole("link", { name: "see why" }).click();
+  await expect(
+    page.getByRole("table", { name: "Orders not creditable to a channel: not credited by design" }),
+  ).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Attribution health report sections" })
+    .getByRole("link", { name: "Why orders cannot be credited to a channel" })
+    .click();
   await expect(page).toHaveURL(/#reasons$/);
   await expect(page.getByRole("table", { name: "Tags behind Tagged, but no channel rule matches" })).toBeVisible();
   await page.getByRole("button", { name: "Copy request" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Shopify / Web");
   const excluded = await reasons.getByRole("row").count();
-  const scope = page.getByRole("navigation", { name: "Subscription renewals" });
-  await scope.getByRole("link", { name: "Include renewals" }).click();
+  // Renewals are left out until included, from the note that counts them or from the filters.
+  const left = page.getByText(/^[\d,]+ subscription renewals are left out\./);
+  await left.getByRole("link", { name: "Include them" }).click();
   await expect(page).toHaveURL((url) => url.searchParams.get("renewals") === "include");
-  await expect(scope.getByRole("link", { name: "Include renewals" })).toHaveAttribute("aria-current", "true");
-  await expect(page.getByText(/^Of [\d,]+ orders/)).toContainText("Includes ");
+  await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAccessibleName(/Renewals included/);
+  await expect(left).toHaveCount(0);
   expect(await reasons.getByRole("row").count()).toBe(excluded);
   await expect(page.getByRole("table", { name: "Online DTC ad spend by reporting level" })).toBeVisible();
   await expect(
@@ -152,6 +156,7 @@ test("Attribution health leads with compared shares, then explains what attribut
 
 test("keeps the selected orders between models, Compare and Health, including on a phone", async ({ page }) => {
   await page.goto(PAGE);
+  await page.getByRole("button", { name: /^Filters/ }).click();
   await page.getByLabel("Purchase", { exact: true }).selectOption("repeat");
   await expect(page).toHaveURL(/purchase=repeat/);
   await page.getByLabel("Subscription", { exact: true }).selectOption("first");
@@ -172,7 +177,10 @@ test("keeps the selected orders between models, Compare and Health, including on
   await expect(page.getByRole("heading", { name: "No journey credit" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Orders by comparison" })).toBeVisible();
   expect(requests).toEqual([]);
-  await expect(page.getByRole("link", { name: "Include renewals" })).toHaveAttribute("href", /group=uncredited/);
+  // Changing the orders keeps the chosen group.
+  await page.getByLabel("Subscription renewals", { exact: true }).selectOption("include");
+  await expect(page).toHaveURL(/renewals=include/);
+  await expect(page).toHaveURL(/group=uncredited/);
   await expectNoSeriousA11yViolations(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page
@@ -180,11 +188,14 @@ test("keeps the selected orders between models, Compare and Health, including on
     .getByRole("link", { name: "Attribution health", exact: true })
     .click();
   await expect(page.getByRole("heading", { name: "Attribution health", exact: true })).toBeVisible();
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  await expect(filters).toHaveAccessibleName(/Purchase: Repeat order.*Subscription: First subscription/);
+  await filters.click();
   await expect(page.getByLabel("Purchase", { exact: true })).toHaveValue("repeat");
-  await expect(page.getByLabel("Subscription", { exact: true })).toHaveValue("first");
-  await page.getByRole("button", { name: "Restore all three" }).click();
-  await expect(page).toHaveURL((url) => url.pathname === "/attribution-health" && !url.searchParams.has("direct"));
-  await expect(page.getByLabel("(direct) / (none)", { exact: true })).toHaveValue("all");
+  // Untagged orders are what Health explains, so it has no shortcut that leaves them all out.
+  await expect(page.getByRole("button", { name: /all three/ })).toHaveCount(0);
+  await page.getByLabel("(direct) / (none)", { exact: true }).selectOption("all");
+  await expect(filters).not.toHaveAccessibleName(/Without \(direct\)/);
   await page.getByRole("link", { name: "Email or SMS, no creditable channel" }).click();
   await expect(page.getByText(/Review Email & SMS credit first/)).toBeVisible();
   await expect(page.getByRole("table", { name: "Orders behind this reason" })).toBeVisible();
@@ -194,18 +205,19 @@ test("keeps the selected orders between models, Compare and Health, including on
 test("lets a customer recover from an empty order search", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(PAGE);
-  await page.getByRole("button", { name: /More filters · Cart/ }).click();
-  await page.getByText(/^Zero-party attribution, referral/).click();
+  await page.getByRole("button", { name: /^Filters/ }).click();
   await page.getByRole("searchbox", { name: "Referral domain" }).fill("NoMatches.example");
-  await page.getByRole("button", { name: "Apply filters" }).click();
+  await page.getByRole("button", { name: "Apply text" }).click();
   await expect(page).toHaveURL(/referrer=NoMatches.example/);
   const context = page.locator("main [data-agent-page]");
   await expect(context).toHaveAttribute("data-agent-page", /Referral domain search/);
   await expect(context).not.toHaveAttribute("data-agent-page", /NoMatches/);
   await page.getByRole("link", { name: "Compare order sources" }).click();
-  await expect(page.getByText(/No orders in this selection/)).toBeVisible();
-  await expect(page.getByRole("searchbox", { name: "Referral domain" })).toHaveValue("NoMatches.example");
-  await page.getByRole("button", { name: "Reset order filters" }).click();
+  await expect(page.getByText("No valid Online DTC orders match these dates and filters.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAccessibleName(
+    /Referral domain: NoMatches.example/,
+  );
+  await page.getByRole("link", { name: "Reset order filters" }).click();
   await expect(page.getByRole("table", { name: "Orders by comparison" })).toBeVisible();
   await expect(page).not.toHaveURL(/referrer=/);
 });

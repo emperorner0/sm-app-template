@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { ReportPage } from "@/components/shell/report-page";
 import { DataRegion, type RegionMissing } from "@/components/patterns/data-region";
 import { EmptyState, LoadingState } from "@/components/patterns/data-states";
+import { AnchoredReportBody } from "@/components/patterns/anchored-report-body";
+import { JumpLinks } from "@/components/patterns/jump-links";
 import { RelatedReports } from "@/components/patterns/related-reports";
 import { SectionBoundary } from "@/components/patterns/section-boundary";
 import { SectionHeader } from "@/components/patterns/section-header";
@@ -24,8 +26,8 @@ import {
   HealthSources,
   ReasonTags,
   HealthSpend,
-  HealthSummary,
   HealthTrend,
+  LeftOutRenewals,
 } from "./health-sections";
 import { emptyAction, leftOutRenewals, splitHealth, supportRequest, widerDates } from "./health-summary";
 
@@ -37,7 +39,7 @@ const HEADINGS = {
   coverage: "What attribution can credit",
   reasons: "Why orders cannot be credited to a channel",
   sources: "Tracking sources",
-  spend: "Ad spend attribution can see",
+  "health-spend": "Ad spend attribution can see",
 } as const;
 
 type Money = ReturnType<typeof formatMoneyIn>;
@@ -88,54 +90,69 @@ function JourneySections({
   const tagged = parts.total.unmatched_tags + parts.total.excluded_channel > 0n;
   return (
     <>
-      <HealthSummary total={parts.total} renewals={filters.renewals} />
       <HealthHeadline total={parts.total} plan={plan} changes={changes} money={money} />
-      <SectionBoundary heading={HEADINGS.trend}>
-        <HealthTrend parts={parts} range={filters.range} />
-      </SectionBoundary>
-      <SectionBoundary heading={HEADINGS.coverage}>
-        <HealthCoverage total={parts.total} money={money} creditHref={creditHref} selected={selected} />
-      </SectionBoundary>
-      <SectionBoundary heading={HEADINGS.reasons}>
-        <HealthReasons
-          total={parts.total}
-          money={money}
-          reasonHref={(key) => withParams(PATHNAME, params, { reason: key }) + "#reason-detail"}
-        >
-          {reason && (
-            <div id="reason-detail" className="flex scroll-mt-20 flex-col gap-2">
-              <h3 className="font-medium">
-                {reason.label} · {formatCount(parts.total[reason.value])}{" "}
-                {parts.total[reason.value] === 1n ? "order" : "orders"}
-              </h3>
-              <p className="text-sm">{NEXT_STEP[reason.value]}</p>
-              <SectionBoundary key={reason.value} heading="Affected orders">
-                <Suspense fallback={<LoadingState variant="table" label="Loading affected orders" />}>
-                  <DataRegion
-                    timestamp={timeZone}
-                    showSampleTimestamp={false}
-                    load={() => getExamples(filters, reason.value)}
-                    isEmpty={(rows) => rows.length === 0}
-                    emptyMessage="No matching orders under these filters."
-                  >
-                    {(rows) => <EvidenceTable params={params} rows={rows} money={money} />}
-                  </DataRegion>
+      <LeftOutRenewals
+        count={leftOutRenewals(rows, filters.renewals)}
+        href={withParams(PATHNAME, params, { renewals: "include" })}
+      />
+      <JumpLinks
+        report="Attribution health"
+        sections={Object.entries(HEADINGS).map(([id, title]) => ({ id, title }))}
+      />
+      <section id="trend">
+        <SectionBoundary heading={HEADINGS.trend}>
+          <HealthTrend parts={parts} range={filters.range} />
+        </SectionBoundary>
+      </section>
+      <section id="coverage">
+        <SectionBoundary heading={HEADINGS.coverage}>
+          <HealthCoverage total={parts.total} money={money} creditHref={creditHref} selected={selected} />
+        </SectionBoundary>
+      </section>
+      <section id="reasons">
+        <SectionBoundary heading={HEADINGS.reasons}>
+          <HealthReasons
+            total={parts.total}
+            money={money}
+            reasonHref={(key) => withParams(PATHNAME, params, { reason: key }) + "#reason-detail"}
+          >
+            {reason && (
+              <div id="reason-detail" className="flex scroll-mt-20 flex-col gap-2">
+                <h3 className="font-medium">
+                  {reason.label} · {formatCount(parts.total[reason.value])}{" "}
+                  {parts.total[reason.value] === 1n ? "order" : "orders"}
+                </h3>
+                <p className="text-sm">{NEXT_STEP[reason.value]}</p>
+                <SectionBoundary key={reason.value} heading="Affected orders">
+                  <Suspense fallback={<LoadingState variant="table" label="Loading affected orders" />}>
+                    <DataRegion
+                      timestamp={timeZone}
+                      showSampleTimestamp={false}
+                      load={() => getExamples(filters, reason.value)}
+                      isEmpty={(rows) => rows.length === 0}
+                      emptyMessage="No matching orders under these filters."
+                    >
+                      {(rows) => <EvidenceTable params={params} rows={rows} money={money} />}
+                    </DataRegion>
+                  </Suspense>
+                </SectionBoundary>
+              </div>
+            )}
+            {tagged && (
+              <SectionBoundary heading="Tags behind these reasons">
+                <Suspense fallback={<LoadingState variant="table" label="Loading tags" />}>
+                  <ReasonTagsRegion filters={filters} money={money} />
                 </Suspense>
               </SectionBoundary>
-            </div>
-          )}
-          {tagged && (
-            <SectionBoundary heading="Tags behind these reasons">
-              <Suspense fallback={<LoadingState variant="table" label="Loading tags" />}>
-                <ReasonTagsRegion filters={filters} money={money} />
-              </Suspense>
-            </SectionBoundary>
-          )}
-        </HealthReasons>
-      </SectionBoundary>
-      <SectionBoundary heading={HEADINGS.sources}>
-        <HealthSources parts={parts} money={money} />
-      </SectionBoundary>
+            )}
+          </HealthReasons>
+        </SectionBoundary>
+      </section>
+      <section id="sources">
+        <SectionBoundary heading={HEADINGS.sources}>
+          <HealthSources parts={parts} money={money} />
+        </SectionBoundary>
+      </section>
     </>
   );
 }
@@ -143,13 +160,10 @@ function JourneySections({
 type Region = Context & {
   timeZone: string;
   missing: Promise<RegionMissing | null> | undefined;
-  wider: ReturnType<typeof widerDates>;
-  /** The way out of an empty selection, which can depend on the renewals it left out. */
-  empty: (rows: readonly Health[]) => ReturnType<typeof emptyAction>;
 };
 
 /** The journeys sections: one query, keyed by the dates and both comparison periods it reads. */
-function HealthRegion({ filters, plan, timeZone, missing, empty, ...rest }: Region) {
+function HealthRegion({ filters, plan, timeZone, missing, ...rest }: Region) {
   const emptyMessage =
     filters.renewals === "exclude"
       ? "No valid Online DTC orders match these filters with renewals excluded."
@@ -166,11 +180,11 @@ function HealthRegion({ filters, plan, timeZone, missing, empty, ...rest }: Regi
             // With no orders but renewals left out, the way out is to add them back, which only the rows can say.
             isEmpty={(rows) => splitHealth(rows) === null && leftOutRenewals(rows, filters.renewals) === 0n}
             emptyMessage={emptyMessage}
-            emptyAction={rest.wider}
+            emptyAction={emptyAction(PATHNAME, rest.params)}
           >
             {(rows) =>
               splitHealth(rows) === null ? (
-                <EmptyState message={emptyMessage} action={empty(rows)} />
+                <EmptyState message={emptyMessage} action={emptyAction(PATHNAME, rest.params, rows)} />
               ) : (
                 <JourneySections timeZone={timeZone} rows={rows} filters={filters} plan={plan} {...rest} />
               )
@@ -183,10 +197,13 @@ function HealthRegion({ filters, plan, timeZone, missing, empty, ...rest }: Regi
 }
 
 /** Ad spend, gated on the ad table on its own, so a store without it still gets the rest. */
-function SpendRegion({ filters, money, timeZone, missing, wider }: Region) {
+function SpendRegion({ params, filters, money, timeZone, missing }: Region) {
   return (
     <section id="health-spend" className="flex flex-col gap-3">
-      <SectionHeader title={HEADINGS.spend} description="Online DTC ad spend by the level it is reported at." />
+      <SectionHeader
+        title={HEADINGS["health-spend"]}
+        description="Online DTC ad spend by the level it is reported at. Order filters do not apply."
+      />
       <SectionBoundary key={JSON.stringify({ storeId: filters.storeId, range: filters.range })}>
         <Suspense fallback={<LoadingState variant="table" label="Loading ad spend" />}>
           <DataRegion
@@ -195,7 +212,7 @@ function SpendRegion({ filters, money, timeZone, missing, wider }: Region) {
             load={() => getSpend(filters)}
             isEmpty={(rows) => rows.length === 0}
             emptyMessage="No Online DTC ad spend in these dates."
-            emptyAction={wider}
+            emptyAction={widerDates(PATHNAME, params)}
           >
             {(rows) => <HealthSpend rows={rows} money={money} />}
           </DataRegion>
@@ -252,19 +269,14 @@ export default async function AttributionHealthPage({ searchParams }: { searchPa
           creditHref: (dimension: string) =>
             reportLink("/multi-touch-attribution", applied, { ...scopeParams(scope), dimension }),
           selected,
-          wider: widerDates(PATHNAME, applied),
-          empty: (rows: readonly Health[]) => emptyAction(PATHNAME, applied, renewals, rows),
         };
         return (
-          <>
+          <AnchoredReportBody>
             <RelatedReports reports={relatedAttributionReports(PATHNAME, applied, selected)} />
-            <ScopeControls scope={scope} pathname={PATHNAME} params={applied} />
+            <ScopeControls scope={scope} />
             <HealthRegion {...region} missing={missingSection?.("health", "Attribution health")} />
-            <p className="text-sm text-muted-foreground">
-              Ad spend covers all Online DTC activity for these dates. Order filters do not apply.
-            </p>
-            <SpendRegion {...region} missing={missingSection?.("health-spend", HEADINGS.spend)} />
-          </>
+            <SpendRegion {...region} missing={missingSection?.("health-spend", HEADINGS["health-spend"])} />
+          </AnchoredReportBody>
         );
       }}
     </ReportPage>

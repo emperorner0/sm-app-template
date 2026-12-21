@@ -156,11 +156,11 @@ signals, Shopify fulfillment orders) are bounded with `utcNear` and `utcSince`
 in `src/features/commerce/bigquery.ts`. A local date is within a day of the UTC
 one, so they widen the store-local range by a day, and further where a record
 can come before what it belongs to: a ticket's reply is read from messages
-created up to two days before the period. `tests/test_commerce_sql.py` lists each
-history table's bounding columns and fails on a commerce read that bounds none;
+created up to two days before the period. `tests/sql_harness.py` lists each
+history table's bounding columns, and the SQL tests fail on a read that bounds none;
 the reads that creation time cannot bound (open subscriptions and tickets,
 tickets closed or charges processed long after creation, subscriber cohorts) are
-listed there by view.
+listed by view in `tests/test_commerce_sql.py`.
 
 ## Writing a query
 

@@ -60,6 +60,11 @@ delete `contracts/demo-media-v1/` and `tests/static/demo-media.test.ts` too.
 `commerce` owns Subscriptions, Inventory, Fulfillment, Customer service and Order journeys: five
 routes over one feature folder. Remove `src/features/commerce/`, the five route folders, their
 `nav` entries, `tests/unit/commerce-*.test.ts`, `tests/helpers/commerce-statements.ts` and
-`tests/test_commerce_sql.py` together (CI and `pnpm check` skip the SQL run once that file is gone).
+`tests/test_commerce_sql.py` together (CI and `pnpm check` skip a SQL run once its file is gone).
 `src/lib/data/module-readiness.test.ts` and `e2e/phone.spec.ts` use these entries as examples of
 gated sections; point them at your own gated report.
+
+`mta` owns Multi-touch attribution and Attribution health: two routes over one feature folder. Remove
+`src/features/mta/`, the two route folders, their `nav` entries, `tests/unit/mta-sql-statements.test.ts` and `tests/test_mta_sql.py` together. The
+other attribution reports stop linking to them once the entries are gone. Remove `tests/sql_harness.py` only
+when `commerce` goes too.

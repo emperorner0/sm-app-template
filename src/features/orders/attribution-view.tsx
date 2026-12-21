@@ -1,3 +1,4 @@
+import { EvidenceHeading } from "./evidence-heading";
 import { formatCount, formatLabel } from "@/lib/format";
 import { orderAnswers, signalGroup, type Answer, type OrderAttribution } from "./attribution";
 
@@ -62,9 +63,7 @@ function OrderAnswers({ data }: { data: OrderAttribution }) {
 export function AttributionView({ data }: { data: OrderAttribution }) {
   return (
     <section aria-labelledby="order-attribution-heading" className="mt-6 space-y-4 text-sm">
-      <h3 id="order-attribution-heading" className="font-semibold">
-        Why attributed here?
-      </h3>
+      <EvidenceHeading>Why attributed here?</EvidenceHeading>
       <OrderAnswers data={data} />
       <h4 className="font-medium">All evidence</h4>
       <p>

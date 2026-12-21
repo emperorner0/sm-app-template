@@ -10,7 +10,7 @@ import { KpiCard, kpiPairs, kpiStrip } from "@/components/patterns/kpi-card";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { Disclosure } from "@/components/ui/disclosure";
 import { adPlatformLabel } from "@/lib/ad-platforms";
-import { decimalToNumber, ratio, sumDecimals } from "@/lib/data/decimal";
+import { decimalToNumber, fromUnits, ratio, sumDecimals, toUnits } from "@/lib/data/decimal";
 import {
   EMPTY_VALUE,
   formatAverage,
@@ -106,6 +106,7 @@ export function ModelView({
 }) {
   const purchases = depth.reduce((total, row) => total + row.purchases, 0n);
   const revenue = sumDecimals(depth.map((row) => row.revenue));
+  const several = depth.reduce((total, row) => total + (row.distinct_values > 1 ? row.purchases : 0n), 0n);
   const name = dimension.label.toLowerCase();
   const valueLabel = (row: Credit) =>
     row.dimension_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.dimension_value);
@@ -118,18 +119,22 @@ export function ModelView({
     linear: row.linear_revenue,
     last: amount(row.last_revenue),
   }));
-  const table: DataTableRow[] = credit.map((row) => ({
-    id: row.dimension_value ?? "(all other values)",
-    cells: {
-      value: valueCell(valueLabel(row), row.dimension_value),
-      first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
-      linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
-      last_revenue: cell(money(row.last_revenue), amount(row.last_revenue)),
-      first_conversions: cell(formatCount(row.first_conversions), row.first_conversions),
-      linear_conversions: cell(formatMeasure(row.linear_conversions), row.linear_conversions),
-      last_conversions: cell(formatCount(row.last_conversions), row.last_conversions),
-    },
-  }));
+  const table: DataTableRow[] = credit.map((row) => {
+    const change = fromUnits(toUnits(row.last_revenue ?? "0") - toUnits(row.first_revenue ?? "0"));
+    return {
+      id: row.dimension_value ?? "(all other values)",
+      cells: {
+        value: valueCell(valueLabel(row), row.dimension_value),
+        first_revenue: cell(money(row.first_revenue), amount(row.first_revenue)),
+        linear_revenue: cell(money(row.linear_revenue), row.linear_revenue),
+        last_revenue: cell(money(row.last_revenue), amount(row.last_revenue)),
+        change: cell(money(change), amount(change)),
+        first_conversions: cell(formatCount(row.first_conversions), row.first_conversions),
+        linear_conversions: cell(formatMeasure(row.linear_conversions), row.linear_conversions),
+        last_conversions: cell(formatCount(row.last_conversions), row.last_conversions),
+      },
+    };
+  });
   const depthRows: DataTableRow[] = depth.map((row) => ({
     id: String(row.distinct_values),
     cells: {
@@ -152,6 +157,12 @@ export function ModelView({
           label="Creditable revenue"
           value={money(revenue)}
           description="Order revenue of the creditable purchases. Each model divides this same revenue."
+        />
+        <KpiCard
+          label="Models can differ"
+          value={formatShare(ratio(Number(several), Number(purchases)))}
+          period={`${formatCount(several)} of ${formatCount(purchases)} purchases`}
+          description={`Purchases with more than one ${dimension.one} involved. Every model credits the rest to the same ${dimension.one}.`}
         />
       </div>
       <ChartCard
@@ -180,6 +191,7 @@ export function ModelView({
               right("first_revenue", "First-touch revenue"),
               right("linear_revenue", "Linear revenue"),
               right("last_revenue", "Last-touch revenue"),
+              right("change", "First to last change", "Last-touch revenue minus first-touch revenue."),
               right("first_conversions", "First-touch purchases"),
               right("linear_conversions", "Linear purchases"),
               right("last_conversions", "Last-touch purchases"),

@@ -1,10 +1,12 @@
 import { ComparisonGroups } from "./comparison-groups";
 import { DataTable, type DataTableRow } from "@/components/patterns/data-table";
+import { SectionHeader } from "@/components/patterns/section-header";
+import { Disclosure } from "@/components/ui/disclosure";
 import { encodeRef } from "@/features/orders/queries";
 import { decimalToNumber, sumDecimals } from "@/lib/data/decimal";
 import { formatCount, formatDay, formatLabel, type formatMoneyIn } from "@/lib/format";
 import { reportLink, type SearchParams } from "@/lib/filters";
-import { GROUPS, EXAMPLES, type Evidence, type Compared, type Group } from "./evidence";
+import { GROUPS, GROUP_KEYS, EXAMPLES, type Evidence, type Compared } from "./evidence";
 
 type Props = { params: SearchParams; money: ReturnType<typeof formatMoneyIn> };
 export function EvidenceTable({
@@ -94,7 +96,7 @@ export function Comparison({ rows, params, money }: Props & { rows: Compared[] }
   const groups = Map.groupBy(rows, (row) => row.bucket);
   const totals = [...groups.values()].flatMap((group) => group.slice(0, 1));
   const orders = totals.reduce((sum, r) => sum + r.orders, 0n);
-  const panels = (Object.keys(GROUPS) as Group[]).map((key) => {
+  const panels = GROUP_KEYS.map((key) => {
     const examples = groups.get(key);
     const total = examples?.[0];
     return {
@@ -111,13 +113,30 @@ export function Comparison({ rows, params, money }: Props & { rows: Compared[] }
   });
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-lg font-semibold">Order source vs. journey last touch</h2>
-      <p className="text-sm">
-        {formatCount(orders)} orders · {money(sumDecimals(totals.map((row) => row.amount)))} net revenue. Compare the
-        channel chosen from order evidence with the last eligible marketing touch. They can differ when the order signal
-        comes from a visit the journey model excludes. Journey first is shown for context.
-      </p>
+      <SectionHeader
+        title="Order source vs. journey last touch"
+        description={`${formatCount(orders)} orders, ${money(sumDecimals(totals.map((row) => row.amount)))} net revenue. Each order counts in one group.`}
+      />
       <ComparisonGroups panels={panels} />
+      <Disclosure summary="About these groups" variant="note">
+        <p>
+          The order source is the channel chosen from the order&apos;s own evidence. The journey last touch is the last
+          visit the models can credit. A different channel does not mean incremental revenue.
+        </p>
+        <p data-metric-definition={GROUPS.different}>
+          Both name a channel the models credit, and the two are not the same.
+        </p>
+        <p data-metric-definition={GROUPS.outside}>
+          The order source is a channel no journey in these dates credits with a last touch, such as brand search, email
+          or a survey answer, so the two could not have matched.
+        </p>
+        <p data-metric-definition={GROUPS.uncredited}>
+          The journey has no single credited last touch: it is missing, incomplete or conflicting.
+        </p>
+        <p data-metric-definition={GROUPS.missing}>
+          The journey has a last touch, and the order&apos;s own evidence names no channel or more than one.
+        </p>
+      </Disclosure>
     </section>
   );
 }

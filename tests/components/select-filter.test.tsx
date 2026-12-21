@@ -52,7 +52,7 @@ it("clears the keys a new choice invalidates", () => {
         name="dimension"
         label="Group by"
         value="product"
-        clear={["entity"]}
+        clear={() => ["entity"]}
         options={[
           { value: "product", label: "Product" },
           { value: "variant", label: "Variant" },

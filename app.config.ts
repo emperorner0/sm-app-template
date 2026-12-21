@@ -85,6 +85,8 @@ const inventorySource = {
 
 const mtaOrders = {
   relation: "obt_orders",
+  // The journeys a section reads decide whether it has anything to show.
+  mayBeEmpty: true,
   fields: [
     "sm_order_key",
     "order_processed_at_local_datetime",
@@ -251,7 +253,8 @@ export const appConfig = {
           fields: [...journeyFields, "first_touch_conversion_impact", "last_touch_conversion_impact"],
           mayBeEmpty: true,
           alsoRequires: [
-            healthOrders,
+            // Compare lists every order, so here the orders decide.
+            { ...healthOrders, mayBeEmpty: false },
             {
               relation: "fct_order_attribution_signals",
               fields: ["sm_order_key", "order_processed_at", "sm_utm_final_source_priority", "sm_marketing_channel"],

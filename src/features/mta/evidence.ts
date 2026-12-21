@@ -5,21 +5,23 @@ import type { UncreditedReason } from "./health-rows";
 export const NEXT_STEP: Record<UncreditedReason, string> = {
   not_tracked: "Check whether the purchase event arrived from the store and whether its order ID matched.",
   purchase_only:
-    "Check the tracking source and session stitching. A renewal can legitimately have only a purchase event.",
+    "Check that visits before the purchase are tracked and tied to the same shopper. A renewal has none to record.",
   email_sms_only:
     "Review Email & SMS credit first. These messages alone do not qualify an order for the channel models.",
   unmatched_tags: "Inspect the visit tags below. If a channel should match, copy the request for SourceMedium support.",
   excluded_channel:
-    "Check the page, event and channel eligibility rules. A visit can be excluded even when its channel is normally eligible.",
+    "Nothing to fix if the channel is right. The models leave brand search out, so its orders keep only their order source.",
   untagged: "Check the entry link and redirects for missing tags. A direct visit can be legitimate.",
 };
 export const GROUPS = {
   different: "Different channel",
+  outside: "Order source the models don't credit",
   same: "Same channel",
   uncredited: "No journey credit",
   missing: "No clear order source",
 } as const;
 export type Group = keyof typeof GROUPS;
+export const GROUP_KEYS = Object.keys(GROUPS) as [Group, ...Group[]];
 export const EXAMPLES = 25;
 const OrderRow = z.object({
   sample: z.boolean().optional(),
@@ -37,7 +39,7 @@ export const EvidenceRow = OrderRow.extend({
   referrer: bq.string().nullable(),
 });
 export const CompareRow = OrderRow.extend({
-  bucket: z.enum(["different", "same", "uncredited", "missing"]),
+  bucket: z.enum(GROUP_KEYS),
   orders: bq.int64(),
   amount: bq.numeric().nullable(),
   winner: bq.string().nullable(),

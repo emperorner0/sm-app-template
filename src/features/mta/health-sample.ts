@@ -108,7 +108,7 @@ const countOf = (orders: readonly Order[], keep: (order: Order) => boolean = () 
   BigInt(orders.filter(keep).length);
 const centsOf = (orders: readonly Order[]) => orders.reduce((total, order) => total + order.cents, 0n);
 const revenueOf = (orders: readonly Order[]) => (orders.length ? money(centsOf(orders)) : null);
-const multiTouch = (order: Order) => order.journey !== null && order.reason !== "purchase_only";
+const visited = (order: Order) => order.journey !== null && order.reason !== "purchase_only";
 
 /** One period's compared measures, under `prefix`, over that period's orders (renewals counted apart). */
 function periodMeasures(all: readonly Order[], filters: HealthFilters, prefix: "" | "previous_" | "second_") {
@@ -118,7 +118,7 @@ function periodMeasures(all: readonly Order[], filters: HealthFilters, prefix: "
     [`${prefix}orders`]: countOf(orders),
     [`${prefix}tracked_orders`]: countOf(tracked),
     [`${prefix}creditable`]: countOf(orders, (order) => order.reason === "creditable"),
-    [`${prefix}multi_touch`]: countOf(orders, multiTouch),
+    [`${prefix}visited`]: countOf(orders, visited),
     [`${prefix}renewal_orders`]: countOf(all, (order) => order.details.renewal),
     [`${prefix}revenue`]: revenueOf(orders),
     [`${prefix}latest_date`]:
@@ -157,7 +157,7 @@ const EMPTY_PERIOD = (prefix: "previous_" | "second_") => ({
   [`${prefix}orders`]: 0n,
   [`${prefix}tracked_orders`]: 0n,
   [`${prefix}creditable`]: 0n,
-  [`${prefix}multi_touch`]: 0n,
+  [`${prefix}visited`]: 0n,
   [`${prefix}renewal_orders`]: 0n,
   [`${prefix}revenue`]: null,
   [`${prefix}latest_date`]: null,
@@ -286,6 +286,9 @@ export function sampleExamples(filters: HealthFilters, reason: UncreditedReason)
     .map(evidence);
 }
 export function sampleComparison(filters: HealthFilters): Compared[] {
+  const credited = new Set(
+    sampleJourneys(filters.storeId, filters.range).map((journey) => journey.touches.marketing_channel.at(-1)),
+  );
   const rows = selectedOrders(filters).map((order) => {
     const channel = order.journey?.touches.marketing_channel ?? [];
     const last_channel = channel.at(-1) ?? null;
@@ -301,7 +304,9 @@ export function sampleComparison(filters: HealthFilters): Compared[] {
         ? "missing"
         : last_channel === winner
           ? "same"
-          : "different";
+          : credited.has(winner)
+            ? "different"
+            : "outside";
     return {
       ...evidence(order),
       first_channel: channel[0] ?? null,

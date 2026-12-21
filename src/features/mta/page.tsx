@@ -26,6 +26,7 @@ import {
   MTA_LOOKBACK_DAYS,
   stillMaturing,
 } from "./rows";
+import { emptyAction, widerDates } from "./health-summary";
 import { AdsView, DaysView, ModelView } from "./sections";
 
 export const metadata: Metadata = { title: "Multi-touch attribution" };
@@ -33,15 +34,17 @@ export const metadata: Metadata = { title: "Multi-touch attribution" };
 const PATHNAME = "/multi-touch-attribution";
 const HEADINGS = {
   "mta-model": "Credit by model",
-  "mta-days": "Days to conversion",
   "mta-ads": "Ad creatives",
+  "mta-days": "Days to conversion",
 } as const;
 type SectionKey = keyof typeof HEADINGS;
+/** Breakdowns whose touches must match an ID the ad platforms report, so untagged and mistagged clicks earn none. */
+const ID_NAMED: ReadonlySet<string> = new Set(["campaign", "ad_group", "ad"]);
 /** Each section's loading shape, so the page does not jump when it arrives. */
 const LOADING: Record<SectionKey, "kpis" | "chart" | "table"> = {
   "mta-model": "chart",
-  "mta-days": "table",
   "mta-ads": "kpis",
+  "mta-days": "table",
 };
 
 export default async function MultiTouchAttributionPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -103,7 +106,8 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                 label: `Show purchases with any number of ${dimension.many}`,
               }
             : undefined;
-        const emptied = `No purchases in these dates can be attributed by ${name}${options.minValues > 1 ? ` with at least ${options.minValues} ${dimension.many} involved` : ""}.`;
+        const wayOut = anyValues ?? emptyAction(PATHNAME, applied);
+        const emptied = `No purchases in this selection can be attributed by ${name}${options.minValues > 1 ? ` with at least ${options.minValues} ${dimension.many} involved` : ""}.`;
         const titles: Record<SectionKey, string> = { ...HEADINGS, "mta-model": `${HEADINGS["mta-model"]}: ${name}` };
         const section = (key: SectionKey, load: React.ReactNode, header?: React.ReactNode) => (
           <section id={key} className="flex flex-col gap-3">
@@ -140,7 +144,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                 </Link>
               ))}
             </nav>
-            <ScopeControls scope={scope} pathname={PATHNAME} params={applied} />
+            <ScopeControls scope={scope} untagged />
             {compare ? (
               <SectionBoundary heading="Compare order sources" key={JSON.stringify([filters, scope])}>
                 <Suspense fallback={<LoadingState variant="table" label="Comparing orders" />}>
@@ -150,7 +154,8 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     missing={missingSection?.("mta-compare", "Compare order sources")}
                     load={() => getComparison({ ...filters, ...scope })}
                     isEmpty={(rows) => rows.length === 0}
-                    emptyMessage="No orders in this selection. Reset the order filters or widen the dates."
+                    emptyMessage="No valid Online DTC orders match these dates and filters."
+                    emptyAction={emptyAction(PATHNAME, applied)}
                   >
                     {(rows) => <Comparison rows={rows} params={applied} money={money} />}
                   </DataRegion>
@@ -172,7 +177,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     load={() => Promise.all([getDepth(model), getCredit(model)])}
                     isEmpty={([depth]) => depth.length === 0}
                     emptyMessage={emptied}
-                    emptyAction={anyValues}
+                    emptyAction={wayOut}
                   >
                     {([depth, credit]) => (
                       <ModelView
@@ -184,7 +189,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                       />
                     )}
                   </DataRegion>,
-                  // Outside the region, so its controls stay when a choice empties it. They change this section and the next.
+                  // Outside the region, so its controls stay when a choice empties it. They change this section and days to conversion.
                   <div className="flex flex-col gap-2">
                     <nav aria-label="Break down by" className="flex flex-wrap items-center gap-1">
                       <span className="mr-2 text-sm font-medium text-muted-foreground">Break down by</span>
@@ -203,7 +208,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     </nav>
                     <SectionHeader
                       title={titles["mta-model"]}
-                      description={`Eligible ${name} touches within ${MTA_LOOKBACK_DAYS} days before purchase. The minimum applies to credit and days to conversion.`}
+                      description={`Eligible ${name} touches within ${MTA_LOOKBACK_DAYS} days before purchase. The minimum also applies to days to conversion.${ID_NAMED.has(dimension.value) ? ` A touch counts when its ${name} is one your ad platforms report.` : ""}`}
                       actions={
                         <SelectFilter
                           inline
@@ -220,23 +225,6 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                   </div>,
                 )}
                 {section(
-                  "mta-days",
-                  <DataRegion
-                    timestamp={timeZone}
-                    showSampleTimestamp={false}
-                    heading={HEADINGS["mta-days"]}
-                    missing={missingSection?.("mta-days", HEADINGS["mta-days"])}
-                    load={() => getDays(model)}
-                    isEmpty={(rows) => rows.length === 0}
-                    emptyMessage={emptied}
-                    emptyAction={anyValues}
-                  >
-                    {(rows) => (
-                      <DaysView heading={HEADINGS["mta-days"]} dimension={dimension} rows={rows} money={money} />
-                    )}
-                  </DataRegion>,
-                )}
-                {section(
                   "mta-ads",
                   <DataRegion
                     timestamp={timeZone}
@@ -245,6 +233,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     load={() => getAds(filters)}
                     isEmpty={(data) => data.rows.length === 0}
                     emptyMessage="No ad-level, non-brand ad activity for these dates."
+                    emptyAction={widerDates(PATHNAME, applied)}
                   >
                     {(data) => (
                       <AdsView
@@ -264,6 +253,23 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                         }
                         maturing={stillMaturing(filters.range.to, today)}
                       />
+                    )}
+                  </DataRegion>,
+                )}
+                {section(
+                  "mta-days",
+                  <DataRegion
+                    timestamp={timeZone}
+                    showSampleTimestamp={false}
+                    heading={HEADINGS["mta-days"]}
+                    missing={missingSection?.("mta-days", HEADINGS["mta-days"])}
+                    load={() => getDays(model)}
+                    isEmpty={(rows) => rows.length === 0}
+                    emptyMessage={emptied}
+                    emptyAction={wayOut}
+                  >
+                    {(rows) => (
+                      <DaysView heading={HEADINGS["mta-days"]} dimension={dimension} rows={rows} money={money} />
                     )}
                   </DataRegion>,
                 )}

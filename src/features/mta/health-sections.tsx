@@ -10,9 +10,9 @@ import { decimalToNumber } from "@/lib/data/decimal";
 import { slotColumn } from "@/lib/data/period-sql";
 import type { DateRange } from "@/lib/filters";
 import { formatCount, formatDay, formatLabel, formatPoints, formatShare } from "@/lib/format";
+import Link from "next/link";
 import type { ReactNode } from "react";
-import type { RenewalChoice } from "@/lib/attribution-scope";
-import type { Health, Spend, Tag } from "./health-rows";
+import { REASON_GROUPS, type Health, type Spend, type Tag } from "./health-rows";
 import {
   coverageRows,
   shareOf,
@@ -27,7 +27,7 @@ import {
 import { SupportRequest } from "./support-request";
 
 type Money = (value: string | number | null) => string;
-type Count = "creditable" | "multi_touch" | "orders" | "tracked_orders";
+type Count = "creditable" | "orders" | "tracked_orders" | "visited";
 
 /** The compared shares, each with which way is good beside its definition. */
 const SHARES = [
@@ -40,20 +40,20 @@ const SHARES = [
     description: "Orders in these dates that have a tracked purchase journey.",
   },
   {
+    label: "With a visit before purchase",
+    part: "visited",
+    whole: "orders",
+    noun: "orders",
+    better: "higher",
+    description: "Orders whose tracked journey has at least one recorded visit before the purchase.",
+  },
+  {
     label: "Creditable to a channel",
     part: "creditable",
     whole: "orders",
     noun: "orders",
     better: "higher",
-    description: "Orders whose journey has a touch a marketing channel can be credited for.",
-  },
-  {
-    label: "More than one touch",
-    part: "multi_touch",
-    whole: "orders",
-    noun: "orders",
-    better: "higher",
-    description: "Orders whose tracked journey recorded any touch besides the purchase.",
+    description: "Orders whose journey has a visit a marketing channel can be credited for.",
   },
 ] as const satisfies readonly {
   label: string;
@@ -92,30 +92,15 @@ export function shareDelta(current: number | null, baseline: number | null, bett
   return { ...delta, short: `${delta.direction === "up" ? "+" : ""}${formatPoints(delta.difference)}` };
 }
 
-/**
- * One sentence that ties the cards together on one population: orders, tracked, creditable, and what is left,
- * with the reasons a link away. Renewals left out are counted, with the way to add them back.
- */
-export function HealthSummary({ total, renewals }: { total: Health; renewals: RenewalChoice }) {
-  const uncredited = uncreditedOrders(total);
-  const left = total.renewal_orders ?? 0n;
+/** The renewals the cards leave out, which nothing else on the page counts, with the way to add them. */
+export function LeftOutRenewals({ count, href }: { count: bigint; href: string }) {
+  if (count === 0n) return null;
   return (
-    <p className="text-sm" data-metric-definition="Orders in Attribution health">
-      Of {formatCount(total.orders)} orders, {formatCount(total.tracked_orders)} have a tracked journey and{" "}
-      {formatCount(total.creditable)} can be credited to a channel.{" "}
-      {uncredited > 0n && (
-        <>
-          {formatCount(uncredited)} cannot
-          {total.not_tracked > 0n && <>, {formatCount(total.not_tracked)} of them with no tracked journey</>}:{" "}
-          <a className="underline" href="#reasons">
-            see why
-          </a>
-          .{" "}
-        </>
-      )}
-      {renewals === "exclude"
-        ? left > 0n && <>{formatCount(left)} subscription renewals are left out.</>
-        : left > 0n && <>Includes {formatCount(left)} subscription renewals.</>}
+    <p className="text-sm text-muted-foreground">
+      {formatCount(count)} subscription {count === 1n ? "renewal is" : "renewals are"} left out.{" "}
+      <Link className="underline" prefetch={false} href={href}>
+        Include {count === 1n ? "it" : "them"}
+      </Link>
     </p>
   );
 }
@@ -181,7 +166,7 @@ export function HealthTrend({ parts, range }: { parts: HealthParts; range: DateR
   return (
     <ChartCard
       title="Tracked orders by day"
-      description="A drop in one source can mean its tracking stopped."
+      description="Each order counts under one source, so a drop can mean its tracking stopped or another tool recorded more."
       kind="line"
       series={series.map((item, index) => ({
         key: item.key,
@@ -317,54 +302,65 @@ export function HealthReasons({
   money: Money;
   children?: ReactNode;
 }) {
-  const rows: DataTableRow[] = uncreditedRows(total).map((row) => ({
-    id: row.value,
-    cells: {
-      reason: { ...cell(row.label, row.label), href: row.orders > 0n ? reasonHref?.(row.value) : undefined },
-      orders: cell(formatCount(row.orders), row.orders),
-      revenue: cell(money(row.revenue), decimalToNumber(row.revenue)),
-      share: shareCell(shareOf(row.orders, total.orders)),
-    },
-  }));
+  const reasons = uncreditedRows(total);
   return (
-    <div id="reasons" className="flex scroll-mt-20 flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <SectionHeader
         title="Why orders cannot be credited to a channel"
-        description={`${formatCount(uncreditedOrders(total))} orders, each by the first reason that applies. Select a reason to inspect orders.`}
+        description={`${formatCount(uncreditedOrders(total))} orders, each by the first reason that applies. Select a reason to see its orders.`}
       />
-      <DataTable
-        caption="Orders not creditable to a channel by reason"
-        columns={[
-          { key: "reason", header: "Reason" },
-          right("orders", "Orders"),
-          right("revenue", "Revenue"),
-          right("share", "Share of orders"),
-        ]}
-        rows={rows}
-        {...table}
-      />
+      {REASON_GROUPS.map((group) => (
+        <div key={group.value} className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">{group.label}</h3>
+          <DataTable
+            caption={`Orders not creditable to a channel: ${group.label.toLowerCase()}`}
+            columns={[
+              { key: "reason", header: "Reason" },
+              right("orders", "Orders"),
+              right("revenue", "Revenue"),
+              right("share", "Share of orders"),
+            ]}
+            rows={reasons
+              .filter((row) => row.group === group.value)
+              .map((row) => ({
+                id: row.value,
+                cells: {
+                  reason: {
+                    ...cell(row.label, row.label),
+                    href: row.orders > 0n ? reasonHref?.(row.value) : undefined,
+                  },
+                  orders: cell(formatCount(row.orders), row.orders),
+                  revenue: cell(money(row.revenue), decimalToNumber(row.revenue)),
+                  share: shareCell(shareOf(row.orders, total.orders)),
+                },
+              }))}
+            {...table}
+          />
+        </div>
+      ))}
       <Disclosure summary="About these reasons" variant="note">
         <p data-metric-definition="No tracked journey">The order has no tracked purchase journey.</p>
-        <p data-metric-definition="Only the purchase was recorded">
-          The journey has the purchase and no other touch. Subscription renewals usually look like this.
-        </p>
-        <p data-metric-definition="Email or SMS, no creditable channel">
-          It has an email or SMS touch and no touch a channel can be credited for. Email and SMS do not make an order
-          creditable to a channel.
+        <p data-metric-definition="No qualifying visit">
+          The journey has the purchase and no visit before it that the models can read. Subscription renewals usually
+          look like this.
         </p>
         <p data-metric-definition="Tagged, but no channel rule matches">
-          A touch carries a UTM source or medium, or a referrer, that no marketing channel rule matched. It may need a
+          A visit carries a UTM source or medium, or a referrer, that no marketing channel rule matched. It may need a
           channel mapping, or it may be intended.
         </p>
-        <p data-metric-definition="Ineligible visit or channel">
-          The visit was ineligible because of its event, page or channel. Brand search is one example.
-        </p>
         <p data-metric-definition="Only untagged visits">
-          No visit matched a prior reason. Check for empty tags, direct visits and (not set).
+          The visits have no tags or referrer to read. Direct visits and lost tags both look like this.
+        </p>
+        <p data-metric-definition="Email or SMS, no creditable channel">
+          The only marketing visits came from email or SMS, which do not make an order creditable to a channel.
+        </p>
+        <p data-metric-definition="A channel the models never credit">
+          The visits came from a channel the models leave out, such as brand search.
         </p>
         <p>
-          An order that fits several reasons counts under the first in this list, so its later tags are not listed. An
-          order with several tags is listed under each, so a reason&apos;s tags can add up to more orders.
+          An order that fits several reasons counts under the first that applies, checked in this order: no tracked
+          journey, no qualifying visit, email or SMS, no rule matches, never credited, untagged. Its later tags are not
+          listed. An order with several tags is listed under each, so a reason&apos;s tags can add up to more orders.
         </p>
       </Disclosure>
       {children}
@@ -379,8 +375,8 @@ export function HealthSources({ parts, money }: { parts: HealthParts; money: Mon
       source: cell(formatLabel(row.source_system), row.source_system),
       orders: cell(formatCount(row.orders), row.orders),
       revenue: cell(money(row.revenue), decimalToNumber(row.revenue)),
+      visited: cell(formatShare(shareOf(row.visited, row.orders)), shareOf(row.visited, row.orders)),
       creditable: cell(formatShare(shareOf(row.creditable, row.orders)), shareOf(row.creditable, row.orders)),
-      multi: cell(formatShare(shareOf(row.multi_touch, row.orders)), shareOf(row.multi_touch, row.orders)),
     },
   }));
   const untracked = parts.total.not_tracked;
@@ -393,23 +389,26 @@ export function HealthSources({ parts, money }: { parts: HealthParts; money: Mon
               source: cell("No tracked journey", null),
               orders: cell(formatCount(untracked), untracked),
               revenue: cell(money(parts.total.not_tracked_revenue), decimalToNumber(parts.total.not_tracked_revenue)),
+              visited: cell("—", null),
               creditable: cell("—", null),
-              multi: cell("—", null),
             },
           },
         ]
       : [];
   return (
     <div className="flex flex-col gap-3">
-      <SectionHeader title="Tracking sources" description="The tool that recorded each order's purchase." />
+      <SectionHeader
+        title="Tracking sources"
+        description="One source per order: the most complete journey when several tools recorded the purchase."
+      />
       <DataTable
         caption="Orders by tracking source"
         columns={[
           { key: "source", header: "Tracking source" },
           right("orders", "Orders"),
           right("revenue", "Revenue"),
+          right("visited", "With a visit before purchase"),
           right("creditable", "Creditable to a channel"),
-          right("multi", "More than one touch"),
         ]}
         rows={[...rows, ...missing]}
         {...table}

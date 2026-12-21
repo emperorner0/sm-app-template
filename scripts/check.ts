@@ -3,7 +3,7 @@
  * Format, lint, types, auth and store-scope coverage, skill copies, and every test
  * (including the invariants, in Node and workerd), run side by side. Each
  * failure is one sentence naming the file and the fix. Where uv is installed it
- * also runs the commerce sections' SQL on DuckDB fixtures (tests/test_commerce_sql.py);
+ * also runs the commerce and attribution SQL on DuckDB fixtures (tests/test_*_sql.py);
  * CI always runs that check.
  */
 import { liveIntentGaps, SetupPlan, readWorkerConfig } from "./lib/setup";
@@ -16,8 +16,8 @@ import { migrateWranglerConfig } from "./lib/wrangler-migration";
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-/** The commerce sections' SQL on DuckDB fixtures; a uv script, so it runs where uv is installed. */
-const COMMERCE_SQL = "tests/test_commerce_sql.py";
+/** The reports whose SQL runs on DuckDB fixtures; each is a uv script, so it runs where uv is installed. */
+const SQL_CHECKS = ["commerce", "mta"] as const;
 
 type Step = { name: string; run: () => Promise<string[]> | string[]; skip?: () => string | undefined };
 
@@ -132,24 +132,27 @@ const steps: Step[] = [
       return problems;
     }),
   },
-  {
-    name: "commerce-sql",
-    skip: () =>
-      !existsSync(join(root, COMMERCE_SQL))
-        ? "no commerce SQL check in this copy"
-        : spawnSync("uv", ["--version"]).error
-          ? "uv is not installed; CI runs it"
-          : undefined,
-    run: command(
-      ["run", "--script", COMMERCE_SQL],
-      (output) =>
-        [...output.matchAll(/^(?:FAIL|ERROR): (\w+)/gm)].map(
-          (match) =>
-            `\`${COMMERCE_SQL}\` failed "${match[1]}"; run \`uv run --script ${COMMERCE_SQL}\` for the details and fix the commerce SQL (or the test if it is wrong).`,
-        ),
-      "uv",
-    ),
-  },
+  ...SQL_CHECKS.map((report): Step => {
+    const script = `tests/test_${report}_sql.py`;
+    return {
+      name: `${report}-sql`,
+      skip: () =>
+        !existsSync(join(root, script))
+          ? `no ${report} SQL check in this copy`
+          : spawnSync("uv", ["--version"]).error
+            ? "uv is not installed; CI runs it"
+            : undefined,
+      run: command(
+        ["run", "--script", script],
+        (output) =>
+          [...output.matchAll(/^(?:FAIL|ERROR): (\w+)/gm)].map(
+            (match) =>
+              `\`${script}\` failed "${match[1]}"; run \`uv run --script ${script}\` for the details and fix the ${report} SQL (or the test if it is wrong).`,
+          ),
+        "uv",
+      ),
+    };
+  }),
 ];
 
 const started = Date.now();

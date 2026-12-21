@@ -6,17 +6,23 @@ import { MAX_SOURCES, MTA_DIMENSIONS, type MtaDimension } from "./rows";
 
 export const ORDERS_RELATION = "obt_orders";
 
+/** Whether a reason can point to a tracking or tagging problem, or is how the channel models work. */
+export const REASON_GROUPS = [
+  { value: "check", label: "Worth checking" },
+  { value: "design", label: "Not credited by design" },
+] as const;
+
 /**
  * Why a valid Online DTC order cannot be credited to a marketing channel, in the order an order is
  * assigned one: each order not creditable falls in exactly the first that applies.
  */
 export const UNCREDITED_REASONS = [
-  { value: "not_tracked", label: "No tracked journey" },
-  { value: "purchase_only", label: "Only the purchase was recorded" },
-  { value: "email_sms_only", label: "Email or SMS, no creditable channel" },
-  { value: "unmatched_tags", label: "Tagged, but no channel rule matches" },
-  { value: "excluded_channel", label: "Ineligible visit or channel" },
-  { value: "untagged", label: "Only untagged visits" },
+  { value: "not_tracked", group: "check", label: "No tracked journey" },
+  { value: "purchase_only", group: "check", label: "No qualifying visit" },
+  { value: "email_sms_only", group: "design", label: "Email or SMS, no creditable channel" },
+  { value: "unmatched_tags", group: "check", label: "Tagged, but no channel rule matches" },
+  { value: "excluded_channel", group: "design", label: "A channel the models never credit" },
+  { value: "untagged", group: "check", label: "Only untagged visits" },
 ] as const;
 export type UncreditedReason = (typeof UNCREDITED_REASONS)[number]["value"];
 /** The reasons whose touches carry tags worth listing: what the tags table and support request read. */
@@ -24,13 +30,7 @@ export const TAGGED_REASONS = ["unmatched_tags", "excluded_channel"] as const sa
 export type TaggedReason = (typeof TAGGED_REASONS)[number];
 
 /** The headline counts compared across periods; each is counted as `name`, `previous_name` and `second_name`. */
-export const HEALTH_PERIOD_COUNTS = [
-  "orders",
-  "tracked_orders",
-  "creditable",
-  "multi_touch",
-  "renewal_orders",
-] as const;
+export const HEALTH_PERIOD_COUNTS = ["orders", "tracked_orders", "creditable", "visited", "renewal_orders"] as const;
 
 /** The health statement's rows: the whole period, each tracking source, and each source's day. */
 export const HEALTH_KINDS = ["total", "source", "day"] as const;

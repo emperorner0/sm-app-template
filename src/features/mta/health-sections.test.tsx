@@ -1,6 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
 import { assert, beforeEach, expect, it, vi } from "vitest";
-import { RenewalScope } from "./scope-controls";
 import { ChartCard } from "@/components/charts/chart-card";
 import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
 import { splitHealth, supportRequest } from "./health-summary";
@@ -10,8 +9,8 @@ import {
   HealthReasons,
   HealthSources,
   HealthSpend,
-  HealthSummary,
   HealthTrend,
+  LeftOutRenewals,
   ReasonTags,
   shareDelta,
 } from "./health-sections";
@@ -37,7 +36,7 @@ beforeEach(() => vi.mocked(ChartCard).mockClear());
 it("leads with four cards, each share with the two counts behind it", () => {
   render(<HealthHeadline total={parts().total} plan={undefined} changes={null} money={money} />);
   const cards = within(screen.getByRole("region", { name: "Attribution health totals" }));
-  for (const label of ["Orders tracked", "Creditable to a channel", "More than one touch", "Order revenue"])
+  for (const label of ["Orders tracked", "With a visit before purchase", "Creditable to a channel", "Order revenue"])
     expect(cards.getByText(label, { exact: true })).toBeTruthy();
   // One population: every share is of the same orders.
   const total = parts().total;
@@ -55,44 +54,42 @@ it("shows a share's change in percentage points, at a glance and in the details"
   expect(shareDelta(0.4, null, "higher").short).toBeUndefined();
 });
 
-it("ties the cards together in one sentence that links to the reasons and counts renewals left out", () => {
-  const { total } = parts();
-  render(
-    <>
-      <RenewalScope pathname="/attribution-health" params={{}} scope={{ renewals: "exclude" }} />
-      <HealthSummary total={total} renewals="exclude" />
-    </>,
-  );
-  const sentence = screen.getByText(/^Of [\d,]+ orders, [\d,]+ have a tracked journey and [\d,]+ can be credited/);
-  expect(sentence.textContent).toContain(`${formatCount((total.orders ?? 0n) - (total.creditable ?? 0n))} cannot`);
-  expect(sentence.textContent).toContain(`${formatCount(total.renewal_orders)} subscription renewals are left out.`);
-  expect(within(sentence).getByRole("link", { name: "see why" }).getAttribute("href")).toBe("#reasons");
-  const scope = screen.getByRole("navigation", { name: "Subscription renewals" });
-  expect(within(scope).getByRole("link", { name: "Exclude renewals" }).getAttribute("aria-current")).toBe("true");
-  expect(within(scope).getByRole("link", { name: "Include renewals" }).getAttribute("href")).toBe(
+it("counts the renewals left out, with the way to add them, and says nothing when there are none", () => {
+  const { container, rerender } = render(<LeftOutRenewals count={12n} href="/attribution-health?renewals=include" />);
+  expect(container.textContent).toBe("12 subscription renewals are left out. Include them");
+  expect(screen.getByRole("link", { name: "Include them" }).getAttribute("href")).toBe(
     "/attribution-health?renewals=include",
   );
+  rerender(<LeftOutRenewals count={0n} href="/attribution-health?renewals=include" />);
+  expect(container.textContent).toBe("");
 });
 
-it("lists reasons largest first, with revenue, that add up with the creditable orders to every order", () => {
+it("separates reasons worth checking from those by design, and accounts for every order", () => {
   const { total } = parts();
   render(<HealthReasons total={total} money={money} />);
-  const table = screen.getByRole("table", { name: "Orders not creditable to a channel by reason" });
-  const rows = within(table).getAllByRole("row").slice(1);
-  expect(rows.map((row) => within(row).getAllByRole("cell")[0]?.textContent)).toEqual(
-    expect.arrayContaining([
-      "No tracked journey",
-      "Only the purchase was recorded",
-      "Email or SMS, no creditable channel",
-      "Tagged, but no channel rule matches",
-      "Ineligible visit or channel",
-      "Only untagged visits",
-    ]),
+  const read = (group: string) =>
+    within(screen.getByRole("table", { name: `Orders not creditable to a channel: ${group}` }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell"))
+      .map((cells) => ({ reason: cells[0]?.textContent, orders: count(cells[1]?.textContent ?? "0") }));
+  const check = read("worth checking");
+  const design = read("not credited by design");
+  expect(check.map((row) => row.reason).toSorted()).toEqual([
+    "No qualifying visit",
+    "No tracked journey",
+    "Only untagged visits",
+    "Tagged, but no channel rule matches",
+  ]);
+  expect(design.map((row) => row.reason).toSorted()).toEqual([
+    "A channel the models never credit",
+    "Email or SMS, no creditable channel",
+  ]);
+  for (const group of [check, design])
+    expect(group.map((row) => row.orders)).toEqual(group.map((row) => row.orders).toSorted((a, b) => Number(b - a)));
+  expect([...check, ...design].reduce((sum, row) => sum + row.orders, 0n) + (total.creditable ?? 0n)).toBe(
+    total.orders,
   );
-  const orders = rows.map((row) => count(within(row).getAllByRole("cell")[1]?.textContent ?? "0"));
-  expect(orders).toEqual(orders.toSorted((a, b) => Number(b - a)));
-  expect(orders.reduce((sum, value) => sum + value, 0n) + (total.creditable ?? 0n)).toBe(total.orders);
-  expect(document.getElementById("reasons")).toBeTruthy();
 });
 
 it("shows each tagged reason's tags and a request to copy about unmatched UTM tags", () => {
@@ -107,7 +104,7 @@ it("shows each tagged reason's tags and a request to copy about unmatched UTM ta
   const unmatched = screen.getByRole("table", { name: "Tags behind Tagged, but no channel rule matches" });
   expect(within(unmatched).getByText("Shopify / Web")).toBeTruthy();
   expect(within(unmatched).getByText("Referrer loopreturns, no UTM")).toBeTruthy();
-  expect(screen.getByRole("table", { name: "Tags behind Ineligible visit or channel" })).toBeTruthy();
+  expect(screen.getByRole("table", { name: "Tags behind A channel the models never credit" })).toBeTruthy();
   expect(
     (screen.getByRole("textbox", { name: "Ask SourceMedium to review these tags" }) as HTMLTextAreaElement).value,
   ).toBe(request);

@@ -1,5 +1,5 @@
 import { assert, expect, it } from "vitest";
-import { orderScope, scopeParams, shareableScope, renewalPatch } from "@/lib/attribution-scope";
+import { orderScope, scopeParams, scopeSummary, shareableScope } from "@/lib/attribution-scope";
 import { sumDecimals } from "@/lib/data/decimal";
 import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import type { ModelFilters } from "./queries";
@@ -38,11 +38,31 @@ it("keeps free text in report links and out of agent and support context", () =>
   });
 });
 
-it("includes renewals for recurring orders and clears that filter when excluding them", () => {
-  const scope = orderScope({ subscription: "recurring", renewals: "exclude" });
-  expect(scope.renewals).toBe("include");
-  expect(renewalPatch(scope, "exclude")).toEqual({ subscription: null, renewals: null });
-  expect(renewalPatch(orderScope({ subscription: "first" }), "exclude")).toEqual({ renewals: null });
+it("resolves order filters that contradict each other", () => {
+  expect(orderScope({ subscription: "recurring", renewals: "exclude" }).renewals).toBe("include");
+  expect(orderScope({ response: "missing" }).response).toBe("missing");
+  expect(orderScope({ response: "missing", survey: "Podcast" })).toMatchObject({ response: "all", survey: "Podcast" });
+});
+
+it("names every applied order filter once, and always which way renewals are", () => {
+  expect(scopeSummary(orderScope({}))).toEqual(["Renewals left out"]);
+  expect(
+    scopeSummary(orderScope({ renewals: "include", purchase: "first", none: "only", unset: "exclude", survey: "Pod" })),
+  ).toEqual([
+    "Renewals included",
+    "Purchase: First order",
+    "Only (none) / (none)",
+    "Without Campaign (not set)",
+    "Zero-party attribution: Pod",
+  ]);
+});
+
+it("sets apart orders whose source no journey credits from real disagreements", () => {
+  const groups = Map.groupBy(sampleComparison(excluded), (row) => row.bucket);
+  const winners = (bucket: "different" | "outside") => new Set(groups.get(bucket)?.map((row) => row.winner));
+  expect(winners("different").size).toBeGreaterThan(0);
+  expect(winners("outside").size).toBeGreaterThan(0);
+  expect([...winners("outside")].filter((winner) => winners("different").has(winner))).toEqual([]);
 });
 
 it.each([excluded, included, { ...excluded, purchase: "repeat" as const, none: "exclude" as const, survey: "pod" }])(
@@ -125,9 +145,9 @@ it("splits the orders no channel can be credited for into reasons that add up wi
     expect(sumDecimals([...reasons.map((row) => row.revenue), total.marketing_channel_revenue])).toBe(total.revenue);
     // Creditable to a channel is the marketing channel row of the coverage table.
     expect(total.creditable).toBe(total.marketing_channel_orders);
-    // Untracked orders are neither tracked nor multi-touch; every other tracked order with a touch is.
+    // A tracked order either has a visit before the purchase or is only the purchase.
     expect(total.tracked_orders).toBe((total.orders ?? 0n) - total.not_tracked);
-    expect((total.multi_touch ?? 0n) + total.purchase_only + total.not_tracked).toBe(total.orders);
+    expect((total.visited ?? 0n) + total.purchase_only + total.not_tracked).toBe(total.orders);
     // Sources and days cover the tracked orders only, and the sample has more than one source.
     expect(health.sources.length).toBeGreaterThan(1);
     expect(health.sources.reduce((sum, row) => sum + (row.orders ?? 0n), 0n)).toBe(total.tracked_orders);
@@ -224,19 +244,24 @@ it("offers an empty selection with renewals left out the way to add them back, o
   assert.isDefined(total);
   const withRenewals = [{ ...total, kind: "total" as const, orders: 0n, renewal_orders: 3n }];
   const without = [{ ...total, kind: "total" as const, orders: 0n, renewal_orders: 0n }];
-  expect(emptyAction("/attribution-health", params, "exclude", withRenewals)).toEqual({
+  expect(emptyAction("/attribution-health", params, withRenewals)).toEqual({
     href: "/attribution-health?store=a&from=2026-09-01&to=2026-09-28&renewals=include",
     label: "Include subscription renewals",
   });
   expect(leftOutRenewals(withRenewals, "exclude")).toBe(3n);
   expect(leftOutRenewals(withRenewals, "include")).toBe(0n);
   // Nothing left out: adding renewals back would only show another empty page.
-  expect(emptyAction("/attribution-health", params, "exclude", without)).toEqual(
-    widerDates("/attribution-health", params),
-  );
-  expect(emptyAction("/attribution-health", params, "include", withRenewals)).toEqual(
-    widerDates("/attribution-health", params),
-  );
+  expect(emptyAction("/attribution-health", params, without)).toEqual(widerDates("/attribution-health", params));
+  const all = { ...params, renewals: "include" };
+  expect(emptyAction("/attribution-health", all, withRenewals)).toEqual(widerDates("/attribution-health", all));
+});
+
+it("offers to drop the order filters that emptied a selection before wider dates", () => {
+  const params = { store: "a", subscription: "once", cart: "mixed", renewals: "include", reason: "untagged" };
+  expect(emptyAction("/attribution-health", params)).toEqual({
+    href: "/attribution-health?store=a&renewals=include",
+    label: "Reset order filters",
+  });
 });
 
 it("says ad ROAS may still grow only while the dates end inside the 120-day attribution window", () => {

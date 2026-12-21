@@ -19,15 +19,15 @@ export function SelectFilter({
   label,
   value,
   options,
-  clear = [],
+  clear = () => [],
   inline = false,
 }: {
   name: string;
   label: string;
   value: string;
   options: { value: string; label: string }[];
-  /** Keys a new choice makes meaningless, such as a value picked under the old choice. */
-  clear?: readonly string[];
+  /** Keys the new choice makes meaningless or contradicts. */
+  clear?: (value: string) => readonly string[];
   inline?: boolean;
 }) {
   const id = useId();
@@ -47,9 +47,10 @@ export function SelectFilter({
           form={REPORT_FILTER_FORM_ID}
           name={name}
           defaultValue={value}
-          onChange={(event) =>
-            navigate({ ...Object.fromEntries(clear.map((key) => [key, null])), [name]: event.currentTarget.value })
-          }
+          onChange={(event) => {
+            const choice = event.currentTarget.value;
+            navigate({ ...Object.fromEntries(clear(choice).map((key) => [key, null])), [name]: choice });
+          }}
           className="min-w-0 sm:min-w-40"
         >
           {options.map((option) => (

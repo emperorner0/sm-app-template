@@ -14,8 +14,18 @@ export const choices = {
 } as const;
 
 export const CHOICE_KEYS = Object.keys(choices) as (keyof typeof choices)[];
+export const RENEWAL_CHOICES = [
+  ["exclude", "Left out"],
+  ["include", "Included"],
+] as const;
+export const TAG_CHOICES = [
+  ["all", "Include"],
+  ["exclude", "Exclude"],
+  ["only", "Only"],
+] as const;
 export const TAGS = { none: "(none) / (none)", direct: "(direct) / (none)", unset: "Campaign (not set)" } as const;
-export const TAG_KEYS = Object.keys(TAGS) as (keyof typeof TAGS)[];
+export type TagKey = keyof typeof TAGS;
+export const TAG_KEYS = Object.keys(TAGS) as TagKey[];
 export const SEARCH = {
   survey: "Zero-party attribution",
   referrer: "Referral domain",
@@ -35,6 +45,8 @@ function choice<T extends string>(
 
 export function orderScope(params: SearchParams) {
   const subscription = choice(single(params, "subscription"), choices.subscription);
+  const response = choice(single(params, "response"), choices.response);
+  const survey = term(params, "survey");
   const tag = (key: string) => parseChoice(params, key, ["exclude", "only", "all"] as const, "all");
   return {
     renewals:
@@ -44,8 +56,9 @@ export function orderScope(params: SearchParams) {
     purchase: choice(single(params, "purchase"), choices.purchase),
     subscription,
     cart: choice(single(params, "cart"), choices.cart),
-    response: choice(single(params, "response"), choices.response),
-    survey: term(params, "survey"),
+    // Orders with no response cannot contain the typed answer, so the answer wins.
+    response: survey && response === "missing" ? "all" : response,
+    survey,
     referrer: term(params, "referrer"),
     landing: term(params, "landing"),
     none: tag("none"),
@@ -69,13 +82,25 @@ export function scopeParams(
   );
 }
 
-export type RenewalChoice = OrderScope["renewals"];
+const NARROWING_KEYS = [...CHOICE_KEYS, ...TAG_KEYS, ...SEARCH_KEYS] as const;
+/** The applied filters that narrow the orders. Including renewals adds orders, so it is not one. */
+export function narrowed(scope: OrderScope) {
+  const active = scopeParams(scope, NARROWING_KEYS);
+  return NARROWING_KEYS.filter((key) => key in active);
+}
 
-export function renewalPatch(scope: OrderScope, choice: RenewalChoice) {
-  return {
-    renewals: choice === "include" ? choice : null,
-    ...(choice === "exclude" && scope.subscription === "recurring" ? { subscription: null } : {}),
-  };
+/** Every applied choice in words, one entry per filter, for the Filters button. Renewals always say which way they are. */
+export function scopeSummary(scope: OrderScope) {
+  return [
+    `Renewals ${scope.renewals === "include" ? "included" : "left out"}`,
+    ...narrowed(scope).map((key) => {
+      if (key === "survey" || key === "referrer" || key === "landing") return `${SEARCH[key]}: ${scope[key]}`;
+      if (key === "none" || key === "direct" || key === "unset")
+        return scope[key] === "only" ? `Only ${TAGS[key]}` : `Without ${TAGS[key]}`;
+      const [title, ...options] = choices[key];
+      return `${title}: ${options.find(([value]) => value === scope[key])?.[1]}`;
+    }),
+  ];
 }
 
 /** Keep free-text searches in the report URL. Agent prompts and support drafts only name them. */

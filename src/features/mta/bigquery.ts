@@ -34,7 +34,7 @@ import {
   type Health,
   type UncreditedReason,
 } from "./health-rows";
-import { CompareRow, EvidenceRow, EXAMPLES, GROUPS } from "./evidence";
+import { CompareRow, EvidenceRow, EXAMPLES, GROUP_KEYS } from "./evidence";
 import { examplesSql, healthSql, spendSql, tagsSql } from "./health-sql";
 
 type Warehouse = Parameters<typeof experimentalDataset>[0];
@@ -312,7 +312,11 @@ function endpoint(model: "first" | "last") {
     MAX(IF(${credit}, NULLIF(TRIM(dimension_value.marketing_channel), ''), NULL)), NULL)`;
 }
 
-/** Keep signal and journey fan-out out of order totals. Count before limiting the examples. */
+/**
+ * Keep signal and journey fan-out out of order totals. Count before limiting the examples. An order source
+ * that no journey in the dates credits (brand search, email, a survey answer) could never match a last touch,
+ * so its orders are `outside`, not a disagreement. That reads every journey, whatever the order filters.
+ */
 function compareSql(journeys: string, orders: string, signals: string) {
   return `WITH endpoints AS (
  SELECT purchase_sm_order_key AS order_key,
@@ -322,6 +326,8 @@ function compareSql(journeys: string, orders: string, signals: string) {
  GROUP BY order_key
  HAVING COUNTIF(sm_event_name = 'purchase') = 1
     AND LOGICAL_OR(sm_event_name = 'purchase' AND sm_is_purchase_attributable_by.marketing_channels)
+), credited AS (
+ SELECT DISTINCT last_channel FROM endpoints WHERE last_channel IS NOT NULL
 ), winners AS (
  SELECT sm_order_key AS order_key, IF(COUNT(*) = 1, MAX(NULLIF(TRIM(sm_marketing_channel), '')), NULL) AS winner
  FROM ${signals}
@@ -335,7 +341,8 @@ function compareSql(journeys: string, orders: string, signals: string) {
  SELECT selected.*, winner, first_channel, last_channel,
   CASE WHEN last_channel IS NULL THEN 'uncredited'
        WHEN winner IS NULL THEN 'missing'
-       WHEN winner = last_channel THEN 'same' ELSE 'different' END AS bucket
+       WHEN winner = last_channel THEN 'same'
+       WHEN winner NOT IN (SELECT last_channel FROM credited) THEN 'outside' ELSE 'different' END AS bucket
  FROM selected LEFT JOIN endpoints USING (order_key) LEFT JOIN winners USING (order_key)
 )
 SELECT *, COUNT(*) OVER (PARTITION BY bucket) AS orders, SUM(revenue) OVER (PARTITION BY bucket) AS amount
@@ -349,7 +356,7 @@ export async function queryComparison(filters: HealthFilters) {
   const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
   const result = await warehouse.query({
     name: "mta_compare",
-    maxRows: EXAMPLES * Object.keys(GROUPS).length,
+    maxRows: EXAMPLES * GROUP_KEYS.length,
     sql: compareSql(
       warehouse.table(JOURNEYS_RELATION, dataset),
       warehouse.table(ORDERS_RELATION),

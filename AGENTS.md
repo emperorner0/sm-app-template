@@ -43,10 +43,10 @@ While you work, run only what covers your change:
 - Types and lint: `pnpm typecheck`, `pnpm exec eslint <files>`; `pnpm format` fixes formatting.
 - One view's browser test after a UI change: `pnpm test:browser src/features/<view>/<view>.e2e.ts --project sample` (it builds first).
   Browser and unit tests run with `src/lib/test-settings.ts` in place of those `app.config.ts` values.
-- Commerce SQL: `uv run --script tests/test_commerce_sql.py`. After editing `.agents/skills`: `pnpm skills:sync`.
+- Commerce and attribution SQL: `uv run --script tests/test_commerce_sql.py` and `tests/test_mta_sql.py`. After editing `.agents/skills`: `pnpm skills:sync`.
 
 Before the change is merged or published, run `pnpm check` once: format, lint, types, auth and store-scope coverage, skill copies,
-all tests, and, where `uv` is installed, the commerce SQL on DuckDB fixtures (CI always runs it). Under a minute.
+all tests, and, where `uv` is installed, the commerce and attribution SQL on DuckDB fixtures (CI always runs it). Under a minute.
 Run all browser tests (`pnpm test:e2e`) only after shell, navigation or shared-pattern changes.
 
 ## Repo map

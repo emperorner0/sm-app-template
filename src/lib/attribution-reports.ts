@@ -1,3 +1,4 @@
+import { appConfig } from "@/app.config";
 import { orderScope, scopeParams } from "./attribution-scope";
 import { reportLink, type SearchParams } from "@/lib/filters";
 
@@ -23,7 +24,9 @@ export function relatedAttributionReports(current: AttributionReport, params: Se
           ...scopeParams(orderScope(params)),
           ...(dimension ? { dimension } : {}),
         };
-  return REPORTS.filter((report) => report.href !== current).map(({ href, label, answers }) => ({
+  // An app that removed one of these reports removed its sidebar link, so no report links to a missing page.
+  const kept = REPORTS.filter(({ href }) => href !== current && appConfig.nav.some((item) => item.href === href));
+  return kept.map(({ href, label, answers }) => ({
     label,
     answers,
     href: reportLink(href, params, href === ORDER_JOURNEYS ? {} : shared),

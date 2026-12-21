@@ -1,189 +1,110 @@
 "use client";
-import Link from "next/link";
-import { withParams, type SearchParams } from "@/lib/filters";
-import { useState } from "react";
+
+import { SelectFilter } from "@/components/patterns/select-filter";
+import { TypedFilters } from "@/components/patterns/typed-filters";
+import { ReportControls } from "@/components/shell/report-controls";
 import { useReportNavigation } from "@/components/shell/report-navigation";
-import { NativeSelect } from "@/components/ui/native-select";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
-  renewalPatch,
   choices,
   CHOICE_KEYS,
-  SCOPE_KEYS,
+  narrowed,
+  RENEWAL_CHOICES,
+  scopeSummary,
   SEARCH,
   SEARCH_KEYS,
-  TAGS,
+  TAG_CHOICES,
   TAG_KEYS,
-  scopeParams,
+  TAGS,
   type OrderScope,
+  type TagKey,
 } from "@/lib/attribution-scope";
+import { REPORT_FILTER_FORM_ID } from "@/lib/filters";
 
-type Controls = { scope: OrderScope; pathname: string; params: SearchParams };
+const options = (pairs: readonly (readonly [string, string])[]) => pairs.map(([value, label]) => ({ value, label }));
+const everyTag = (value: string | null) => Object.fromEntries(TAG_KEYS.map((key) => [key, value]));
 
-/** Keep any client-side comparison selection when changing the order population. */
-export function RenewalScope({ scope, pathname, params }: Controls) {
-  const { presentation } = useReportNavigation();
-  const options = [
-    ["exclude", "Exclude renewals"],
-    ["include", "Include renewals"],
-  ] as const;
-  return (
-    <nav aria-label="Subscription renewals" className="inline-flex rounded-md border p-0.5 text-sm">
-      {options.map(([value, label]) => (
-        <Link
-          key={value}
-          prefetch={false}
-          href={withParams(pathname, { ...params, ...presentation }, renewalPatch(scope, value))}
-          scroll={false}
-          aria-current={scope.renewals === value ? "true" : undefined}
-          className={
-            "rounded px-2.5 py-1 " +
-            (scope.renewals === value
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground")
-          }
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-export function ScopeControls({ scope, pathname, params }: Controls) {
+/**
+ * Which orders the attribution reports read, as the report's one Filters button. `untagged` adds the shortcut
+ * that leaves out every untagged order at once; Attribution health omits it, since those are what it explains.
+ */
+export function ScopeControls({ scope, untagged = false }: { scope: OrderScope; untagged?: boolean }) {
   const { navigate } = useReportNavigation();
-  const active = scopeParams(scope);
-  const [expanded, setExpanded] = useState(false);
-  const hasMore = Object.keys(active).some((key) => !["purchase", "subscription", "renewals"].includes(key));
-  const showMore = expanded || hasMore;
-  const reset = Object.fromEntries(SCOPE_KEYS.map((key) => [key, null]));
-  const inputs = SEARCH_KEYS.some((key) => scope[key]);
+  const active = narrowed(scope);
+  const allExcluded = TAG_KEYS.every((key) => scope[key] === "exclude");
+  /** Keys a choice would contradict, so the order set is never empty by construction. */
+  const contradicts = (key: string) => (value: string) => {
+    if (key === "renewals" && value === "exclude" && scope.subscription === "recurring") return ["subscription"];
+    if (key === "response" && value === "missing") return ["survey"];
+    const other = key === "none" ? "direct" : key === "direct" ? "none" : null;
+    return other && value === "only" && scope[other] === "only" ? [other] : [];
+  };
+  const select = (
+    key: "renewals" | (typeof CHOICE_KEYS)[number] | TagKey,
+    label: string,
+    pairs: Parameters<typeof options>[0],
+  ) => (
+    <SelectFilter
+      key={key}
+      name={key}
+      label={label}
+      value={scope[key] ?? "all"}
+      options={options(pairs)}
+      clear={contradicts(key)}
+    />
+  );
   return (
-    <div className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm md:gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <strong className="font-medium">Valid Online DTC orders</strong>
-        <span className="text-muted-foreground">By processed date</span>
-        <RenewalScope scope={scope} pathname={pathname} params={params} />
-        {Object.keys(active).length > 0 && (
-          <button className="ml-auto text-primary underline" onClick={() => navigate({ ...reset, reason: null })}>
+    <ReportControls summary={scopeSummary(scope)}>
+      <div className="flex w-full flex-wrap items-baseline justify-between gap-2 text-sm">
+        <span className="text-muted-foreground">Valid Online DTC orders by processed date</span>
+        {active.length > 0 && (
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto p-0"
+            onClick={() => navigate({ ...Object.fromEntries(active.map((key) => [key, null])), reason: null })}
+          >
             Reset order filters
-          </button>
+          </Button>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        {CHOICE_KEYS.map((key) => {
-          const [title, ...opts] = choices[key];
-          return (
-            <label
-              className={`min-w-0 flex-col gap-1 ${showMore || key === "purchase" || key === "subscription" ? "flex" : "hidden md:flex"}`}
-              key={key}
-            >
-              <span className="text-xs font-medium text-muted-foreground">{title}</span>
-              <NativeSelect
-                className="h-8 w-full px-1 md:px-2"
-                aria-label={title}
-                value={scope[key] ?? "all"}
-                onChange={(e) =>
-                  navigate({
-                    [key]: e.target.value === "all" ? null : e.target.value,
-                    ...(key === "response" && e.target.value === "missing" ? { survey: null } : {}),
-                    ...(key === "subscription" && e.target.value === "recurring" ? { renewals: "include" } : {}),
-                  })
-                }
-              >
-                {opts.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
-          );
-        })}
+      {select("renewals", "Subscription renewals", RENEWAL_CHOICES)}
+      {CHOICE_KEYS.map((key) => {
+        const [label, ...pairs] = choices[key];
+        return select(key, label, pairs);
+      })}
+      <div className="flex w-full flex-wrap items-end gap-4">
+        {TAG_KEYS.map((key) => select(key, TAGS[key], TAG_CHOICES))}
+        {untagged && (
+          <Button type="button" variant="secondary" onClick={() => navigate(everyTag(allExcluded ? null : "exclude"))}>
+            {allExcluded ? "Restore all three" : "Exclude all three"}
+          </Button>
+        )}
       </div>
-      {!hasMore && (
-        <button
-          type="button"
-          className="text-left text-primary md:hidden"
-          aria-expanded={showMore}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {showMore ? "Fewer filters" : "More filters · Cart, survey, tags, referral & landing page"}
-        </button>
-      )}
-      <div className={showMore ? "contents" : "hidden md:contents"}>
-        <div className="grid grid-cols-3 items-end gap-2 md:flex md:flex-wrap md:items-center md:gap-x-4">
-          {TAG_KEYS.map((key) => (
-            <label className="flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-1.5" key={key}>
-              <span className="text-xs font-medium">{TAGS[key]}</span>
-              <NativeSelect
-                className="h-8 w-full px-1 md:w-auto md:px-2"
-                aria-label={TAGS[key]}
-                value={scope[key] ?? "all"}
-                onChange={(e) => {
-                  const other = key === "none" ? "direct" : "none";
-                  navigate({
-                    [key]: e.target.value === "all" ? null : e.target.value,
-                    ...(key !== "unset" && e.target.value === "only" && scope[other] === "only"
-                      ? { [other]: null }
-                      : {}),
-                  });
-                }}
-              >
-                <option value="all">Include</option>
-                <option value="exclude">Exclude</option>
-                <option value="only">Only</option>
-              </NativeSelect>
-            </label>
-          ))}
-          {TAG_KEYS.every((k) => scope[k] === "exclude") ? (
-            <button
-              className="col-span-3 justify-self-start text-primary underline"
-              onClick={() => navigate({ none: null, direct: null, unset: null })}
-            >
-              Restore all three
-            </button>
-          ) : (
-            <button
-              className="col-span-3 justify-self-start text-primary underline"
-              onClick={() => navigate({ none: "exclude", direct: "exclude", unset: "exclude" })}
-            >
-              Exclude all three
-            </button>
-          )}
-        </div>
-        <details open={inputs || undefined} key={JSON.stringify(SEARCH_KEYS.map((key) => scope[key]))}>
-          <summary className="cursor-pointer font-medium text-primary">
-            Zero-party attribution, referral domain &amp; landing page{inputs ? " · Filtered" : ""}
-          </summary>
-          <form
-            className="mt-2 flex flex-wrap items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const data = new FormData(e.currentTarget);
-              const terms = Object.fromEntries(
-                SEARCH_KEYS.map((key) => [key, String(data.get(key) ?? "").trim() || null]),
-              );
-              navigate({ ...terms, ...(terms.survey && scope.response === "missing" ? { response: null } : {}) });
-            }}
+      <TypedFilters role="group" aria-label="Order text filters" className="flex w-full flex-wrap items-end gap-4">
+        {SEARCH_KEYS.map((key) => (
+          <label
+            key={key}
+            className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground max-sm:w-full"
           >
-            {SEARCH_KEYS.map((key) => (
-              <label key={key} className="flex min-w-36 flex-1 flex-col gap-1 text-xs font-medium">
-                {SEARCH[key]}
-                <Input
-                  type="search"
-                  placeholder="Contains…"
-                  name={key}
-                  maxLength={200}
-                  defaultValue={scope[key] ?? ""}
-                />
-              </label>
-            ))}
-            <Button type="submit">Apply filters</Button>
-          </form>
-        </details>
-      </div>
-    </div>
+            {SEARCH[key]}
+            <Input
+              key={scope[key] ?? ""}
+              type="search"
+              name={key}
+              form={REPORT_FILTER_FORM_ID}
+              defaultValue={scope[key] ?? ""}
+              maxLength={200}
+              placeholder="Contains…"
+              className="text-foreground sm:w-56"
+            />
+          </label>
+        ))}
+        <Button type="submit" form={REPORT_FILTER_FORM_ID} variant="secondary">
+          Apply text
+        </Button>
+      </TypedFilters>
+    </ReportControls>
   );
 }
