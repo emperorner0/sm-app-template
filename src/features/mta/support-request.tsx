@@ -39,7 +39,7 @@ export function SupportRequest({ text }: { text: string }) {
         rows={Math.min(12, text.split("\n").length + 1)}
         className="w-full resize-y rounded-md border bg-muted/40 p-2 font-mono text-xs"
       />
-      <p className="sr-only" role="status">
+      <p className="sr-only" aria-live="polite">
         {state === "copied" ? "Request copied" : state === "failed" ? "Copy failed; select the text instead" : ""}
       </p>
     </div>
