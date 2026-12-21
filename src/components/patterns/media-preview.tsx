@@ -118,9 +118,10 @@ export function MediaPreview({
             >
               <ChevronRight size={18} aria-hidden />
             </button>
+            {/* At the top: a playing video keeps its controls along the bottom. */}
             <span
               aria-live="polite"
-              className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-background/85 px-2 py-0.5 text-xs text-foreground tabular-nums shadow-sm"
+              className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-background/85 px-2 py-0.5 text-xs text-foreground tabular-nums shadow-sm"
             >
               {visible[shown]?.kind === "video" ? "Video" : "Image"} {shown + 1} of {visible.length}
             </span>

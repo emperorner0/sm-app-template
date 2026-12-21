@@ -411,7 +411,7 @@ export async function queryCreativeAssets(filters: AssetScope) {
     sql: `WITH scoped AS (
         SELECT sm_ad_creative_asset_key, source_system, ad_creative_id, ad_id, ad_campaign_id, asset_role,
           asset_pinned_position, asset_performance_label, asset_status, asset_id, asset_text, asset_image_url,
-          asset_display_image_url, asset_video_url, asset_video_id, asset_link_url,
+          asset_display_image_url, asset_video_url, asset_video_id, asset_link_url, asset_position,
           CONCAT(source_system, '|',
             COALESCE(ad_creative_id, CONCAT('ad ', ad_id), CONCAT('asset ', sm_ad_creative_asset_key))) AS creative_group
         FROM ${warehouse.table(ASSET_RELATION)}
@@ -422,18 +422,21 @@ export async function queryCreativeAssets(filters: AssetScope) {
         SELECT creative_group FROM scoped WHERE creative_group > @cursor
         GROUP BY creative_group ORDER BY creative_group LIMIT @limit
       ), distinct_assets AS (
-        -- One creative can run on many ads, each repeating its assets.
-        SELECT scoped.*, COUNT(DISTINCT ad_id) OVER (PARTITION BY creative_group) AS ad_count
+        -- One creative can run on many ads, each repeating its assets. An image can come with an ID and no URL.
+        SELECT scoped.*, COUNT(DISTINCT ad_id) OVER (PARTITION BY creative_group) AS ad_count,
+          COUNT(DISTINCT ad_campaign_id) OVER (PARTITION BY creative_group) AS campaign_count
         FROM scoped JOIN page USING (creative_group)
         QUALIFY ROW_NUMBER() OVER (
-          PARTITION BY creative_group, asset_role, asset_text, asset_image_url, asset_video_url, asset_video_id,
+          PARTITION BY creative_group, asset_role, asset_id, asset_text, asset_image_url, asset_video_url, asset_video_id,
             asset_link_url, asset_pinned_position, asset_performance_label, asset_status
-          ORDER BY sm_ad_creative_asset_key) = 1
+          ORDER BY asset_position, sm_ad_creative_asset_key) = 1
       )
+      -- In the platform's own order, so a long creative still shows the first asset of every kind.
       SELECT *, COUNT(*) OVER (PARTITION BY creative_group) AS asset_count
       FROM distinct_assets
-      QUALIFY ROW_NUMBER() OVER (PARTITION BY creative_group ORDER BY sm_ad_creative_asset_key) <= @per_creative
-      ORDER BY creative_group, sm_ad_creative_asset_key`,
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY creative_group ORDER BY asset_position, sm_ad_creative_asset_key)
+        <= @per_creative
+      ORDER BY creative_group, asset_position, sm_ad_creative_asset_key`,
     params: [
       { name: "store_id", type: "STRING", value: filters.storeId },
       { name: "channel", type: "STRING", value: filters.channel },

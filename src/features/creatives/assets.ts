@@ -36,8 +36,9 @@ export const AssetRow = z.object({
   sm_ad_creative_asset_key: bq.string(),
   // The platform and creative the asset belongs to (its ad, then the asset itself, when no creative ID is published).
   creative_group: bq.string(),
-  // Ads the creative runs on, and its distinct assets before the per-creative bound.
+  // Ads and campaigns the creative runs on, and its distinct assets before the per-creative bound.
   ad_count: bq.int64(),
+  campaign_count: bq.int64(),
   asset_count: bq.int64(),
   source_system: bq.string(),
   ad_creative_id: bq.string().nullable(),
@@ -66,6 +67,9 @@ export type CreativeAssetGroup = {
   /** The ad, when the creative runs on exactly one. */
   adId: string | null;
   adCount: number;
+  /** The campaign, for assets published to one campaign rather than to an ad (Performance Max, Vibe). */
+  campaignId: string | null;
+  campaignCount: number;
   /** Every distinct asset the creative has, which can be more than the page read. */
   assetCount: number;
   assets: CreativeAsset[];
@@ -77,12 +81,15 @@ export function groupAssets(rows: CreativeAsset[]): CreativeAssetGroup[] {
     const [first] = assets;
     if (!first) return [];
     const adCount = Number(first.ad_count);
+    const campaignCount = Number(first.campaign_count);
     return {
       key,
       source_system: first.source_system,
       ad_creative_id: first.ad_creative_id,
       adId: adCount === 1 ? first.ad_id : null,
       adCount,
+      campaignId: adCount === 0 && campaignCount === 1 ? first.ad_campaign_id : null,
+      campaignCount,
       assetCount: Number(first.asset_count),
       assets,
     };

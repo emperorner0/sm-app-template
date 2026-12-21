@@ -55,6 +55,8 @@ function destinationLabel(href: string) {
 const assetNotes = (asset: CreativeAsset) =>
   ASSET_NOTES.flatMap(([field, label]) => (asset[field] ? [`${label}: ${asset[field]}`] : [])).join(" · ");
 
+const assetId = (asset: CreativeAsset) => (asset.asset_id ? ` · Asset ID ${asset.asset_id}` : "");
+
 /** The platform's notes on one asset, unless the card already says them once for every asset (`shared`). */
 function AssetNotes({ asset, shared }: { asset: CreativeAsset; shared: string }) {
   const notes = assetNotes(asset);
@@ -100,10 +102,10 @@ function AssetMedia({ asset, shared }: { asset: CreativeAsset; shared: string })
         </div>
       )}
       <figcaption className="space-y-1 text-xs text-muted-foreground">
+        {asset.asset_text && <p className="text-sm text-foreground">{asset.asset_text}</p>}
         <p>
           {assetLabel(asset.asset_role)}
-          {asset.asset_video_id && ` · Video ID ${asset.asset_video_id}`}
-          {!asset.asset_video_id && asset.asset_id && ` · Asset ID ${asset.asset_id}`}
+          {asset.asset_video_id ? ` · Video ID ${asset.asset_video_id}` : assetId(asset)}
           {asset.asset_role === "video" && !video && " · Playback URL unavailable"}
         </p>
         <AssetNotes asset={asset} shared={shared} />
@@ -125,10 +127,10 @@ function AssetMedia({ asset, shared }: { asset: CreativeAsset; shared: string })
 }
 
 /** One creative as the ad it makes: its media, then its copy by kind, then where it sends people. */
-function CreativeAssetCard({ creative }: { creative: CreativeAssetGroup }) {
+export function CreativeAssetCard({ creative }: { creative: CreativeAssetGroup }) {
   const media = creative.assets.filter((asset) => MEDIA_ROLES.includes(asset.asset_role));
   const copy = creative.assets.filter(
-    (asset) => !MEDIA_ROLES.includes(asset.asset_role) && asset.asset_role !== DESTINATION_ROLE && asset.asset_text,
+    (asset) => !MEDIA_ROLES.includes(asset.asset_role) && asset.asset_role !== DESTINATION_ROLE,
   );
   const copyRoles = [...new Set(copy.map((asset) => asset.asset_role))].sort((a, b) => roleRank(a) - roleRank(b));
   const destinations = [...new Set(creative.assets.flatMap((asset) => asset.asset_link_url ?? []))];
@@ -147,6 +149,10 @@ function CreativeAssetCard({ creative }: { creative: CreativeAssetGroup }) {
           </h2>
           {creative.adId && <p className="text-xs text-muted-foreground">Ad {creative.adId}</p>}
           {creative.adCount > 1 && <p className="text-xs text-muted-foreground">Runs on {creative.adCount} ads</p>}
+          {creative.campaignId && <p className="text-xs text-muted-foreground">Campaign {creative.campaignId}</p>}
+          {creative.adCount === 0 && creative.campaignCount > 1 && (
+            <p className="text-xs text-muted-foreground">Runs in {creative.campaignCount} campaigns</p>
+          )}
           {shared && <p className="text-xs text-muted-foreground">{shared}</p>}
         </header>
         {media.length > 0 && (
@@ -164,9 +170,13 @@ function CreativeAssetCard({ creative }: { creative: CreativeAssetGroup }) {
                 .filter((asset) => asset.asset_role === role)
                 .map((asset) => (
                   <li key={asset.sm_ad_creative_asset_key}>
-                    <p className={role === "title" ? "font-medium" : "text-sm"}>
-                      {role === "call_to_action" ? humanize(asset.asset_text ?? "") : asset.asset_text}
-                    </p>
+                    {asset.asset_text ? (
+                      <p className={role === "title" ? "font-medium" : "text-sm"}>
+                        {role === "call_to_action" ? humanize(asset.asset_text) : asset.asset_text}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Text unavailable{assetId(asset)}</p>
+                    )}
                     <AssetNotes asset={asset} shared={shared} />
                   </li>
                 ))}
