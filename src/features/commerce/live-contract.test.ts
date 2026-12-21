@@ -104,9 +104,10 @@ it("reports the experimental section as not published when the dictionary docume
       submit: (call) => (isExperimentalLookup(call) ? documentedIn(...datasets) : rowsResponse([], [])),
     });
     const filters = { storeId: "a", range: { from: "2026-10-01", to: "2026-10-28" } };
-    await expect(
-      getCommerceRows("model-comparison", filters, "America/New_York", filters.range.to),
-    ).rejects.toMatchObject({ kind: "not_found", title: "First-touch and last-touch attribution is not published" });
+    await expect(getCommerceRows("journeys", filters, "America/New_York", filters.range.to)).rejects.toMatchObject({
+      kind: "not_found",
+      title: "Online purchase journeys is not published",
+    });
     expect(fake.submitted().map((query) => query.labels.sm_query)).toEqual(["experimental_dataset"]);
   }
 });

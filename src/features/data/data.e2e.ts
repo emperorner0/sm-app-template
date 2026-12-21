@@ -100,3 +100,26 @@ test("explore your data: categories, aliases, Vibe code, fields and health stay 
   await page.goto("/data?store=sample-store-a&tab=metrics&q=sessions");
   await expect(list.getByRole("listitem")).toHaveCount(1);
 });
+
+test("one Escape closes Vibe code however soon it follows Use in Vibe code", async ({ page }) => {
+  // The metric drawer closes as Vibe code opens; a closing drawer must not swallow the next Escape.
+  const HANDOFFS = 5;
+  await page.goto("/data?store=sample-store-a&q=ctr");
+  const metric = page
+    .getByRole("list", { name: "Published metrics" })
+    .getByRole("button", { name: /Click-Through Rate/ });
+  const composer = page.getByRole("dialog", { name: "Vibe code" });
+  for (let handoff = 0; handoff < HANDOFFS; handoff += 1) {
+    await metric.click();
+    await page
+      .getByRole("dialog", { name: "Click-Through Rate (CTR)" })
+      .getByRole("button", { name: "Use in Vibe code" })
+      .click();
+    await expect(composer.getByText("Selected metric:")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(composer).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Focus returns to the Vibe code button, as when Vibe code opens from the top bar.
+    await expect(page.getByRole("button", { name: "Vibe code", exact: true })).toBeFocused();
+  }
+});

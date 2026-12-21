@@ -243,15 +243,19 @@ test("creatives: current assets open from performance, play a supplied video and
     .filter({ has: page.getByRole("heading", { name: "Back in stock: the linen set", exact: true }) });
   await carousel.getByRole("button", { name: "Next media" }).click();
   await expect(carousel.getByText("Image 2 of 2")).toBeVisible();
-  await expect(carousel.getByRole("button", { name: "Next media" })).toBeDisabled();
+  // The slides loop: Next on the last goes back to the first.
+  await carousel.getByRole("button", { name: "Next media" }).click();
+  await expect(carousel.getByText("Image 1 of 2")).toBeVisible();
   await carousel.getByRole("button", { name: "Previous media" }).focus();
   await page.keyboard.press("Enter");
-  await expect(carousel.getByText("Image 1 of 2")).toBeVisible();
+  await expect(carousel.getByText("Image 2 of 2")).toBeVisible();
   await card.getByRole("link", { name: "View assets" }).click();
   await expect(page.getByRole("heading", { name: "Creative assets", exact: true })).toBeVisible();
   const assets = page.getByRole("list", { name: "Creative assets" });
   await expect(assets.getByRole("heading", { name: "Primary text" })).toBeVisible();
   await expect(assets.getByText("Pinned position: HEADLINE_1")).toBeVisible();
+  // One card holds the whole creative: its video beside its copy.
+  await expect(assets.locator("> li")).toHaveCount(1);
   await assets.getByRole("button", { name: /^Play / }).click();
   const video = assets.locator("video");
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0);
@@ -259,18 +263,21 @@ test("creatives: current assets open from performance, play a supplied video and
   await expect(page.getByLabel("Creative ID", { exact: true })).toHaveValue("");
   await page.getByLabel("Asset type").selectOption("video");
   await expect(page).toHaveURL(/role=video/);
-  await expect(assets.getByText("Playback URL unavailable").first()).toBeVisible();
+  await expect(assets.getByText("Playback URL unavailable", { exact: false }).first()).toBeVisible();
   await page.getByLabel("Asset type").selectOption("");
   await expect(assets.getByRole("heading", { name: "Primary text" }).first()).toBeVisible();
   const first = await assets.getByRole("listitem").first().innerText();
-  await page.getByRole("link", { name: "Next assets" }).click();
+  await page.getByRole("link", { name: "Next creatives" }).click();
   await expect(page).toHaveURL(/cursor=/);
   await expect(assets.getByRole("listitem").first()).not.toHaveText(first);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   // Through the assets and their filters, the way back keeps the report's dates and its own choices.
-  await page.getByRole("link", { name: "Creative performance" }).click();
+  await page.getByRole("link", { name: "Back to creative performance" }).click();
   await expect(page).toHaveURL(
     (url) =>
+      // Back at the creative whose assets were opened.
+      /^#ranked-creative-\d+$/.test(url.hash) &&
+      !url.searchParams.has("report_at") &&
       url.searchParams.get("from") === "2026-09-01" &&
       url.searchParams.get("to") === "2026-09-28" &&
       url.searchParams.get("sort") === "clicks" &&
@@ -493,4 +500,28 @@ test("creatives leads with performance, jumps to the gallery and distinguishes t
   await expect(page.getByRole("complementary").getByRole("link", { name: "View comparison" })).toBeInViewport({
     ratio: 1,
   });
+});
+
+test("creatives: the sidebar names the open asset view, and Creatives returns to performance", async ({ page }) => {
+  await page.goto("/creatives?store=sample-store-a&from=2026-09-01&to=2026-09-28&sort=clicks");
+  const sidebar = page.locator('[data-slot="sidebar-content"]');
+  const report = sidebar.getByRole("link", { name: "Creatives", exact: true });
+  const assets = sidebar.getByRole("link", { name: "Creative assets", exact: true });
+  await expect(report).toHaveAttribute("aria-current", "page");
+  // The asset view is listed only while it is open.
+  await expect(assets).toHaveCount(0);
+  await page.getByRole("link", { name: "Browse creative assets" }).click();
+  await expect(page.getByRole("heading", { name: "Creative assets", exact: true })).toBeVisible();
+  await expect(assets).toHaveAttribute("aria-current", "page");
+  await expect(report).not.toHaveAttribute("aria-current");
+  await report.click();
+  await expect(page.getByRole("heading", { name: "Creatives", exact: true })).toBeVisible();
+  // Back on the main view with the store and dates, like any sidebar link.
+  await expect(page).toHaveURL(
+    (url) =>
+      !url.searchParams.has("view") &&
+      url.searchParams.get("store") === "sample-store-a" &&
+      url.searchParams.get("from") === "2026-09-01",
+  );
+  await expect(assets).toHaveCount(0);
 });

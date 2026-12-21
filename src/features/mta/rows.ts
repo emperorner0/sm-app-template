@@ -8,15 +8,56 @@ export const AD_ATTRIBUTION_RELATION = "rpt_ad_attribution_performance_daily";
 /**
  * The six dimensions the journeys table models. `field` names the per-dimension struct field
  * (dimension_value, *_impact, days_to_conversion); `plural` names the field in
- * sm_is_purchase_attributable_by and unique_dimension_value_count. Code picks one; the URL only names it.
+ * sm_is_purchase_attributable_by and unique_dimension_value_count. `one`, `many` and `short` are the
+ * store owner's words for a journey's count of values. Code picks one; the URL only names it.
  */
 export const MTA_DIMENSIONS = [
-  { value: "marketing_channel", label: "Marketing channel", field: "marketing_channel", plural: "marketing_channels" },
-  { value: "ad", label: "Ad", field: "ad", plural: "ads" },
-  { value: "campaign", label: "Campaign", field: "campaign", plural: "campaigns" },
-  { value: "ad_group", label: "Ad group", field: "ad_group", plural: "ad_groups" },
-  { value: "landing_page", label: "Landing page", field: "landing_page", plural: "landing_pages" },
-  { value: "email_sms", label: "Email and SMS", field: "email_sms", plural: "email_sms" },
+  {
+    value: "marketing_channel",
+    label: "Marketing channel",
+    field: "marketing_channel",
+    plural: "marketing_channels",
+    one: "marketing channel",
+    many: "marketing channels",
+    short: "Channels",
+  },
+  { value: "ad", label: "Ad", field: "ad", plural: "ads", one: "ad", many: "ads", short: "Ads" },
+  {
+    value: "campaign",
+    label: "Campaign",
+    field: "campaign",
+    plural: "campaigns",
+    one: "campaign",
+    many: "campaigns",
+    short: "Campaigns",
+  },
+  {
+    value: "ad_group",
+    label: "Ad group",
+    field: "ad_group",
+    plural: "ad_groups",
+    one: "ad group",
+    many: "ad groups",
+    short: "Ad groups",
+  },
+  {
+    value: "landing_page",
+    label: "Landing page",
+    field: "landing_page",
+    plural: "landing_pages",
+    one: "landing page",
+    many: "landing pages",
+    short: "Landing pages",
+  },
+  {
+    value: "email_sms",
+    label: "Email and SMS",
+    field: "email_sms",
+    plural: "email_sms",
+    one: "email or SMS message",
+    many: "email and SMS messages",
+    short: "Messages",
+  },
 ] as const;
 export type MtaDimension = (typeof MTA_DIMENSIONS)[number]["value"];
 
@@ -31,31 +72,13 @@ export const DEPTH_BUCKETS = DEPTH_CAP + 1;
 export const MAX_NAMED_VALUES = 99;
 /** The ad list shows the ads with the most spend, at most this many. */
 export const MAX_ADS = 200;
-/** More tracking sources than this fails as result_too_large rather than totalling a partial list. */
+/** More tracking sources than this fails Attribution health as result_too_large rather than totalling a partial list. */
 export const MAX_SOURCES = 20;
 
 const count = bq.int64();
 const money = bq.numeric().nullable();
 /** Linear credit and platform revenue are FLOAT64 in the warehouse. */
 const approximate = bq.float64().nullable();
-
-/** Purchases per tracking source, and how many each dimension can attribute. */
-export const HealthRow = z.object({
-  source_system: bq.string().nullable(),
-  purchases: count,
-  revenue: money,
-  ...Object.fromEntries(
-    MTA_DIMENSIONS.flatMap((dimension) => [
-      [`${dimension.value}_purchases`, count],
-      [`${dimension.value}_revenue`, money],
-    ]),
-  ),
-});
-export type Health = { source_system: string | null; purchases: bigint; revenue: string | null } & Record<
-  `${MtaDimension}_purchases`,
-  bigint
-> &
-  Record<`${MtaDimension}_revenue`, string | null>;
 
 /** Modeled journeys by how many distinct values of the dimension they touched. */
 export const DepthRow = z.object({ distinct_values: count, purchases: count, revenue: money });
@@ -89,6 +112,7 @@ export const AdRow = z.object({
   platform: bq.string().nullable(),
   ad_id: bq.string(),
   ad_name: bq.string().nullable(),
+  campaign_name: bq.string().nullable(),
   image_url: bq.string().nullable().transform(safeImageUrl),
   spend: money,
   first_revenue: money,

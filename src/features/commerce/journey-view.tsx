@@ -1,7 +1,7 @@
 import { encodeRef } from "@/features/orders/queries";
 import { formatAttributedConversions, formatCount, formatLabel, formatShare } from "@/lib/format";
 import { withParams, type SearchParams } from "@/lib/filters";
-import { Headlines, type Headline } from "./visuals";
+import { Headlines, VALID_ORDERS_ONLY, type Headline } from "./visuals";
 
 function decode([
   cohort,
@@ -56,6 +56,11 @@ const sum = (
 const count = (v: number) => ({ display: formatCount(v), sort: v });
 const cohorts = ["First purchase", "Repeat other", "Repeat recurring", "Unknown", "All online"];
 const share = (v: number, n: number) => formatShare(n ? v / n : null);
+const orderCount = (n: number) => formatCount(n) + (n === 1 ? " order" : " orders");
+/** One wording for each population, on the cards and in About this data. */
+const ONLINE_ORDERS = `Online DTC orders by purchase date, ${VALID_ORDERS_ONLY}`;
+const EVERY_MODEL =
+  "Online orders with one purchase event and one full credit under first touch, linear and last touch.";
 
 // Aggregate and format once on the server. Only the example links for the
 // displayed label and path groups leave the server, never all order rows.
@@ -114,8 +119,10 @@ function cohortView(cohort: string, scoped: Row[], params: SearchParams) {
       return {
         channel,
         label: formatLabel(channel),
-        flows,
+        flows: flows.filter((flow) => flow.destinations.length > 0),
         unchanged: formatCount(sum(starts.filter((r) => r.last === channel))),
+        // Null when no order involved the channel only in the middle, so the panel says nothing about zero.
+        middleOnly: middle > 0 ? formatCount(middle) : null,
         cells: {
           First: count(first),
           Linear: { display: formatAttributedConversions(linear), sort: linear },
@@ -158,7 +165,7 @@ function cohortView(cohort: string, scoped: Row[], params: SearchParams) {
         matched: count(sum(comparable)),
         opener: detailRow
           ? { display: top ? formatLabel(items[0]?.last ?? "Unknown") : "Unavailable" }
-          : { display: top ? formatLabel(top.name) + " · " + formatCount(top.n) : "Unavailable" },
+          : { display: top ? `${formatLabel(top.name)} · ${orderCount(top.n)}` : "Unavailable" },
         survey: count(sum(items, "surveys")),
         codes: count(sum(items, "codes")),
         example: { display: detail ? "View evidence" : "Unavailable", href: detail },
@@ -177,32 +184,33 @@ function cohortView(cohort: string, scoped: Row[], params: SearchParams) {
     }))
     .sort(byOrders);
   const summary: Headline[] = [
-    ["Valid orders", formatCount(n), "Online DTC"],
-    ["Comparable orders", formatCount(credited), n ? share(credited, n) + " of valid orders" : undefined],
+    ["Online orders", formatCount(n), undefined, ONLINE_ORDERS],
+    [
+      "Orders with credit under every model",
+      formatCount(credited),
+      n ? share(credited, n) + " of online orders" : undefined,
+      EVERY_MODEL,
+    ],
     ["Different first and last", formatCount(sum(paths.filter((r) => r.first !== r.last))), "Channel changed"],
-    ["Returned to opener", formatCount(sum(paths, "returns")), "Another channel in between"],
+    ["Back to the first channel", formatCount(sum(paths, "returns")), "Another channel in between"],
     ...grouped(
       scoped.filter((r) => r.coverage !== "Comparable"),
       (r) => r.coverage,
     ).map(([label, items]): [string, string, string] => [
       label,
       formatCount(sum(items)),
-      share(sum(items), n) + " of valid orders",
+      share(sum(items), n) + " of online orders",
     ]),
   ];
   const same = sum(paths, "same"),
     slow = sum(paths, "slow");
-  const period = (label: string, value: number): Headline => [
-    label,
-    share(value, timed),
-    formatCount(value) + " orders",
-  ];
+  const period = (label: string, value: number): Headline => [label, share(value, timed), orderCount(value)];
   const timing = [period("Same day", same), period("1–7 days", timed - slow - same), period("Over 7 days", slow)];
   return {
     cohort,
     empty: !n,
-    summary: <Headlines items={summary} />,
-    timing: <Headlines items={timing} />,
+    summary: <Headlines pairs items={summary} />,
+    timing: <Headlines pairs items={timing} />,
     timed: formatCount(timed),
     labels,
     roles,

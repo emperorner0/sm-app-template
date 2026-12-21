@@ -1,11 +1,7 @@
-import { PlatformMark } from "@/components/patterns/platform-mark";
-import { decimalToNumber } from "@/lib/data/decimal";
-import { adPlatformLabel } from "@/lib/ad-platforms";
 import { Disclosure } from "@/components/ui/disclosure";
 import { DataTable, type DataTableColumn, type DataTableRow } from "@/components/patterns/data-table";
 import {
   EMPTY_VALUE,
-  formatAttributedConversions,
   formatCount,
   formatDate,
   formatLabel,
@@ -52,10 +48,6 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
   "closed-tickets":
     "Most recent closure of each closed ticket, grouped by its local close date, excluding spam. Compare with tickets opened during the same period.",
   "first-reply": `Customer tickets by creation date, excluding spam. Estimated median time to the first agent message marked public at or after creation. Tickets still waiting count at their wait so far, so while any wait the median is a lower bound that can still rise. Tickets closed without a reply are left out. Richpanel treats all messages as public and Gorgias can default missing visibility to public. Counts show response coverage by desk. First replies within ${TARGET_HOURS.reply} hours counts only tickets created at least ${TARGET_HOURS.reply} hours before the latest update, so each outcome is final; a ticket still waiting counts as late.`,
-  "paid-attribution":
-    "Top 100 paid placements by spend on touch dates. Matching names show campaign / ad group / ad IDs. Platform conversions can overlap. Brand, channel-only and non-DTC rows retain spend but receive no modeled credit. Recent days can gain credit as customers purchase. Compare placements within the same reporting basis.",
-  "model-comparison":
-    "All published journeys, including purchases outside the valid online cohort. Warehouse purchase-journey credit by marketing channel within the configured lookback (default 120 days). Date selection uses purchase date. Each model assigns its own eligible credit.",
   "fulfillment-history": "Open orders as of the latest Shopify update in each day's snapshot.",
   "support-history": "Open tickets as of each help desk's latest update in each day's snapshot.",
   "shipping-speed": `Estimated medians for orders created in the selected period. First shipment measures order creation to the first observed successful fulfillment. Transit measures that shipment’s observed dispatch to delivery. Orders still waiting count at their wait so far, so a week with any still waiting shows a lower bound that can still rise. Fulfilled orders without a fulfillment time, and orders with nothing left to ship, are left out. Counts show timing coverage. Shipped within ${TARGET_HOURS.ship} hours counts only orders created at least ${TARGET_HOURS.ship} hours before the latest update, so each outcome is final; an order still waiting counts as late.`,
@@ -70,7 +62,6 @@ const descriptions: Partial<Record<CommerceModule, string>> = {
 };
 
 const moneyColumns = new Set([
-  "Spend",
   "Recovery inside active MRR",
   "Known monthly run rate",
   "Recovery outside active MRR",
@@ -83,6 +74,7 @@ const quantityColumns = new Set([
   "Units fulfillable",
   "Available units",
   "Eligible orders",
+  "Orders",
   "Units sold in 28 days",
   "Units sold through other sources",
   "Days of cover",
@@ -113,12 +105,6 @@ const quantityColumns = new Set([
   "Open records",
   "Observed help desks",
   "Help desks in period",
-  "Platform conversions",
-  "First",
-  "Linear",
-  "Last",
-  "First-touch orders",
-  "Last-touch orders",
   "Observed first shipments",
   "Median hours to first shipment",
   "Observed first-shipment deliveries",
@@ -144,9 +130,6 @@ const summaryColumns = new Set([
   "Closed without close time",
   "Shopify updates through (UTC)",
   "Matching records",
-  "Total placements",
-  "Listed spend share",
-  "Listed last-touch share",
 ]);
 type HeaderOf<K extends CommerceModule> = (typeof modules)[K]["headers"][number];
 /**
@@ -193,21 +176,6 @@ export function closedWithoutCloseTime(raw: string | undefined) {
     : formatCount(count) + " closed tickets created in this period have no close time and are not counted.";
 }
 
-function placementCoverage(row: string[] | undefined, listed: number) {
-  const labels: readonly string[] = modules["paid-attribution"].headers;
-  const read = (name: HeaderOf<"paid-attribution">) => row?.[labels.indexOf(name)];
-  const total = read("Total placements");
-  if (!total || !/^\d+$/.test(total)) return;
-  if (BigInt(total) === BigInt(listed)) return `Showing all ${formatCount(listed)} matching placements.`;
-  const spend = decimalToNumber(read("Listed spend share") ?? null);
-  const last = decimalToNumber(read("Listed last-touch share") ?? null);
-  const shares = [
-    spend === null ? null : `${formatPercent(spend)} of spend`,
-    last === null ? null : `${formatPercent(last)} of last-touch credit`,
-  ].filter(Boolean);
-  return `Showing ${formatCount(listed)} of ${formatCount(BigInt(total))} placements${shares.length ? ", covering " + shares.join(" and ") : ""}.`;
-}
-
 // Per status: every charge counted before the 50-row limit, and its amount due per currency.
 function billingTotals(rows: string[][]) {
   return ["Failed", "Scheduled"].flatMap((state) => {
@@ -244,9 +212,7 @@ export function CommerceWorklist({
   filtered = false,
   skuHref,
   header = true,
-  currency: reportingCurrency,
 }: {
-  currency?: string | null;
   section: CommerceModule;
   rows: string[][];
   /** The section had more rows than it lists (a `list` section, modules.ts). */
@@ -270,7 +236,7 @@ export function CommerceWorklist({
   }));
   const orders = section === "attribution" ? rows.reduce((sum, row) => sum + BigInt(row[1] ?? 0), 0n) : 0n;
   if (section === "attribution")
-    columns.push({ key: "share", header: "Share of eligible orders", align: "right", sortable: true });
+    columns.push({ key: "share", header: "Share of all orders", align: "right", sortable: true });
   const records: DataTableRow[] = rows.map((row, index) => {
     const cells: DataTableRow["cells"] = {};
     headers.forEach((header, i) => {
@@ -293,23 +259,13 @@ export function CommerceWorklist({
           raw = row[1] === "Unknown" ? "Unknown · variant unmatched" : "Unknown · no eligible stock position";
       }
       const numeric = columns[i]?.align === "right";
-      if (section === "paid-attribution" && numeric && header !== "Spend") {
-        // FLOAT64 credit may arrive in scientific notation. Sort by the unrounded credit.
-        const credit = decimalToNumber(raw);
-        cells[header] = { display: formatAttributedConversions(credit), sort: credit };
-        return;
-      }
       const value = /^-?\d+$/.test(raw) ? BigInt(raw) : null;
       const decimal = /^-?\d+(?:\.\d+)?$/.test(raw);
       let display = raw;
-      if (section === "paid-attribution" && header === "Platform") display = adPlatformLabel(raw);
-      else if (header === "Waiting time") display = waitingTime(value);
+      if (header === "Waiting time") display = waitingTime(value);
       else if (moneyColumns.has(header) && decimal) {
         const currency = row[headers.findIndex((label) => label === "Currency")] ?? "";
-        display = formatMoney(
-          raw,
-          section === "paid-attribution" ? (reportingCurrency ?? null) : /^[A-Z]{3}$/.test(currency) ? currency : null,
-        );
+        display = formatMoney(raw, /^[A-Z]{3}$/.test(currency) ? currency : null);
       } else if (numeric && decimal) {
         display = value === null ? formatMeasure(raw) : formatCount(value);
         if (oneDecimalColumns.has(header)) display = Number(raw).toFixed(1);
@@ -330,7 +286,6 @@ export function CommerceWorklist({
             : undefined;
       cells[header] = {
         display,
-        leading: section === "paid-attribution" && header === "Platform" ? <PlatformMark platform={raw} /> : undefined,
         sort: numeric ? (value ?? (decimal ? Number(raw) : null)) : raw,
         tone: header === "Available units" && value !== null && value <= 0n ? "bad" : undefined,
         href,
@@ -399,7 +354,6 @@ export function CommerceWorklist({
           // A worklist that counts its matches says how many; any other list says only that it was cut short.
           matchingRecords(section, rows, filtered) ??
             (truncated ? `Showing the first ${formatCount(rows.length)}; the rest are not listed.` : undefined),
-          section === "paid-attribution" ? placementCoverage(rows[0], rows.length) : undefined,
           shopifyUpdatesThrough(rows[0]?.[labels.indexOf("Shopify updates through (UTC)")]),
           closedWithoutCloseTime(rows[0]?.[labels.indexOf("Closed without close time")]),
         ].filter((note) => note !== undefined);
@@ -439,10 +393,7 @@ export function CommerceWorklist({
         pageSize={8}
       />
       {method.length > 0 && (
-        <Disclosure
-          summary={section === "paid-attribution" ? "About these numbers" : "How this is calculated"}
-          variant="note"
-        >
+        <Disclosure summary="How this is calculated" variant="note">
           <p>{method.join(" ")}</p>
         </Disclosure>
       )}

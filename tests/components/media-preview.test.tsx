@@ -24,9 +24,42 @@ describe("MediaPreview", () => {
     expect(outer.contains(prev)).toBe(true);
     expect(outer.contains(next)).toBe(true);
     expect(track.children).toHaveLength(TWO_IMAGES.length);
-    expect(prev).toBeDisabled();
+    expect(prev).toBeEnabled();
     expect(next).toBeEnabled();
     expect(screen.getByText("Image 1 of 2")).toBeVisible();
+  });
+
+  it("hides the track's scrollbar and overlays the arrows and counter inside the image frame", () => {
+    render(<MediaPreview items={TWO_IMAGES} title="Summer hero" fallback={<span>Fallback</span>} />);
+    const outer = screen.getByRole("group", { name: "Summer hero media" });
+    const track = screen.getByRole("group", { name: "Scrollable media" });
+    const frame = track.parentElement;
+
+    expect(track.className).toContain("[scrollbar-width:none]");
+    expect(frame).not.toBe(outer);
+    expect(frame).toHaveClass("relative");
+    expect(frame?.contains(screen.getByRole("button", { name: "Previous media" }))).toBe(true);
+    expect(frame?.contains(screen.getByRole("button", { name: "Next media" }))).toBe(true);
+    expect(frame?.contains(screen.getByText("Image 1 of 2"))).toBe(true);
+    expect(outer).not.toHaveClass("pb-9");
+  });
+
+  it("loops: Previous on the first slide goes to the last, Next on the last goes to the first", () => {
+    const items: PreviewMedia[] = [...TWO_IMAGES, { kind: "image", src: "https://cdn.example.com/three.jpg" }];
+    render(<MediaPreview items={items} title="Summer hero" fallback={<span>Fallback</span>} />);
+    const track = screen.getByRole("group", { name: "Scrollable media" });
+    const scrollTo = vi.fn();
+    Object.assign(track, { scrollTo });
+    Object.defineProperty(track, "clientWidth", { value: 300, configurable: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous media" }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 600 });
+
+    Object.defineProperty(track, "scrollLeft", { value: 600, configurable: true });
+    fireEvent.scroll(track);
+    expect(screen.getByText("Image 3 of 3")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Next media" }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 0 });
   });
 
   it("ignores scroll events when clientWidth is zero instead of setting index to NaN", () => {
@@ -38,8 +71,6 @@ describe("MediaPreview", () => {
     fireEvent.scroll(track);
 
     expect(screen.getByText("Image 1 of 2")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Previous media" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Next media" })).toBeEnabled();
   });
 
   it("advances slide index on scroll with a positive clientWidth and pauses off-slide playing videos", () => {
@@ -60,8 +91,6 @@ describe("MediaPreview", () => {
     fireEvent.scroll(track);
 
     expect(screen.getByText("Image 2 of 2")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Previous media" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Next media" })).toBeDisabled();
     expect(pause).toHaveBeenCalledTimes(1);
   });
 

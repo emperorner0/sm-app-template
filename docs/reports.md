@@ -129,8 +129,11 @@ the browser.
   and shape only the list. Up to four creatives can be compared.
 - **Open ad** appears only for an HTTPS URL on a known platform host
   (`POST_HOSTS` in `creatives/rows.ts`); URLs are never built from IDs.
-- **Browse creative assets** lists current inventory, 24 per page, including
-  assets without delivery in the selected dates. Spend and ROAS come only from
+- **Browse creative assets** lists current inventory as one card per creative
+  (its media, copy and destinations), 12 creatives per page and up to 30 distinct
+  assets each, including creatives without delivery in the selected dates. While
+  that view is open the sidebar lists **Creative assets** under Creatives
+  (`subpages` in `app.config.ts`), and **Creatives** returns to performance.
   the daily performance table.
 
 Platform models, attribution windows and conversion events are unknown unless you
@@ -273,31 +276,91 @@ and outcomes.
 - Signup cohorts: subscriber retention by signup month, first paid renewal within
   90 days, and 90-day net revenue per subscriber (Recharge).
 
-## Attribution
+## Order journeys
 
-Uses three populations. Primary-channel assignment includes every valid order,
-with or without a signal. Online purchase journeys start from valid online DTC
-orders by local processed date; missing and incomplete journeys stay in coverage.
-Channel roles compare only purchases with one purchase event and one full unit of
-named channel credit under each model. First, linear and last touch each allocate
-the same purchase, so adding the columns triple counts it.
+`/attribution` (the URL keeps its earlier name) covers journeys, order evidence
+and all-order coverage. Model credit by channel and ad performance are on
+[Multi-touch attribution](#multi-touch-attribution).
 
-**Paid creative** ranks the top 100 placements by spend on touch dates; a
-conversion may fall outside those dates. Check the credit scope before reading a
-row as ad-level. Platform conversions can overlap. Journeys and paid credit come
-from experimental models, and a section says so when yours does not publish them.
+It uses three populations, named the same on the cards and in About this data:
+
+- **All orders** (the **All orders** section): every valid order
+  (`is_order_sm_valid`) from every sales channel, with or without a signal. Valid
+  leaves out orders on sales channels outside the counted list, orders whose
+  payment status is missing, voided, cancelled, uncollectible, draft or refunded,
+  fraud or declined cancellations, and $0 orders when the store excludes them;
+  both cards' definitions say so. One primary label, No signals, and
+  Missing or conflicting primary channel add up to it; Placeholder labels
+  (`(none)`, `(other)`) are part of One primary label.
+- **Online orders**: valid Online DTC orders (`ONLINE_DTC_ORDER_SQL`) by local processed date. Missing and
+  incomplete journeys stay in its coverage cards.
+- **Orders with credit under every model**: online orders with one purchase event
+  and one full unit of named channel credit under first touch, linear and last
+  touch. Channel roles, timing and paths count only these. Each model allocates
+  the same order, so adding the columns triple counts it.
+
+Journeys come from an experimental model, and the section says so when yours does
+not publish it.
 
 ## Multi-touch attribution
 
+This report, [Order journeys](#order-journeys) and Attribution health share the
+**Attribution** sidebar group and read the same journey and ad tables, so each
+names the others in a **Related** row under its title, with a few words on what
+each answers (`src/lib/attribution-reports.ts`): Order journeys is order coverage
+and each channel's role in a journey; Attribution health is whether attribution
+can credit what was tracked, and why not; this one is model credit by any of six
+dimensions. The Related link between this report and Attribution health carries
+the current breakdown (`dimension`), and Attribution health marks that row in
+**What attribution can credit**. Neither link carries the minimum, and Order
+journeys has no such breakdown.
+
 `/multi-touch-attribution` reads the experimental purchase-journey and ad
 attribution models. Its dates are purchase dates, except **Ad creatives**, which
-dates credit by the touch. **Attribution health** counts tracked purchases (one
-purchase event each, not orders) and how many each of the six dimensions can
-credit: a journey with a valid touch of that dimension.
+dates credit by the touch.
 
-**Model dimension** and **Minimum distinct values** choose the modeled purchases:
-those the dimension can credit, with a single purchase event, that touched at
-least that many distinct values. **Credit by model**, its depth table and **Days
+`/attribution-health` (in `src/features/mta/health-page.tsx`) asks whether
+attribution can work with what was tracked. Its dates are purchase dates, and its
+journeys sections come from one scan grouped to one row per purchase (one purchase
+event's order key). A tracked purchase is creditable to a channel when the journeys
+table marks it attributable by marketing channel
+(`sm_is_purchase_attributable_by.marketing_channels`), the same count as that row of
+the coverage table.
+
+- **Orders tracked**: valid Online DTC orders in the dates (the population the
+  Order journeys page counts, `ONLINE_DTC_ORDER_SQL`) that have a tracked purchase
+  journey, as a share. **Creditable to a channel** and **More than one touch**
+  (a journey with any row besides the purchase) are shares of tracked purchases.
+  These three and tracked purchase revenue compare with the selected comparison
+  periods; higher shares are better, revenue is neutral. A share's change is in
+  percentage points (40% to 50% is +10.00 pts), on the card and in its details.
+- **Tracked purchases by day**: one line per tracking source (the top seven and
+  the rest as one when there are more than eight). A source with none on a day
+  others have is 0; a day with none at all is a gap.
+- **What attribution can credit**: per breakdown, the share of tracked purchases
+  it can credit, with those purchases and their revenue. A purchase can count in
+  several rows. Each row opens that breakdown on Multi-touch attribution.
+- **Why purchases cannot be credited to a channel**: every tracked purchase not
+  creditable falls in the first reason that applies: only the purchase was
+  recorded; its other touches include an email or SMS touch valid for the
+  channel model's all-channels rule (`is_valid_touch.marketing_channel_all`)
+  but none valid for the non-brand rule; or no touch is valid for a channel
+  (brand search, no source, `(none)`/`(other)` and pages such as order
+  confirmation or accounts). The model excludes brand search from both rules,
+  so the only difference between them is email and SMS. The reasons and the
+  creditable purchases add up to tracked purchases.
+- **Tracking sources**: purchases, revenue and each source's creditable and
+  multi-touch shares, shown with one source too.
+- **Ad spend attribution can see** (its own section, gated on the ad table):
+  Online DTC spend from `rpt_ad_attribution_performance_daily` by
+  `waterfall_level`, and the share on rows whose first-touch, linear or
+  last-touch conversions, summed per ad or lowest id over the dates, are above
+  zero.
+
+**Break down by** and the count beside it (**Channels involved**, **Campaigns
+involved** and so on, named for the breakdown), on Credit by model, choose the
+creditable purchases: those the dimension can credit, with a single purchase
+event, that touched at least that many distinct values. **Credit by model**, its depth table and **Days
 to conversion** all count that one population, so their purchases agree. Each
 model divides the same revenue, so do not add the columns. Last-touch credit can
 reach purchases the dimension cannot otherwise credit; this view leaves those
@@ -306,7 +369,8 @@ and platform revenue are FLOAT64. Lists show up to 100 values; above that, they
 show the first 99 and sum the rest into one row.
 
 **Ad creatives** keeps ad-level rows outside brand campaigns and lists the 200
-ads with the most spend; its totals and ROAS cover every ad. Platform revenue
+ads with the most spend, each with its most recent campaign name so ads that
+share a name can be told apart; its totals and ROAS cover every ad. Platform revenue
 is what the ad platform reports with its own window, so it is shown beside the
 models, not compared with them.
 

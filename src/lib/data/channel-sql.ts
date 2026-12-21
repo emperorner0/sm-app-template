@@ -6,6 +6,12 @@ export const SALES_CHANNEL_PREDICATE = `((@channel = '' OR IFNULL(sm_channel, '(
   OR IFNULL(sm_channel, '(none)') IN UNNEST(IFNULL(JSON_VALUE_ARRAY(@channel), ARRAY<STRING>[])))`;
 
 /**
+ * The valid Online DTC orders attribution reports count, as an obt_orders predicate: the Order journeys
+ * page's order population and Attribution health's denominator share this one definition.
+ */
+export const ONLINE_DTC_ORDER_SQL = "sm_channel='online_dtc' AND is_order_sm_valid AND sm_order_key IS NOT NULL";
+
+/**
  * The ad platform of an rpt_ad_performance_daily or rpt_ad_creative_assets row, labeled by `adPlatformLabel`
  * (src/lib/ad-platforms.ts): its source_system, with an alias read as its platform's key (AD_PLATFORM_ALIASES).
  * The keys are code constants, never browser input. rpt_ad_performance_daily's sm_channel is the sales

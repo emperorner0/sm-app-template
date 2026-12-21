@@ -148,4 +148,23 @@
     text-align: left;
     color: var(--muted-foreground);
   }
+  /* Many short amounts: two across, each label over its value, under the record's name. */
+  .stacked-pairs :is(tbody, tfoot) tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1rem;
+    row-gap: 0.375rem;
+  }
+  .stacked-pairs :is(tbody, tfoot) :is(th, td):first-child {
+    grid-column: 1 / -1;
+  }
+  .stacked-pairs :is(tbody, tfoot) td:not(:first-child) {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 0;
+    text-align: left;
+  }
+  .stacked-pairs td:not(:first-child)::before {
+    font-size: 0.75rem;
+  }
 }

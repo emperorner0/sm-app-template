@@ -267,6 +267,18 @@ export function withParams(pathname: string, params: SearchParams, changes: Reco
   return query ? `${pathname}?${query}` : pathname;
 }
 
+/**
+ * A link to another report with the same store, dates and comparisons, and none of this report's own
+ * filters. `own` sets the destination's own parameters, such as the breakdown to open it on.
+ */
+export function reportLink(pathname: string, params: SearchParams, own: Record<string, string> = {}): string {
+  const shared = SHARED_FILTERS.flatMap((name) => {
+    const value = single(params, name);
+    return value ? [[name, value] as const] : [];
+  });
+  return withParams(pathname, {}, { ...Object.fromEntries(shared), ...own });
+}
+
 /** One value from a fixed set, or the default. Browser input never becomes an identifier. */
 export function parseChoice<T extends string>(
   params: SearchParams,

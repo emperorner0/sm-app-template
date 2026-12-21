@@ -1,3 +1,5 @@
+import { ONLINE_DTC_ORDER_SQL } from "@/lib/data/channel-sql";
+
 // Credit stays on touch rows. Determine endpoints and eligibility before any channel selection.
 export function journeySql(journeys: string, orders: string, signals: string) {
   return `WITH -- One row per order and credited channel, regardless of repeat visits.
@@ -29,7 +31,7 @@ by_channel AS (
         WHEN sm_valid_order_index>1 AND NOT is_recurring_subscription_order THEN 'Repeat other'
         ELSE 'Unknown' END AS cohort
  FROM ${orders}
- WHERE sm_store_id = @store_id AND DATE(order_processed_at_local_datetime) BETWEEN @from AND @to AND sm_channel='online_dtc' AND is_order_sm_valid AND sm_order_key IS NOT NULL
+ WHERE sm_store_id = @store_id AND DATE(order_processed_at_local_datetime) BETWEEN @from AND @to AND ${ONLINE_DTC_ORDER_SQL}
 ), population AS (
  SELECT sm_store_id, sm_order_key, order_processed_at_local_datetime,cohort, COALESCE(status,'No linked journey') AS coverage,
    opener, closer, channel_count, lag_days, touches
@@ -63,37 +65,4 @@ SELECT cohort,coverage,first_channel,last_channel,channel,assignment,
  COUNTIF(counted AND survey) AS surveys, COUNTIF(counted AND discount) AS codes,
  MAX(sm_order_key) AS example_key, REPLACE(CAST(MAX_BY(order_processed_at_local_datetime,sm_order_key) AS STRING),' ','T') AS example_time
 FROM contributions GROUP BY 1,2,3,4,5,6`;
-}
-
-export function paidAttributionSql(ads: string) {
-  return `WITH placements AS (
-SELECT source_system AS platform, ad_campaign_name AS campaign, ad_name AS creative,
- CASE WHEN sm_channel IS NULL OR sm_channel!='online_dtc' THEN 'Outside Online DTC'
-      WHEN LOWER(ad_campaign_tactic)='brand' THEN 'Brand'
-      WHEN waterfall_level='channel_level' THEN 'Channel only'
-      WHEN waterfall_level='campaign_level' THEN 'Campaign'
-      WHEN waterfall_level='ad_group_level' THEN 'Ad group'
-      WHEN waterfall_level='ad_level' THEN 'Ad'
-      ELSE 'Unknown level' END AS credit_scope, ad_campaign_id, ad_group_id, ad_id,
- SUM(ad_spend) AS spend, SUM(ad_platform_reported_conversions) AS platform_conversions,
- SUM(sm_first_touch_conversions) AS first_credit, SUM(sm_linear_conversions) AS linear_credit,
- SUM(sm_last_touch_conversions) AS last_credit,
- -- Window totals include all matching placement groups before the top-100 cutoff.
- COUNT(*) OVER () AS placement_count,
- SUM(SUM(ad_spend)) OVER () AS total_spend,
- SUM(SUM(sm_last_touch_conversions)) OVER () AS total_last
-FROM ${ads} WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to
-GROUP BY 1,2,3,4,ad_campaign_id,ad_group_id,ad_id
-ORDER BY spend DESC, platform, campaign, creative, ad_campaign_id, ad_group_id, ad_id, credit_scope
-LIMIT 100
-)
-SELECT platform, campaign,
- IF(COUNT(*) OVER (PARTITION BY platform,campaign,creative,credit_scope)>1,
-    CONCAT(COALESCE(creative,'Unnamed'), ' · ', COALESCE(ad_campaign_id,'–'), '/',
-           COALESCE(ad_group_id,'–'), '/', COALESCE(ad_id,'–')), creative) AS creative,
- credit_scope, spend, platform_conversions, first_credit, linear_credit, last_credit,
- placement_count, SAFE_DIVIDE(SUM(spend) OVER (), total_spend) AS listed_spend_share,
- SAFE_DIVIDE(SUM(last_credit) OVER (), total_last) AS listed_last_share
-FROM placements
-ORDER BY spend DESC, platform, campaign, placements.creative, ad_campaign_id, ad_group_id, ad_id, credit_scope`;
 }

@@ -7,6 +7,7 @@
  * fonts, radius) and the app icon at src/app/icon.svg.
  */
 import {
+  Activity,
   Database,
   Map,
   ImageIcon,
@@ -59,6 +60,11 @@ export type NavItem = {
    * "View in report". Deleting the view's entry removes its links.
    */
   metrics?: readonly string[];
+  /**
+   * Views inside this report that a URL parameter selects. While one is open the sidebar lists
+   * them under the report and marks the open one, and the report's own link returns to its main view.
+   */
+  subpages?: readonly { label: string; param: string; value: string }[];
 };
 
 const agentReplySource = {
@@ -193,6 +199,7 @@ export const appConfig = {
       comparisons: true,
       label: "Creatives",
       icon: ImageIcon,
+      subpages: [{ label: "Creative assets", param: "view", value: "assets" }],
       metrics: [
         "total_ad_spend",
         "total_ad_clicks",
@@ -205,25 +212,12 @@ export const appConfig = {
       ],
     },
     {
-      group: "Marketing",
+      group: "Attribution",
       href: "/multi-touch-attribution",
       dataNeeded: "Multi-touch attribution data",
       label: "Multi-touch attribution",
       icon: Waypoints,
       sections: {
-        "mta-health": {
-          relation: "obt_purchase_journeys_with_mta_models",
-          dataset: "experimental",
-          fields: [
-            "sm_store_id",
-            "purchase_local_datetime",
-            "sm_event_name",
-            "source_system",
-            "purchase_order_revenue",
-            "sm_is_purchase_attributable_by",
-          ],
-          emptyReason: "This section needs published purchase journeys for this store.",
-        },
         "mta-model": {
           relation: "obt_purchase_journeys_with_mta_models",
           dataset: "experimental",
@@ -278,6 +272,7 @@ export const appConfig = {
             "waterfall_level",
             "ad_id",
             "ad_name",
+            "ad_campaign_name",
             "ad_campaign_tactic",
             "ad_creative_image_url",
             "ad_spend",
@@ -635,10 +630,10 @@ export const appConfig = {
       icon: Store,
     },
     {
-      group: "Operations",
+      group: "Attribution",
       href: "/attribution",
       dataNeeded: "Order attribution data",
-      label: "Attribution",
+      label: "Order journeys",
       icon: Megaphone,
       sections: {
         attribution: {
@@ -697,38 +692,55 @@ export const appConfig = {
           ],
           emptyReason: "Purchase journeys need valid Online DTC orders and published attribution data.",
         },
-        "paid-attribution": {
+      },
+    },
+    {
+      group: "Attribution",
+      href: "/attribution-health",
+      dataNeeded: "Purchase journey data",
+      label: "Attribution health",
+      icon: Activity,
+      comparisons: true,
+      sections: {
+        health: {
+          relation: "obt_purchase_journeys_with_mta_models",
+          dataset: "experimental",
+          fields: [
+            "sm_store_id",
+            "purchase_local_datetime",
+            "purchase_sm_order_key",
+            "sm_event_name",
+            "source_system",
+            "purchase_order_revenue",
+            "sm_is_purchase_attributable_by",
+            "is_valid_touch",
+          ],
+          emptyReason: "This report needs published purchase journeys for this store.",
+          alsoRequires: [
+            {
+              relation: "obt_orders",
+              fields: ["sm_order_key", "order_processed_at_local_datetime", "sm_channel", "is_order_sm_valid"],
+            },
+          ],
+        },
+        "health-spend": {
           relation: "rpt_ad_attribution_performance_daily",
           dataset: "experimental",
           fields: [
+            "sm_store_id",
             "date",
-            "source_system",
-            "ad_campaign_name",
-            "ad_name",
-            "ad_id",
-            "ad_group_id",
-            "ad_campaign_id",
             "sm_channel",
-            "ad_campaign_tactic",
+            "source_system",
             "waterfall_level",
+            "ad_campaign_id",
+            "ad_group_id",
+            "ad_id",
             "ad_spend",
-            "ad_platform_reported_conversions",
             "sm_first_touch_conversions",
             "sm_linear_conversions",
             "sm_last_touch_conversions",
           ],
-          emptyReason: "This comparison needs published ad attribution data.",
-        },
-        "model-comparison": {
-          relation: "obt_purchase_journeys_with_mta_models",
-          dataset: "experimental",
-          fields: [
-            "purchase_local_datetime",
-            "dimension_value",
-            "first_touch_conversion_impact",
-            "last_touch_conversion_impact",
-          ],
-          emptyReason: "This section needs published purchase-journey model credits for this store.",
+          emptyReason: "This section needs published ad attribution data.",
         },
       },
     },

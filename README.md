@@ -123,7 +123,7 @@ is applied.
 | **Subscriptions**      | How are active subscriptions, starts and cancellations changing?                     |
 | **Inventory**          | Which items have the least stock, and where are the remaining units?                 |
 | **Customer service**   | When do tickets arrive, and which open tickets are oldest?                           |
-| **Attribution**        | How many eligible orders have a primary channel, conflicting evidence or no signals? |
+| **Order journeys**     | Which channels start and finish orders, and which orders have no primary channel?    |
 | **Fulfillment**        | Which outstanding Shopify orders have been waiting longest?                          |
 | **Explore your data**  | What do these metrics mean, where do they appear, and which evidence is available?   |
 | **Templates**          | Which report answers a common question, and is it ready for this store?              |

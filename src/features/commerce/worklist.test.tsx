@@ -209,17 +209,3 @@ it("words the match count by whether the list is filtered, and says nothing when
   expect(matchingRecords("customer-service", [ticket("many")], true)).toBeUndefined();
   expect(matchingRecords("billing-queue", [ticket("240")], true)).toBeUndefined();
 });
-
-it("keeps small fractional paid credits distinct from missing values", () => {
-  render(
-    <CommerceWorklist
-      section="paid-attribution"
-      currency="USD"
-      rows={[["meta_ads", "Summer", "Tote", "Ad", "10.25", "Unknown", "0", "4e-7", "1", "10", "0.671", "Unknown"]]}
-    />,
-  );
-  expect(screen.getByText("Showing 1 of 10 placements, covering 67.10% of spend.")).toBeVisible();
-  expect(screen.getByRole("cell", { name: "<0.000001" })).toBeVisible();
-  expect(screen.getByRole("cell", { name: "—" })).toBeVisible();
-  expect(screen.getByRole("cell", { name: "$10.25" })).toBeVisible();
-});

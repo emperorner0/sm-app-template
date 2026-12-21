@@ -105,6 +105,11 @@ export function formatMeasure(value: string | number | null): string {
   return Number.isInteger(value) ? integer.format(value) : decimal.format(value);
 }
 
+/** An average, always to two places so a column of them lines up: 9.90. */
+export function formatAverage(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? EMPTY_VALUE : twoDecimals.format(value);
+}
+
 export function formatPercent(value: number | null): string {
   return value === null || !Number.isFinite(value) ? EMPTY_VALUE : percent.format(value);
 }

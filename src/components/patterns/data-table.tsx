@@ -57,11 +57,14 @@ export type DataTableCell = {
 };
 export type DataTableRow = { id: string; cells: Record<string, DataTableCell> };
 
-/** The cell's text; a clamped name breaks anywhere, since the first column is capped and ad names rarely have spaces. */
+/**
+ * The cell's text; a clamped name breaks anywhere, since ad names rarely have spaces, and is capped
+ * like the first column, so one long name in a later column cannot push the others off the table.
+ */
 function CellName({ cell }: { cell: DataTableCell }) {
   if (!cell.clamp) return cell.display;
   return (
-    <span title={cell.display} className="line-clamp-2 wrap-anywhere">
+    <span title={cell.display} className="line-clamp-2 max-w-40 wrap-anywhere whitespace-normal">
       {cell.display}
     </span>
   );
@@ -117,7 +120,8 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
       content
     );
   return cell.secondary && !besideLeading ? (
-    <div className="flex flex-col items-start gap-1">
+    // Under a right-aligned value in the wide table, the line beneath it aligns right too.
+    <div className="flex flex-col items-start gap-1 sm:[.text-right>&]:items-end">
       {primary}
       {cell.secondary}
     </div>
@@ -134,6 +138,8 @@ export function DataTable({
   preservePageOnDataChange = false,
   paginate = true,
   stackOnMobile = false,
+  mobileSort = true,
+  mobilePairs = false,
   defaultSortLabel = "Default order",
   truncated = false,
   totals,
@@ -149,6 +155,10 @@ export function DataTable({
   paginate?: boolean;
   /** Show each record as labelled rows on narrow screens. */
   stackOnMobile?: boolean;
+  /** False for a short table in a fixed order, which needs no "Sort by" control above its stacked records. */
+  mobileSort?: boolean;
+  /** Stack each record's values two across, label over value, for a table of many short amounts. */
+  mobilePairs?: boolean;
   defaultSortLabel?: string;
   truncated?: boolean;
   /** Full-query totals supplied by the server, never the visible page's sum. */
@@ -183,7 +193,8 @@ export function DataTable({
     getSortedRowModel: getSortedRowModel(),
     ...(paginate ? { getPaginationRowModel: getPaginationRowModel(), initialState: { pagination: { pageSize } } } : {}),
   });
-  const mobileSortColumns = stackOnMobile ? table.getAllLeafColumns().filter((column) => column.getCanSort()) : [];
+  const mobileSortColumns =
+    stackOnMobile && mobileSort ? table.getAllLeafColumns().filter((column) => column.getCanSort()) : [];
   const paginated = paginate && table.getPageCount() > 1;
   const { pageIndex, pageSize: rowsPerPage } = table.getState().pagination;
   const firstVisible = pageIndex * rowsPerPage + 1;
@@ -236,7 +247,7 @@ export function DataTable({
       {/* Only a long table scrolls inside itself under a sticky header; a short one shows every row. */}
       <Table
         containerClassName={cn("rounded-xl border bg-card", table.getRowModel().rows.length > 12 && "max-h-[32rem]")}
-        className={stackOnMobile ? "stacked-records" : undefined}
+        className={stackOnMobile ? cn("stacked-records", mobilePairs && "stacked-pairs") : undefined}
         regionLabel={caption}
       >
         <caption className="sr-only">{caption}</caption>

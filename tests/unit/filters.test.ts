@@ -226,3 +226,18 @@ describe("date presets in the URL", () => {
     expect(rangeLength(parseDateRange({ range: "year-to-date" }, TODAY))).toBe(92);
   });
 });
+
+describe("reportLink", () => {
+  it("keeps the store, dates and comparisons, drops the report's own filters and sets the destination's", async () => {
+    const { reportLink } = await import("@/lib/filters");
+    const params = { store: "s1", from: "2026-09-01", to: "2026-09-28", compare: "previous", sort: "clicks", min: "2" };
+    expect(reportLink("/attribution", params)).toBe(
+      "/attribution?store=s1&from=2026-09-01&to=2026-09-28&compare=previous",
+    );
+    // The destination's own choice joins the query; it never starts a second one.
+    expect(reportLink("/multi-touch-attribution", { store: "s1" }, { dimension: "landing_page" })).toBe(
+      "/multi-touch-attribution?store=s1&dimension=landing_page",
+    );
+    expect(reportLink("/attribution", {})).toBe("/attribution");
+  });
+});

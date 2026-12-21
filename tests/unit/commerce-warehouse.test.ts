@@ -18,7 +18,6 @@ it.skipIf(!project)(
       "billing-queue",
       "service-quality",
       "support-history",
-      "model-comparison",
     ] as const;
     const statements = Object.entries(await commerceStatements(sections)).map(([key, { query }]) => {
       const inline = query.replace(/`[^\s`]+\.[^\s`]+\.(\w+)`/g, "$1");
@@ -72,11 +71,6 @@ it.skipIf(!project)(
   ), rpt_support_backlog_daily AS (
     SELECT 'a' AS sm_store_id, source_system, DATE(day) AS snapshot_date,TIMESTAMP(day) AS observed_at,open_count
     FROM UNNEST([STRUCT('gorgias' AS source_system,'2020-01-01' AS day,2 AS open_count),('richpanel','2020-01-01',80),('gorgias','2020-01-02',2)])
-  ), obt_purchase_journeys_with_mta_models AS (
-    SELECT 'a' AS sm_store_id, DATETIME('2020-01-05') AS purchase_local_datetime,
-      STRUCT(CAST(i AS STRING) AS marketing_channel) AS dimension_value,
-      STRUCT(IF(i>0,1,0) AS marketing_channel) AS first_touch_conversion_impact,
-      STRUCT(IF(i=0,105,0) AS marketing_channel) AS last_touch_conversion_impact FROM UNNEST(GENERATE_ARRAY(0,105)) i
   )`;
     const output = execFileSync(
       "bq",
@@ -134,12 +128,6 @@ it.skipIf(!project)(
       { open_count: null, observed_desks: 1, period_desks: 2 },
       { open_count: 82, observed_desks: 2, period_desks: 2 },
     ]);
-    const channels = data["model-comparison"] as { channel: string; first_credit: number; last_credit: number }[];
-    expect(channels).toHaveLength(100);
-    expect(channels[0]).toMatchObject({ channel: "0", first_credit: 0, last_credit: 105 });
-    expect(channels.at(-1)?.channel).toBe("All other channels");
-    expect(channels.reduce((sum, row) => sum + row.first_credit, 0)).toBe(105);
-    expect(channels.reduce((sum, row) => sum + row.last_credit, 0)).toBe(105);
   },
   60_000,
 );

@@ -172,6 +172,41 @@ test("purchase cohorts and endpoint selection survive a shared link", async ({ p
   await expect(page.locator("#order-attribution-heading")).toBeVisible();
 });
 
+test("Order journeys keeps journeys, evidence and all-order coverage, and fits a phone", async ({ page }) => {
+  await page.goto("/attribution?store=sample-store-a&from=2026-10-01&to=2026-10-28");
+  await expect(page.getByRole("heading", { name: "Order journeys", exact: true, level: 1 })).toBeVisible();
+  // The jump row is labeled and repeats each section title.
+  const jump = page.getByRole("navigation", { name: "Order journeys report sections" });
+  await expect(jump).toContainText("Jump to");
+  const sections = ["Online purchase journeys", "All orders"];
+  await expect(jump.getByRole("link")).toHaveText(sections);
+  for (const name of sections) await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  // Model credit and ad performance belong to Multi-touch attribution, which the Related row names with what it answers.
+  for (const name of ["Published credit", "Creative performance by touch date"])
+    await expect(page.getByRole("heading", { name })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Related reports" })).toContainText(
+    "Multi-touch attribution model credit by channel, campaign or ad",
+  );
+  await expect(page.getByText("Online orders", { exact: true })).toBeVisible();
+  // The section and its first card share the name All orders.
+  await expect(page.locator('[data-agent-component="KpiCard"][data-agent-target="All orders"]')).toBeVisible();
+
+  // On a phone the two journey tables stack as cards, so nothing is cut and the row's action is on screen.
+  const PHONE = { width: 390, height: 844 };
+  await page.setViewportSize(PHONE);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "All orders", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const evidence = page.locator("#assignment-detail").getByRole("link", { name: "View evidence" }).first();
+  await evidence.scrollIntoViewIfNeeded();
+  const box = await evidence.boundingBox();
+  expect(box && box.x >= 0 && box.x + box.width <= PHONE.width).toBe(true);
+  // Headline cards sit two to a row.
+  const cards = page.locator("#journeys [data-agent-component=KpiCard]");
+  const [first, second] = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()]);
+  expect(first && second && first.y === second.y && second.x > first.x).toBe(true);
+});
+
 test("local journey selections follow the report into Share, prompts and date presets", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/attribution?store=sample-store-a&from=2026-10-01&to=2026-10-28");

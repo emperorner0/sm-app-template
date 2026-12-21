@@ -24,6 +24,7 @@ const ad = (overrides: Partial<Ad>): Ad => ({
   platform: "meta_ads",
   ad_id: "90000000276207",
   ad_name: LONG_AD,
+  campaign_name: "Prospecting",
   image_url: null,
   spend: "100.00",
   first_revenue: "10.00",
@@ -42,18 +43,9 @@ const chartData = () => vi.mocked(ChartCard).mock.calls.at(-1)?.[0].data ?? [];
 
 beforeEach(() => vi.mocked(ChartCard).mockClear());
 
-it("shows marketing channels as the Attribution page does and keeps other values as published", () => {
+it("shows marketing channels as the Order journeys page does and keeps other values as published", () => {
   const view = (value: string, name: string) =>
-    render(
-      <ModelView
-        heading="Credit"
-        dimension={dimension(value)}
-        depth={[]}
-        credit={[credit(name)]}
-        money={money}
-        currency={null}
-      />,
-    );
+    render(<ModelView dimension={dimension(value)} depth={[]} credit={[credit(name)]} money={money} currency={null} />);
   view("marketing_channel", "google_search_non_brand").unmount();
   expect(chartData()[0]).toMatchObject({ label: "Google search non brand" });
   view("landing_page", "https://example.com/some_page");
@@ -61,16 +53,7 @@ it("shows marketing channels as the Attribution page does and keeps other values
 });
 
 it("gives a long value a short axis label and keeps the full value for hover and the table", () => {
-  render(
-    <ModelView
-      heading="Credit"
-      dimension={dimension("ad")}
-      depth={[]}
-      credit={[credit(LONG_AD)]}
-      money={money}
-      currency={null}
-    />,
-  );
+  render(<ModelView dimension={dimension("ad")} depth={[]} credit={[credit(LONG_AD)]} money={money} currency={null} />);
   const [point] = chartData();
   expect(point?.label).toBe(LONG_AD);
   expect(point?.axisLabel).toMatch(/^Image_TOTE-infl-.*….*Advertorial$/);
@@ -90,7 +73,6 @@ it("never gives two values the same axis label and drops only numeric IDs", () =
   ];
   render(
     <ModelView
-      heading="Credit"
       dimension={dimension("campaign")}
       depth={[]}
       credit={values.map(credit)}
@@ -127,7 +109,10 @@ it("shows each ad in one compact row: its image only when it has one, a clamped 
       heading="Ad creatives"
       money={money}
       data={{
-        rows: [ad({ ad_id: "1" }), ad({ ad_id: "2", ad_name: null, image_url: "https://example.com/ad.png" })],
+        rows: [
+          ad({ ad_id: "1" }),
+          ad({ ad_id: "2", ad_name: null, campaign_name: null, image_url: "https://example.com/ad.png" }),
+        ],
         truncated: false,
       }}
     />,
@@ -142,9 +127,23 @@ it("shows each ad in one compact row: its image only when it has one, a clamped 
   // No image URL: no image slot at all, so no empty grey box.
   expect(first.querySelector("[aria-hidden].size-10")).toBeNull();
   expect(within(second).getByText("Unnamed ad")).toBeTruthy();
+  // The campaign tells same-named ads apart; an ad without one shows a dash.
+  expect(within(first).getByText("Prospecting")).toBeTruthy();
+  expect(within(second).getByText("—")).toBeTruthy();
   expect(within(table).queryByText("About this number")).toBeNull();
   // Each header repeats its label for the sort control, so compare the leading label.
-  const headers = ["Ad", "Platform", "Spend", "First touch", "Linear", "Last touch", "Linear ROAS", "Platform revenue"];
+  const headers = [
+    "Ad",
+    "Campaign",
+    "Platform",
+    "Spend",
+    "First-touch revenue",
+    "Linear revenue",
+    "Last-touch revenue",
+    "Platform revenue",
+  ];
+  // Each model's return sits under its revenue, so the three read alike: 10 credited on 100 spent.
+  expect(within(first).getAllByText("0.10x ROAS")).toHaveLength(3);
   const shown = within(table).getAllByRole("columnheader");
   expect(shown).toHaveLength(headers.length);
   shown.forEach((header, index) => expect(header.textContent?.startsWith(headers[index] ?? "")).toBe(true));
@@ -167,4 +166,34 @@ it("drops an ad's image slot when its image fails to load, leaving no grey box",
   fireEvent.error(image);
   expect(row.querySelector("[aria-hidden].size-10")).toBeNull();
   expect(row.querySelector(thumbnail)).toBeNull();
+});
+
+it.each([
+  [
+    "marketing_channel",
+    "Purchases by how many marketing channels were involved",
+    "Channels involved",
+    "1 marketing channel",
+  ],
+  ["campaign", "Purchases by how many campaigns were involved", "Campaigns involved", "1 campaign"],
+  [
+    "email_sms",
+    "Purchases by how many email and SMS messages were involved",
+    "Messages involved",
+    "1 email or SMS message",
+  ],
+])("words the depth table for the %s breakdown and calls its purchases creditable", (value, heading, column, one) => {
+  const depth = [
+    { distinct_values: 1n, purchases: 3n, revenue: "30.00" },
+    { distinct_values: 10n, purchases: 1n, revenue: "10.00" },
+  ];
+  render(<ModelView dimension={dimension(value)} depth={depth} credit={[]} money={money} currency={null} />);
+  expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
+  const table = within(screen.getByRole("table", { name: heading }));
+  expect(table.getAllByRole("columnheader")[0]?.textContent?.startsWith(column)).toBe(true);
+  expect(table.getByRole("cell", { name: one })).toBeTruthy();
+  expect(table.getByRole("cell", { name: /^10 or more / })).toBeTruthy();
+  for (const label of ["Creditable purchases", "Creditable revenue"])
+    expect(screen.getByText(label, { exact: true })).toBeTruthy();
+  expect(screen.queryByText(/modeled|distinct|attributable/i)).toBeNull();
 });

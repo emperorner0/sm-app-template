@@ -483,26 +483,6 @@ export function sampleCommerceRows(
         }
       return rows;
     }
-    case "paid-attribution":
-      return days.length
-        ? [
-            ["meta_ads", "Everyday collection", "Tote in motion", "Ad", "94", "12", "6", "5.5", "5"],
-            ["google_ads", "Branded search", "Store name", "Brand", "42", "8", "0", "0", "0"],
-          ].map((row) => [...row.map((v, i) => (i >= 4 ? String(Number(v) * days.length) : v)), "2", "1", "1"])
-        : [];
-    case "model-comparison": {
-      if (!days.length) return [];
-      const totals = new Map<string, number[]>();
-      for (const row of sampleCommerceRows("journeys", filters, today)) {
-        if (row[1] !== "Comparable") continue;
-        const channel = row[4] ?? "Unknown";
-        const [first = 0, last = 0] = totals.get(channel) ?? [];
-        totals.set(channel, [first + Number(row[7]), last + Number(row[9])]);
-      }
-      return [...totals].flatMap(([channel, [first, last]]) =>
-        first || last ? [[channel, String(first), String(last)]] : [],
-      );
-    }
     case "shipping-speed": {
       const weeks = new Map<string, number>();
       for (const day of days) {

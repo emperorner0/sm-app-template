@@ -17,7 +17,6 @@ import {
   type Credit,
   type Days,
   type Depth,
-  type Health,
   type MtaDimension,
 } from "./rows";
 
@@ -49,9 +48,40 @@ const VALUES: Record<MtaDimension, readonly string[]> = {
   email_sms: ["Welcome flow", "Abandoned cart", "Weekly newsletter", "SMS promo"],
 };
 
-type Journey = { source: string; cents: bigint; touches: Record<MtaDimension, string[]>; days: number };
+/** Share of sample journeys whose tracking recorded only the purchase, so no dimension can attribute them. */
+const PURCHASE_ONLY_SHARE = 0.35;
+/** Of the other journeys no channel can be credited for, the share whose touches are only email or SMS. */
+const EMAIL_SMS_ONLY_SHARE = 0.45;
+const NO_TOUCHES = Object.fromEntries(MTA_DIMENSIONS.map(({ value }) => [value, []])) as unknown as Record<
+  MtaDimension,
+  string[]
+>;
 
-function sampleJourneys(storeId: string, range: ReportFilters["range"]): Journey[] {
+export type Journey = {
+  date: string;
+  source: string;
+  cents: bigint;
+  touches: Record<MtaDimension, string[]>;
+  days: number;
+  /** Only the purchase was recorded: no touch of any kind. */
+  purchaseOnly: boolean;
+  /** Its other touches carry email or SMS and nothing a channel can be credited for. */
+  emailSmsOnly: boolean;
+};
+
+/**
+ * The purchase-only and email-or-SMS draws use their own seed, so they leave the other draws, and the
+ * Multi-touch attribution sample built from them, as they were apart from the emptied journeys.
+ */
+function withRecording(journey: Omit<Journey, "purchaseOnly" | "emailSmsOnly">, seed: string): Journey {
+  const random = seededRandom(`mta-recording|${seed}`);
+  const purchaseOnly = random() < PURCHASE_ONLY_SHARE;
+  const emailSmsOnly = random() < EMAIL_SMS_ONLY_SHARE;
+  if (purchaseOnly) return { ...journey, touches: NO_TOUCHES, purchaseOnly, emailSmsOnly: false };
+  return { ...journey, purchaseOnly, emailSmsOnly: emailSmsOnly && journey.touches.marketing_channel.length === 0 };
+}
+
+export function sampleJourneys(storeId: string, range: ReportFilters["range"]): Journey[] {
   const scale = SAMPLE_STORE_SCALE.get(storeId);
   if (scale === undefined) return [];
   return datesInRange(range).flatMap((date) =>
@@ -64,39 +94,22 @@ function sampleJourneys(storeId: string, range: ReportFilters["range"]): Journey
           return [value, Array.from({ length }, () => pool[randomInt(random, 0, pool.length - 1)] ?? "")];
         }),
       ) as Record<MtaDimension, string[]>;
-      return {
+      const journey = {
+        date,
         source: random() < PRIMARY_SOURCE_SHARE ? "elevar" : "ga4",
         cents: BigInt(randomInt(random, MIN_ORDER_CENTS, MAX_ORDER_CENTS)),
         touches,
         days: randomInt(random, 0, MAX_DAYS),
       };
+      return withRecording(journey, `${storeId}|${date}|${index}`);
     }),
   );
 }
 
-const money = (cents: bigint) => fromUnits(cents * 10_000_000n);
-const sumCents = (journeys: readonly Journey[]) => journeys.reduce((total, journey) => total + journey.cents, 0n);
+export const money = (cents: bigint) => fromUnits(cents * 10_000_000n);
+export const sumCents = (journeys: readonly Journey[]) =>
+  journeys.reduce((total, journey) => total + journey.cents, 0n);
 const distinctValues = (touches: readonly string[]) => new Set(touches).size;
-
-export function sampleHealth(filters: ReportFilters): Health[] {
-  const journeys = sampleJourneys(filters.storeId, filters.range);
-  const sources = [...new Set(journeys.map((journey) => journey.source))];
-  return sources
-    .map((source) => {
-      const mine = journeys.filter((journey) => journey.source === source);
-      const byDimension = Object.fromEntries(
-        MTA_DIMENSIONS.flatMap(({ value }) => {
-          const attributable = mine.filter((journey) => journey.touches[value].length > 0);
-          return [
-            [`${value}_purchases`, BigInt(attributable.length)],
-            [`${value}_revenue`, money(sumCents(attributable))],
-          ];
-        }),
-      );
-      return { source_system: source, purchases: BigInt(mine.length), revenue: money(sumCents(mine)), ...byDimension };
-    })
-    .sort((a, b) => Number(b.purchases - a.purchases)) as Health[];
-}
 
 function modeled(filters: ModelFilters): Journey[] {
   return sampleJourneys(filters.storeId, filters.range).filter(
@@ -202,6 +215,7 @@ export function sampleAds(filters: ReportFilters): { rows: Ad[]; truncated: bool
       source: first?.source_system ?? null,
       ad_id: key,
       ad_name: first?.names.ad ?? null,
+      campaign_name: first?.campaign.name ?? null,
       image_url: null,
       spendCents: spend,
       platformRevenue: platform,
@@ -213,6 +227,7 @@ export function sampleAds(filters: ReportFilters): { rows: Ad[]; truncated: bool
     platform: ad.source,
     ad_id: ad.ad_id,
     ad_name: ad.ad_name,
+    campaign_name: ad.campaign_name,
     image_url: ad.image_url,
     spend: money(ad.spendCents),
     first_revenue: money(creditCents(ad.platformRevenue, MODEL_SHARE.first)),

@@ -117,7 +117,7 @@ it("a report asks for itself alone: the same answer for it, and none of another 
 it("names an unpublished relation as unpublished and only a missing column as a field problem", async () => {
   guard.mockResolvedValue(live());
   metadata.mockResolvedValue({ sources: [] });
-  const model = appConfig.nav.find((item) => item.href === "/attribution")?.sections?.["model-comparison"];
+  const model = appConfig.nav.find((item) => item.href === "/multi-touch-attribution")?.sections?.["mta-model"];
   assert.isDefined(model);
   query.mockImplementation(async (request) => {
     if (request.name !== "module_columns") return { rows: [] };
@@ -131,15 +131,15 @@ it("names an unpublished relation as unpublished and only a missing column as a 
     };
   });
   const ready = await loadModuleAvailability("store");
-  expect(ready.missing["/attribution#model-comparison"]).toBe(
+  expect(ready.missing["/multi-touch-attribution#mta-model"]).toBe(
     "Customer journey data is not published for this store yet.",
   );
-  expect(ready.missing["/attribution#model-comparison"]).not.toMatch(/access/);
+  expect(ready.missing["/multi-touch-attribution#mta-model"]).not.toMatch(/access/);
   expect(ready.missing["/customer-service#service-age"]).toMatch(/^Required fields missing from .*: ticket_status\.$/);
   expect(ready.absent).toEqual(
-    expect.arrayContaining(["/attribution#model-comparison", "/customer-service#service-age"]),
+    expect.arrayContaining(["/multi-touch-attribution#mta-model", "/customer-service#service-age"]),
   );
-  expect(ready.unconfirmed ?? []).not.toContain("/attribution#model-comparison");
+  expect(ready.unconfirmed ?? []).not.toContain("/multi-touch-attribution#mta-model");
 });
 
 it.each(["no columns", "only the store ID", "all required columns"])(
@@ -185,8 +185,8 @@ it("reads each relation's columns from the dataset its section declares", async 
   expect(reads.find((read) => read.schema === "`project.dataset.INFORMATION_SCHEMA.COLUMNS`")?.relations).not.toContain(
     declared[0]?.relation,
   );
-  expect(ready.missing["/attribution#model-comparison"]).toBeUndefined();
-  expect(ready.unknown).toContain("/attribution#model-comparison");
+  expect(ready.missing["/multi-touch-attribution#mta-model"]).toBeUndefined();
+  expect(ready.unknown).toContain("/multi-touch-attribution#mta-model");
 });
 
 it.each([
@@ -206,11 +206,11 @@ it.each([
       return { rows: request.name === "module_columns" ? allColumns : [] };
     });
     const ready = await loadModuleAvailability("store");
-    expect(ready.missing["/attribution#model-comparison"]).toBe(
+    expect(ready.missing["/multi-touch-attribution#mta-model"]).toBe(
       "Customer journey data is not published for this store yet.",
     );
-    expect(ready.absent).toContain("/attribution#model-comparison");
-    expect(ready.unconfirmed ?? []).not.toContain("/attribution#model-comparison");
+    expect(ready.absent).toContain("/multi-touch-attribution#mta-model");
+    expect(ready.unconfirmed ?? []).not.toContain("/multi-touch-attribution#mta-model");
     // No dataset is guessed: neither the schema, the dictionary evidence nor a row check reads the model.
     expect(reads.join("\n")).not.toContain("obt_purchase_journeys_with_mta_models");
     expect(metadata.mock.calls.flatMap(([, relations]) => relations)).not.toContain(
@@ -226,8 +226,8 @@ it("leaves an experimental model unchecked when the dictionary lookup fails", as
   documented.mockRejectedValue(new WarehouseError("permission_denied"));
   query.mockImplementation(async (request) => ({ rows: request.name === "module_columns" ? allColumns : [] }));
   const ready = await loadModuleAvailability("store");
-  expect(ready.missing["/attribution#model-comparison"]).toBeUndefined();
-  expect(ready.unknown).toContain("/attribution#model-comparison");
+  expect(ready.missing["/multi-touch-attribution#mta-model"]).toBeUndefined();
+  expect(ready.unknown).toContain("/multi-touch-attribution#mta-model");
 });
 
 it("marks a miss the dictionary alone observed as unconfirmed, and a row check's miss as confirmed", async () => {

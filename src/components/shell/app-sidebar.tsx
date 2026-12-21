@@ -21,6 +21,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { AppName } from "./app-name";
 import { ArrowLeft, BookOpen, ExternalLink, CodeXml } from "lucide-react";
@@ -36,7 +39,9 @@ import { ThemeControl } from "./theme-control";
  * an explicit All included. Other report filters stay with their report: a
  * sidebar link starts the destination report fresh, while supporting detail
  * links inside a report (lib/drill-down.ts) carry a compatible investigation
- * across. All stores is listed once the store list has more than one store, so
+ * across. One of a report's own views (`subpages`) is listed under it only while
+ * that view is open; the report's link then returns to its main view,
+ * fresh like any other sidebar link. All stores is listed once the store list has more than one store, so
  * a one-store app never shows it.
  *
  * Views saved from Share are places to go, so they are listed here, in this
@@ -160,6 +165,12 @@ function StreamedNavGroups({
   return <NavGroups {...props} missing={known?.store === store ? known.missing : undefined} />;
 }
 
+/** A report's sidebar link; the open report is filled. */
+const NAV_LINK =
+  "gap-2.5 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground md:h-7.5";
+/** With one of its own views open, the view below it carries the fill instead. */
+const NAV_LINK_ON_SUBPAGE = "gap-2.5 md:h-7.5";
+
 function NavGroups({ missing = {}, fixedStore, storeCount }: NavGroupsProps & { missing?: Record<string, string> }) {
   const groupFor = (item: NavItem) => (missing[item.href] ? "Needs data" : (item.group ?? "Reports"));
   const groups = [...new Set(appConfig.nav.map(groupFor))].filter((group) => group !== "Needs data");
@@ -196,28 +207,55 @@ function NavGroups({ missing = {}, fixedStore, storeCount }: NavGroupsProps & { 
                 target.delete("compare");
                 target.delete("compare2");
               }
-              const href = active
-                ? `${pathname}?${searchParams.toString()}`
-                : `${item.href}${target.size ? `?${target}` : ""}`;
+              const current = `${pathname}?${searchParams.toString()}`;
+              const fresh = `${item.href}${target.size ? `?${target}` : ""}`;
+              const isOpen = (subpage: { param: string; value: string }) =>
+                active && searchParams.get(subpage.param) === subpage.value;
+              // With one of its own views open, the report's link is the way back to its main view.
+              const onSubpage = item.subpages?.some(isOpen) ?? false;
               const link = (
                 <SidebarMenuItem key={item.href}>
                   <SidebarMenuButton
-                    className="gap-2.5 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground md:h-7.5"
+                    className={onSubpage ? NAV_LINK_ON_SUBPAGE : NAV_LINK}
                     asChild
                     isActive={active}
                     tooltip={item.label}
                   >
                     <Link
-                      ref={active ? revealActive : undefined}
+                      ref={active && !onSubpage ? revealActive : undefined}
                       prefetch={false}
-                      href={href}
-                      aria-current={active ? "page" : undefined}
+                      href={active && !onSubpage ? current : fresh}
+                      aria-current={active && !onSubpage ? "page" : undefined}
                     >
                       <item.icon aria-hidden />
                       <span>{item.label}</span>
                       <LinkPending className="ml-auto" />
                     </Link>
                   </SidebarMenuButton>
+                  {onSubpage && item.subpages && (
+                    <SidebarMenuSub aria-label={`${item.label} views`}>
+                      {item.subpages.map((subpage) => {
+                        const open = isOpen(subpage);
+                        const own = new URLSearchParams(target);
+                        own.set(subpage.param, subpage.value);
+                        return (
+                          <SidebarMenuSubItem key={subpage.value}>
+                            <SidebarMenuSubButton asChild isActive={open}>
+                              <Link
+                                ref={open ? revealActive : undefined}
+                                prefetch={false}
+                                href={open ? current : `${item.href}?${own}`}
+                                aria-current={open ? "page" : undefined}
+                              >
+                                <span>{subpage.label}</span>
+                                <LinkPending className="ml-auto" />
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        );
+                      })}
+                    </SidebarMenuSub>
+                  )}
                 </SidebarMenuItem>
               );
               return item.scope === "all-stores" ? (

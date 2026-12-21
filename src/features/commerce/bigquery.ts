@@ -1,5 +1,5 @@
 import "server-only";
-import { journeySql, paidAttributionSql } from "./attribution-sql";
+import { journeySql } from "./attribution-sql";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { experimentalDataset } from "@/lib/data/catalog.server";
 import { orderSearchSql } from "@/lib/data/order-search-sql";
@@ -226,7 +226,6 @@ export async function queryCommerceRows(
       access.warehouse.table("obt_orders"),
       access.warehouse.table("fct_order_attribution_signals"),
     ),
-    "paid-attribution": paidAttributionSql(table),
     "subscriber-movement": `SELECT date AS day, SUM(subscribers_active) AS active_people, SUM(subscribers_first_time) AS first_time_people,
   SUM(subscribers_returning) AS returning_people, SUM(churn_active) AS active_losses, SUM(churn_passive) AS passive_losses
 FROM ${access.warehouse.table("rpt_subscriptions_performance_daily")} WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to GROUP BY day ORDER BY day DESC`,
@@ -387,18 +386,6 @@ SELECT source_system, COALESCE(ticket_communication_channel,'Unknown') AS channe
  ${runningMedian("reply_hours")} AS first_reply_hours,
  ${shareWithin(TARGET_HOURS.reply, "ticket_created_at", "reply_hours", "first_reply")} AS replied_within_target_pct
 FROM waits GROUP BY source_system,channel ORDER BY opened_count DESC,source_system,channel`,
-    "model-comparison": `WITH channels AS (
-SELECT COALESCE(dimension_value.marketing_channel,'Unknown') AS channel,
- SUM(first_touch_conversion_impact.marketing_channel) AS first_credit, SUM(last_touch_conversion_impact.marketing_channel) AS last_credit
-FROM ${table} WHERE sm_store_id = @store_id AND DATE(purchase_local_datetime) BETWEEN @from AND @to
-GROUP BY channel HAVING first_credit>0 OR last_credit>0
-), ranked AS (
- SELECT *, ROW_NUMBER() OVER(ORDER BY COALESCE(first_credit,0)+COALESCE(last_credit,0) DESC, channel) AS channel_rank, COUNT(*) OVER() AS channel_count FROM channels
-), kept AS (
- SELECT IF(channel_count > 100 AND channel_rank > 99, NULL, channel) AS kept_channel, channel_rank, first_credit, last_credit FROM ranked
-)
-SELECT COALESCE(kept_channel, ${allOtherChannels}) AS channel, SUM(first_credit) AS first_credit, SUM(last_credit) AS last_credit
-FROM kept GROUP BY kept_channel ORDER BY MIN(channel_rank)`,
     "fulfillment-history": `SELECT snapshot_date, SUM(open_count) AS open_count, CAST(MAX(observed_at) AS STRING) AS observed_utc
 FROM ${table} WHERE sm_store_id = @store_id AND snapshot_date BETWEEN @from AND @to GROUP BY snapshot_date ORDER BY snapshot_date DESC`,
     "support-history": `WITH observations AS (

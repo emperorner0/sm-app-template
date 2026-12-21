@@ -12,42 +12,15 @@ const TODAY = "2026-11-15";
 vi.mock("@/components/charts/chart-card", () => ({ ChartCard: vi.fn(() => null) }));
 beforeEach(() => vi.mocked(ChartCard).mockClear());
 
-it("keeps both models' credit when the chart has more channels than fit", () => {
-  const rows = [
-    ["Other channels", "0", "12"],
-    ["Closing channel", "0", "9"],
-    ...Array.from({ length: 21 }, (_, i) => ["Opening channel " + i, "1", "0"]),
-  ];
+it("names the remaining-channels bar only when the chart has one", () => {
   render(
-    <CommerceVisuals section="model-comparison" rows={rows} range={OCTOBER} today={TODAY}>
+    <CommerceVisuals section="attribution" rows={[["Email", "3"]]} range={OCTOBER} today={TODAY}>
       {null}
     </CommerceVisuals>,
   );
-  const plotted = vi.mocked(ChartCard).mock.calls[0]?.[0].data ?? [];
-  expect(plotted).toHaveLength(10);
-  expect(new Set(plotted.map((row) => row.label)).size).toBe(10);
-  // A real channel named "Other channels" keeps its own bar; the rollup has its own name.
-  expect(plotted[0]).toMatchObject({ label: "Other channels", v1: 0, v2: 12 });
-  expect(plotted.at(-1)).toMatchObject({ label: "All other channels", v1: 14, v2: 0 });
-  expect(["v1", "v2"].map((key) => plotted.reduce((sum, row) => sum + Number(row[key]), 0))).toEqual([21, 21]);
-  expect(vi.mocked(ChartCard).mock.calls[0]?.[0].description).toContain("All other channels");
-});
-
-it("names the remaining-channels bar only when the chart has one", () => {
-  for (const section of ["model-comparison", "attribution"] as const) {
-    vi.mocked(ChartCard).mockClear();
-    render(
-      <CommerceVisuals section={section} rows={[["Email", "3", "1"]]} range={OCTOBER} today={TODAY}>
-        {null}
-      </CommerceVisuals>,
-    );
-    const chart = vi.mocked(ChartCard).mock.calls.at(-1)?.[0];
-    expect(
-      chart?.data.map((row) => row.label),
-      section,
-    ).toEqual(["Email"]);
-    expect(chart?.description, section).not.toContain("All other channels");
-  }
+  const chart = vi.mocked(ChartCard).mock.calls.at(-1)?.[0];
+  expect(chart?.data.map((row) => row.label)).toEqual(["Email"]);
+  expect(chart?.description).not.toContain("All other channels");
 });
 
 it("charts the top attribution bars, every status, and the remaining channels in one bar", () => {
@@ -71,6 +44,38 @@ it("charts the top attribution bars, every status, and the remaining channels in
   expect(plotted.at(-1)).toMatchObject({ v1: 93 + 92 + 91 + 90 + 89 });
   expect(plotted.reduce((sum, row) => sum + Number(row.v1), 0)).toBe(
     rows.reduce((sum, row) => sum + Number(row[1]), 0),
+  );
+});
+
+it("orders the all-order cards as the total, the three parts that add up to it, then the placeholder subset", () => {
+  const rows = [
+    ["email", "30"],
+    ["(none)", "6"],
+    ["No signals", "4"],
+    ["No primary channel", "2"],
+    ["Conflicting primary channels", "1"],
+  ];
+  const { container } = render(
+    <CommerceVisuals section="attribution" rows={rows} range={OCTOBER} today={TODAY}>
+      {null}
+    </CommerceVisuals>,
+  );
+  const cards = [...container.querySelectorAll("[data-agent-component=KpiCard]")].map((card) => [
+    card.getAttribute("data-agent-target"),
+    card.querySelector("[data-slot=kpi-value]")?.textContent,
+  ]);
+  expect(cards).toEqual([
+    ["All orders", "43"],
+    ["One primary label", "36"],
+    ["No signals", "4"],
+    ["Missing or conflicting primary channel", "3"],
+    ["Placeholder labels", "6"],
+  ]);
+  expect(container.textContent).not.toMatch(/eligible/i);
+  // The section is titled All orders, so the card's definition says which orders the valid-order filter leaves out.
+  expect(container.querySelector("h2, h3")?.textContent).toBe("All orders");
+  expect(container.querySelector('[data-metric-definition="All orders"]')?.textContent).toMatch(
+    /leaving out orders on excluded sales channels or with a missing, voided, cancelled, uncollectible, draft or refunded payment status, fraud or declined cancellations/,
   );
 });
 

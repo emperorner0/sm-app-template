@@ -7,6 +7,21 @@ import { SectionHeader } from "@/components/patterns/section-header";
 import { Disclosure } from "@/components/ui/disclosure";
 import type { JourneyView } from "./journey-view";
 import { withParams, type SearchParams } from "@/lib/filters";
+import { modules } from "./modules";
+
+/** Definitions with no place on the page: hidden here, listed in About this data, which reads them from the page. */
+const DEFINITIONS = [
+  ["First purchase", "The customer's first valid order."],
+  ["Repeat recurring", "Subscription renewals."],
+  ["Repeat other", "Repeat orders that are not subscription renewals."],
+  ["Channel paths", "The top four first or last channels each way. A path can include other touches in between."],
+  [
+    "Last − first",
+    "Last-touch orders minus first-touch orders. A difference between models does not measure incremental sales.",
+  ],
+  ["Survey evidence", "Orders with a parsed post-purchase survey response. Survey responses never change credit."],
+  ["Example order", "An order from the label's most common first channel, where there is one."],
+] as const;
 
 function localLink(href: string) {
   return {
@@ -51,7 +66,7 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
       data-agent-filters={JSON.stringify({ cohort, focus: focus ?? null, primary: primary ?? null })}
     >
       <SectionHeader
-        title="Online purchase journeys"
+        title={modules.journeys.heading}
         description="Valid Online DTC orders by purchase date"
         actions={
           <nav
@@ -82,18 +97,14 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
         <>
           <SectionHeader
             title="Who opens and closes?"
-            description={
-              <span className="text-foreground">
-                Select a channel to trace comparable orders. Middle only counts orders where the channel received credit
-                between the first and last touches only.
-              </span>
-            }
+            description={<span className="text-foreground">Select a channel to trace its orders.</span>}
           />
           <div id="channel-roles" className="grid scroll-mt-24 items-start gap-4 xl:grid-cols-3">
             <div className="min-w-0 xl:col-span-2">
               <DataTable
                 key={cohort}
-                caption="Credit by channel on comparable orders"
+                caption="Credit by channel, orders with credit under every model"
+                stackOnMobile
                 pageSize={8}
                 preservePageOnDataChange
                 columns={[
@@ -127,8 +138,8 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
             >
               <h3 className="text-lg font-semibold">{selected.label}</h3>
               <p>
-                {selected.unchanged} started and ended here. {selected.cells["Middle only"].display} involved this
-                channel only in the middle.
+                {selected.unchanged} started and ended here.
+                {selected.middleOnly && ` ${selected.middleOnly} involved this channel only in the middle.`}
               </p>
               {selected.flows.map(({ key, total, destinations }) => {
                 return (
@@ -154,9 +165,12 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
               })}
             </aside>
           </div>
+          <Disclosure summary="About these numbers" variant="note">
+            Linear divides an order&apos;s credit across its touches, so it can be a fraction.
+          </Disclosure>
           <SectionHeader
             title="Time from first channel touch"
-            description={view.timed + " comparable purchases with measured timing"}
+            description={view.timed + " completed purchases with measured timing"}
           />
           {view.timing}
         </>
@@ -196,13 +210,14 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
           }
         />
         <DataTable
-          stackOnMobile={Boolean(primary)}
+          stackOnMobile
+          mobileSort={false}
           key={JSON.stringify([primary, cohort])}
           caption={primary ? "Endpoint pairs by primary label" : "Primary assignment and modeled discovery"}
           columns={[
             { key: "label", header: primary ? "First touch or status" : "Primary label" },
             { key: "orders", header: "Orders", align: "right" },
-            ...(primary ? [] : [{ key: "matched", header: "Comparable", align: "right" as const }]),
+            ...(primary ? [] : [{ key: "matched", header: "Credit under every model", align: "right" as const }]),
             { key: "opener", header: primary ? "Last touch" : "Most common first touch" },
             { key: "survey", header: "Survey evidence", align: "right" },
             { key: "codes", header: "Discount code", align: "right" },
@@ -210,15 +225,17 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
           ]}
           rows={evidence}
         />
+        <Disclosure summary="About these numbers" variant="note">
+          Survey and discount evidence can overlap.
+        </Disclosure>
       </section>
-      <Disclosure summary="About these numbers" variant="note">
-        First purchase uses the first valid order. Repeat recurring covers subscription renewals. Repeat other covers
-        non-recurring repeat orders. Each comparable order has one purchase event and a full credit under each model.
-        Linear divides credit across eligible touches. Paths show the top four endpoints each way and can include
-        intermediate touches. Survey and discount evidence can overlap. Survey evidence counts orders with a parsed
-        post-purchase response. Example orders use the leading first touch where available. Survey responses never
-        change credit. Timing covers completed purchases only. Model differences do not measure incremental sales.
-      </Disclosure>
+      <div hidden>
+        {DEFINITIONS.map(([label, text]) => (
+          <p key={label} data-metric-definition={label}>
+            {text}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }

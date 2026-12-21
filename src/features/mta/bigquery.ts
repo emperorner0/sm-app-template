@@ -3,7 +3,8 @@ import { requireViewer } from "@/lib/auth/require-viewer";
 import { experimentalDataset } from "@/lib/data/catalog.server";
 import { decodeRows } from "@/lib/data/decode";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
-import { dateTimeWindow } from "@/lib/data/period-sql";
+import { dateTimeWindow, periodParams } from "@/lib/data/period-sql";
+import type { BaselineRanges } from "@/lib/comparison";
 import { WarehouseError } from "@/lib/data/warehouse-error";
 import type { ReportFilters } from "@/lib/filters";
 import type { ModelFilters } from "./queries";
@@ -15,15 +16,14 @@ import {
   DepthRow,
   DEPTH_BUCKETS,
   DEPTH_CAP,
-  HealthRow,
   JOURNEYS_RELATION,
   MAX_ADS,
   MAX_NAMED_VALUES,
-  MAX_SOURCES,
   MTA_DIMENSIONS,
-  type Health,
   type MtaDimension,
 } from "./rows";
+import { HealthRow, MAX_HEALTH_ROWS, MAX_SPEND_LEVELS, ORDERS_RELATION, SpendRow, type Health } from "./health-rows";
+import { healthSql, spendSql } from "./health-sql";
 
 type Warehouse = Parameters<typeof experimentalDataset>[0];
 
@@ -55,19 +55,6 @@ function dimensionOf(value: MtaDimension) {
   const dimension = MTA_DIMENSIONS.find((item) => item.value === value);
   if (!dimension) throw new Error(`Unknown attribution dimension ${value}`);
   return dimension;
-}
-
-/** One row per tracking source: its purchases and those each dimension can attribute. */
-function healthSql(warehouse: Warehouse, dataset: string) {
-  const journeys = warehouse.table(JOURNEYS_RELATION, dataset);
-  const byDimension = MTA_DIMENSIONS.flatMap(({ value, plural }) => [
-    `COUNTIF(sm_is_purchase_attributable_by.${plural}) AS ${value}_purchases`,
-    `SUM(IF(sm_is_purchase_attributable_by.${plural}, purchase_order_revenue, NULL)) AS ${value}_revenue`,
-  ]);
-  return `SELECT source_system, COUNT(*) AS purchases, SUM(purchase_order_revenue) AS revenue,
- ${byDimension.join(",\n ")}
-FROM ${journeys} WHERE sm_store_id = @store_id AND ${PURCHASE_WINDOW} AND sm_event_name = 'purchase'
-GROUP BY source_system ORDER BY purchases DESC, source_system`;
 }
 
 /**
@@ -155,6 +142,7 @@ function adsSql(warehouse: Warehouse, dataset: string) {
   return `WITH per_ad AS (
 SELECT source_system AS platform, ad_id,
  ARRAY_AGG(ad_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS ad_name,
+ ARRAY_AGG(ad_campaign_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS campaign_name,
  ARRAY_AGG(NULLIF(TRIM(ad_creative_image_url), '') IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS image_url,
  SUM(ad_spend) AS spend, SUM(sm_first_touch_revenue) AS first_revenue, SUM(sm_linear_revenue) AS linear_revenue,
  SUM(sm_last_touch_revenue) AS last_revenue, SUM(ad_platform_reported_revenue) AS platform_revenue
@@ -181,17 +169,35 @@ function modelParams(filters: ModelFilters) {
   return [...rangeParams(filters), { name: "min_values", type: "INT64" as const, value: filters.minValues }];
 }
 
-export async function queryHealth(filters: ReportFilters): Promise<Health[]> {
+/** Attribution health for the selected dates and each comparison period the plan names. */
+export async function queryHealth(filters: ReportFilters, baselines: BaselineRanges): Promise<Health[]> {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
   const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
   const result = await warehouse.query({
     name: "mta_health",
     cache: CACHE_POLICY.aggregate,
-    maxRows: MAX_SOURCES,
-    sql: healthSql(warehouse, dataset),
-    params: rangeParams(filters),
+    maxRows: MAX_HEALTH_ROWS,
+    sql: healthSql(warehouse.table(JOURNEYS_RELATION, dataset), warehouse.table(ORDERS_RELATION)),
+    params: [
+      { name: "store_id", type: "STRING", value: filters.storeId },
+      ...periodParams(filters.range, ...baselines),
+    ],
   });
   return decodeRows(HealthRow, result.rows, JOURNEYS_RELATION) as Health[];
+}
+
+/** Online DTC ad spend by the level it is reported at. */
+export async function querySpend(filters: ReportFilters) {
+  const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
+  const dataset = await documentedDataset(warehouse, filters.storeId, AD_ATTRIBUTION_RELATION);
+  const result = await warehouse.query({
+    name: "mta_health_spend",
+    cache: CACHE_POLICY.aggregate,
+    maxRows: MAX_SPEND_LEVELS,
+    sql: spendSql(warehouse.table(AD_ATTRIBUTION_RELATION, dataset)),
+    params: rangeParams(filters),
+  });
+  return decodeRows(SpendRow, result.rows, AD_ATTRIBUTION_RELATION);
 }
 
 export async function queryDepth(filters: ModelFilters) {

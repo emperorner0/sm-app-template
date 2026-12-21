@@ -3,7 +3,7 @@ import { EmptyState } from "@/components/patterns/data-states";
 import { CohortMatrix } from "@/components/patterns/cohort-matrix";
 import { ChartCard } from "@/components/charts/chart-card";
 import { buildChartData } from "@/components/charts/chart-data";
-import { KpiCard } from "@/components/patterns/kpi-card";
+import { KpiCard, kpiPairs, kpiStrip } from "@/components/patterns/kpi-card";
 import { addDays, datesInRange, weekStart, type DateRange } from "@/lib/filters";
 import { formatShare, formatLabel, formatCount, formatDay, formatMonth, formatUtcObservation } from "@/lib/format";
 import { modules, waitingTime, type CommerceModule } from "./modules";
@@ -110,7 +110,13 @@ export function balanceChanges(rows: string[][], range: DateRange, today: string
   return { opening, closing, starts, active, passive, other, missing, gaps };
 }
 
-export type Headline = [string, bigint | string | null, string?];
+/** A headline card: its label, value, sub-label and the definition About this data lists. */
+export type Headline = [label: string, value: bigint | string | null, period?: string, description?: string];
+/** The all-order coverage section's title, which the page's jump row repeats. */
+export const ALL_ORDERS_TITLE = "All orders";
+/** What `is_order_sm_valid` leaves out, in a store owner's words; both order populations say it. */
+export const VALID_ORDERS_ONLY =
+  "leaving out orders on excluded sales channels or with a missing, voided, cancelled, uncollectible, draft or refunded payment status, fraud or declined cancellations, and $0 orders when your store excludes them.";
 
 function queueHeadlines(section: "fulfillment-age" | "service-age", row: string[]): Headline[] {
   if (section === "service-age") {
@@ -130,7 +136,19 @@ function queueHeadlines(section: "fulfillment-age" | "service-age", row: string[
   ];
 }
 
-export function Headlines({ items }: { items: Headline[] }) {
+/** `pairs` puts two cards per row on a phone, value under label, instead of one row per card. */
+export function Headlines({ items, pairs = false }: { items: Headline[]; pairs?: boolean }) {
+  const cards = items.map(([label, value, period, description]) => (
+    <KpiCard
+      compact={!pairs}
+      key={label}
+      label={label}
+      value={typeof value === "string" ? value : formatCount(value)}
+      period={period}
+      description={description}
+    />
+  ));
+  if (pairs) return <div className={`${kpiStrip} ${kpiPairs}`}>{cards}</div>;
   return (
     <div
       className={
@@ -139,15 +157,7 @@ export function Headlines({ items }: { items: Headline[] }) {
           : "grid divide-y overflow-hidden rounded-xl border bg-card sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] sm:divide-x sm:divide-y-0 sm:[&_[data-slot=kpi-label]]:min-h-10"
       }
     >
-      {items.map(([label, value, period]) => (
-        <KpiCard
-          compact
-          key={label}
-          label={label}
-          value={typeof value === "string" ? value : formatCount(value)}
-          period={period}
-        />
-      ))}
+      {cards}
     </div>
   );
 }
@@ -473,35 +483,6 @@ export function CommerceVisuals({
         />
       );
     }
-    case "model-comparison": {
-      return (
-        <>
-          <SectionHeader
-            title="Published credit"
-            description="All published journeys, including orders outside the valid online cohort."
-          />
-          <Plot
-            tableView={children}
-            title="Channel credit by attribution model"
-            axis="Channel"
-            horizontal
-            bar
-            description={
-              formatCount(total(rows, 1)) +
-              " first-touch and " +
-              formatCount(total(rows, 2)) +
-              " last-touch. Compare models separately from order assignments and ad platform claims. These counts do not measure incremental sales." +
-              (hasRemainder(rows) ? " All other channels includes the remaining credit." : "")
-            }
-            rows={channelNames(topWithRemainder(rows, [1, 2]))}
-            series={[
-              { column: 1, label: "First touch", color: "1" },
-              { column: 2, label: "Last touch", color: "2" },
-            ]}
-          />
-        </>
-      );
-    }
     case "closed-tickets":
       return (
         <Plot
@@ -520,46 +501,34 @@ export function CommerceVisuals({
         />
       );
     case "attribution": {
-      const eligible = total(rows, 1);
+      const all = total(rows, 1);
+      const only = (...labels: string[]) =>
+        total(
+          rows.filter((row) => labels.includes(row[0] ?? "")),
+          1,
+        );
       const assigned = total(
         rows.filter((r) => !attributionStatuses.includes(r[0] ?? "")),
         1,
       );
       return (
         <>
-          <SectionHeader title="All valid orders" description="Every sales channel, including repeat purchases." />
+          <SectionHeader
+            title={ALL_ORDERS_TITLE}
+            description="Valid orders on every counted sales channel, including repeat purchases."
+          />
           <Headlines
+            pairs
             items={[
-              ["Eligible orders", eligible, "Selected period"],
+              ["All orders", all, undefined, `Every order in the selected dates, ${VALID_ORDERS_ONLY}`],
               [
                 "One primary label",
                 assigned,
-                eligible && assigned !== null
-                  ? formatShare(Number(assigned) / Number(eligible)) + " of eligible orders"
-                  : undefined,
+                all && assigned !== null ? formatShare(Number(assigned) / Number(all)) + " of all orders" : undefined,
               ],
-              [
-                "Placeholder labels",
-                total(
-                  rows.filter((r) => ["(none)", "(other)"].includes(r[0] ?? "")),
-                  1,
-                ),
-                "Included in primary labels",
-              ],
-              [
-                "No signals",
-                total(
-                  rows.filter((r) => r[0] === "No signals"),
-                  1,
-                ),
-              ],
-              [
-                "Missing or conflicting primary channel",
-                total(
-                  rows.filter((row) => row[0] === "No primary channel" || row[0] === "Conflicting primary channels"),
-                  1,
-                ),
-              ],
+              ["No signals", only("No signals")],
+              ["Missing or conflicting primary channel", only("No primary channel", "Conflicting primary channels")],
+              ["Placeholder labels", only("(none)", "(other)"), "Included in primary labels"],
             ]}
           />
           <Plot

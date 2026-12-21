@@ -4,12 +4,15 @@ import { ChangeBridge } from "@/components/patterns/change-bridge";
 import Link from "next/link";
 import { cache, Suspense } from "react";
 import { AnchoredReportBody } from "@/components/patterns/anchored-report-body";
+import { JumpLinks } from "@/components/patterns/jump-links";
+import { RelatedReports } from "@/components/patterns/related-reports";
 import { ReportPage } from "@/components/shell/report-page";
 import { LoadingState } from "@/components/patterns/data-states";
 import { DataRegion } from "@/components/patterns/data-region";
 import { SectionBoundary } from "@/components/patterns/section-boundary";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { CommerceWorklist, worklistSummary } from "./worklist";
+import { relatedAttributionReports } from "@/lib/attribution-reports";
 import { withParams, type ReportFilters, type SearchParams } from "@/lib/filters";
 import { modules, sectionScope, type CommerceModule, type SectionScope } from "./modules";
 import { getCommerceRows } from "./queries";
@@ -27,7 +30,7 @@ import {
 } from "./worklist-filters";
 
 import { formatCount, formatDateRange } from "@/lib/format";
-import { balanceChanges, CommerceVisuals } from "./visuals";
+import { ALL_ORDERS_TITLE, balanceChanges, CommerceVisuals } from "./visuals";
 const sections = {
   subscriptions: [
     "subscriptions",
@@ -52,7 +55,7 @@ const sections = {
     "first-reply",
   ],
   fulfillment: ["fulfillment-age", "fulfillment", "fulfillment-history", "shipping-speed"],
-  attribution: ["journeys", "attribution", "model-comparison", "paid-attribution"],
+  attribution: ["journeys", "attribution"],
 } as const satisfies Record<string, readonly CommerceModule[]>;
 /**
  * Sections grouped by what their records cover (modules.ts sectionScope): the current state
@@ -96,7 +99,7 @@ const descriptions = {
     "Watch the current run rate and billing, the selected period's subscription activity, and how signup cohorts retain.",
   inventory: "Find the locations carrying stock and the items that have run out.",
   "customer-service": "Triage the current open queue, then compare ticket arrivals across the selected dates.",
-  attribution: "Compare channel roles, investigate missing credit and review paid performance.",
+  attribution: "Which channels start and finish orders, and which orders have none.",
   fulfillment:
     "Triage the current Shopify backlog, then review daily observations and shipping times for the selected dates.",
 };
@@ -127,12 +130,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
       : module === "inventory"
         ? { inventory: "Stock by item", "stock-cover": "Days of cover", "renewal-stock": "Renewal stock" }
         : module === "attribution"
-          ? {
-              journeys: "Online journeys",
-              attribution: "All valid orders",
-              "model-comparison": "Published credit",
-              "paid-attribution": "Paid creative",
-            }
+          ? { journeys: modules.journeys.heading, attribution: ALL_ORDERS_TITLE }
           : undefined;
   return (
     <ReportPage
@@ -162,7 +160,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
         )
       }
     >
-      {({ filters, params: linkParams, timeZone, today, missingSection, currency }) => {
+      {({ filters, params: linkParams, timeZone, today, missingSection }) => {
         // Start every section's read now, beside the availability check the body waits on.
         for (const key of panels) rowsFor(key, filters, timeZone, today, worklistOf(key)).catch(() => undefined);
         const scoped = scopeGroups
@@ -176,19 +174,27 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
         return (
           <AnchoredReportBody>
             <div className="grid min-w-0 gap-x-5 gap-y-6 xl:grid-cols-12">
-              {anchors && (
+              {module === "attribution" && (
+                <div className="xl:col-span-12">
+                  <RelatedReports reports={relatedAttributionReports("/attribution", linkParams)} />
+                </div>
+              )}
+              {anchors && module === "attribution" && (
+                <JumpLinks
+                  report={report.title}
+                  className="xl:col-span-12"
+                  sections={Object.entries(anchors).map(([id, title]) => ({ id, title }))}
+                />
+              )}
+              {anchors && module !== "attribution" && (
                 <nav
                   aria-label={report.title + " report sections"}
-                  className="flex flex-wrap gap-2 text-sm xl:col-span-12"
+                  className="flex flex-wrap items-center gap-2 text-sm xl:col-span-12"
                 >
-                  {module === "attribution" && <span className="self-center text-muted-foreground">Jump to</span>}
+                  <span className="text-muted-foreground">Jump to</span>
                   {Object.entries(anchors).map(([id, title]) => (
                     <a
-                      className={
-                        module === "attribution"
-                          ? "font-medium text-primary underline-offset-4 hover:underline"
-                          : "rounded-md border bg-card px-3 py-1.5 font-medium hover:bg-accent"
-                      }
+                      className="rounded-md border bg-card px-3 py-1.5 font-medium hover:bg-accent"
                       key={id}
                       href={"#" + id}
                     >
@@ -290,8 +296,6 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                                     "closed-tickets": "No qualifying records for this view.",
                                     "first-reply": "No customer-initiated tickets in this period.",
                                     journeys: "No valid Online DTC orders for these dates.",
-                                    "paid-attribution": "No advertising activity for these dates.",
-                                    "model-comparison": "No qualifying records for this view.",
                                     "fulfillment-history":
                                       "No daily observations were recorded for these dates. History starts with the first recorded snapshot.",
                                     "support-history":
@@ -307,7 +311,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                                     inventory: "No eligible stock positions were returned.",
                                     "inventory-locations": "No locations have eligible stock positions.",
                                     "inventory-totals": "No eligible stock positions were returned.",
-                                    attribution: "No eligible orders were found for these dates.",
+                                    attribution: "No orders were found for these dates.",
                                   }[key]
                             }
                             timestamp={timeZone}
@@ -347,7 +351,6 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
                                   today={today}
                                 >
                                   <CommerceWorklist
-                                    currency={currency}
                                     section={key}
                                     rows={rows}
                                     truncated={truncated}

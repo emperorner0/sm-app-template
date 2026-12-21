@@ -96,10 +96,6 @@ TABLES = {
         sm_channel VARCHAR, is_recurring_subscription_order BOOLEAN""",
     "sm_transformed_v2.fct_order_attribution_signals": """sm_store_id VARCHAR, sm_order_key VARCHAR,
         order_processed_at TIMESTAMPTZ, sm_utm_final_source_priority BIGINT, sm_marketing_channel VARCHAR, evidence_type VARCHAR,evidence_source VARCHAR, attribution_signal_parsed VARCHAR""",
-    "sm_experimental.rpt_ad_attribution_performance_daily": """sm_store_id VARCHAR, date DATE, source_system VARCHAR,
-        ad_campaign_name VARCHAR, ad_name VARCHAR, ad_group_id VARCHAR, ad_id VARCHAR, ad_campaign_id VARCHAR,
-        sm_channel VARCHAR, ad_campaign_tactic VARCHAR, waterfall_level VARCHAR, ad_spend DOUBLE, ad_platform_reported_conversions DOUBLE,
-        sm_first_touch_conversions DOUBLE, sm_linear_conversions DOUBLE, sm_last_touch_conversions DOUBLE""",
     # Delivery publishes the purchase-journey models in the experimental dataset, not the transformed one.
     "sm_experimental.obt_purchase_journeys_with_mta_models": """sm_store_id VARCHAR,
         purchase_sm_order_key VARCHAR, sm_event_name VARCHAR, days_to_conversion STRUCT(marketing_channel BIGINT),
@@ -575,28 +571,6 @@ class CommerceSql(unittest.TestCase):
         self.assertEqual(self.query("first-renewal"), [
             {"signup_month": date(2026, 1, 1), "eligible_people": 3, "renewed_people": 1, "renewal_pct": 33.3}])
 
-    def test_matching_paid_names_remain_distinct_without_splitting_daily_totals(self):
-        self.insert("rpt_ad_attribution_performance_daily", [
-            dict(date=date(2026, 11, day), source_system="meta_ads", ad_name=name, ad_id=ad,
-                 ad_group_id=group, ad_campaign_name="Sale", ad_campaign_id="c", ad_spend=spend,
-                 sm_channel="online_dtc", waterfall_level="ad_level", sm_linear_conversions=0.5)
-            for day, name, ad, group, spend in [(1, "Bag", "a", "x", 10), (2, "Bag", "a", "x", 5),
-                                                (1, "Bag", "a", "y", 7), (1, "Shoe", "b", "z", 4)]])
-        rows = self.query("paid-attribution")
-        self.assertEqual([(r["creative"], r["spend"], r["linear_credit"]) for r in rows],
-                         [("Bag · c/x/a", 15, 1), ("Bag · c/y/a", 7, .5), ("Shoe", 4, .5)])
-
-    def test_placement_coverage_uses_all_matches_before_the_limit(self):
-        self.insert("rpt_ad_attribution_performance_daily", [
-            dict(date=date(2026, 11, 4), source_system="meta_ads", ad_id=str(i),
-                 ad_spend=2 if i < 100 else 1, sm_last_touch_conversions=0 if i < 100 else 1)
-            for i in range(101)])
-        rows = self.query("paid-attribution")
-        self.assertEqual(len(rows), 100)
-        self.assertEqual(rows[0]["placement_count"], 101)
-        self.assertAlmostEqual(float(rows[0]["listed_spend_share"]), 200/201)
-        self.assertEqual(rows[0]["listed_last_share"], 0)
-
     def test_online_paths_preserve_returns_and_missing_orders_without_multiplying_evidence(self):
         at = datetime(2026, 11, 5)
         self.insert("obt_orders", [dict(sm_order_key=k, sm_valid_order_index=1,
@@ -628,18 +602,7 @@ class CommerceSql(unittest.TestCase):
         for key in ("first_credit","last_credit","linear_credit","orders","slow","surveys"):
             self.assertAlmostEqual(sum(r[key] for r in valid.values()),1)
 
-    def test_remainder_buckets_keep_a_real_channel_of_the_same_name(self):
-        journeys = [("Other channels", 50)] + [(f"Channel {n:03}", 1) for n in range(104)]
-        self.insert("obt_purchase_journeys_with_mta_models", [
-            dict(purchase_local_datetime=datetime(2026, 11, 5), dimension_value={"marketing_channel": channel},
-                 first_touch_conversion_impact={"marketing_channel": credit},
-                 last_touch_conversion_impact={"marketing_channel": credit}) for channel, credit in journeys])
-        rows = self.query("model-comparison")
-        self.assertEqual(len(rows), 100)
-        self.assertEqual(rows[0], {"channel": "Other channels", "first_credit": 50, "last_credit": 50})
-        self.assertEqual(rows[-1], {"channel": "All other channels", "first_credit": 6, "last_credit": 6})
-        self.assertEqual(sum(r["first_credit"] for r in rows), 154)
-
+    def test_remainder_bucket_adds_up_channels_past_the_limit(self):
         orders = [f"o{n:02}" for n in range(97)]
         self.insert("obt_orders", [dict(sm_order_key=key, is_order_sm_valid=True,
                                         order_processed_at_local_datetime=datetime(2026, 11, 1, 0, 30)) for key in orders + ["far signal"]])
@@ -756,7 +719,6 @@ BOUNDS = {
     "obt_subscription_charges": {"charge_created_at"},
     "obt_subscriptions": {"subscription_created_at"},
     "dim_subscriptions": {"subscription_created_at"},
-    "rpt_ad_attribution_performance_daily": {"date"},
     "rpt_fulfillment_backlog_daily": {"snapshot_date"},
     "rpt_subscription_signup_cohort_retention": {"cohort_month"},
     "rpt_subscriptions_performance_daily": {"date"},

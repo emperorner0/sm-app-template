@@ -57,7 +57,7 @@ delete `contracts/demo-media-v1/` and `tests/static/demo-media.test.ts` too.
 
 `geography` owns its maps, provenance, export and tests. Removing it also removes the guarded Overview geography link when its nav entry is removed. `data` owns its source allowlist and example tabs. Shared metadata/binding helpers and AboutData do not import either feature. Keep the vendored metric fixture while any remaining example uses it.
 
-`commerce` owns Subscriptions, Inventory, Fulfillment, Customer service and Attribution: five
+`commerce` owns Subscriptions, Inventory, Fulfillment, Customer service and Order journeys: five
 routes over one feature folder. Remove `src/features/commerce/`, the five route folders, their
 `nav` entries, `tests/unit/commerce-*.test.ts`, `tests/helpers/commerce-statements.ts` and
 `tests/test_commerce_sql.py` together (CI and `pnpm check` skip the SQL run once that file is gone).

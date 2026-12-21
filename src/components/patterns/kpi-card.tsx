@@ -14,6 +14,13 @@ import { CHANGE_TONE_CLASS } from "./change-tone";
 export const kpiStrip =
   "grid gap-px overflow-clip rounded-xl border bg-border shadow-card [&>[data-slot=card]]:rounded-none [&>[data-slot=card]]:border-none [&>[data-slot=card]]:shadow-none";
 
+/**
+ * With `kpiStrip`: two cards per row on a phone and as many as fit above it. A phone value stays on
+ * one line at a size that fits half the screen, and an odd last card takes the whole row.
+ */
+export const kpiPairs =
+  "grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&_[data-slot=card-content]]:px-3 max-sm:[&_[data-slot=kpi-value]]:text-xl max-sm:[&_[data-slot=kpi-value]]:whitespace-nowrap max-sm:[&>[data-slot=card]:last-child:nth-child(odd)]:col-span-2";
+
 export type KpiDelta = {
   /** The full change: amount and percentage, or why there is none. */
   display: string;
