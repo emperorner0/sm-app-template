@@ -14,6 +14,9 @@ it("says what to expect for reasons that resolve on their own", () => {
   expect(liveStatusLine("orders", { state: "unavailable", reason: "not_yet_captured" })).toBe(
     "Unavailable · Today's first numbers arrive within the hour.",
   );
+  expect(liveStatusLine("sessions", { state: "unavailable", reason: "not_yet_captured" })).toBe(
+    "Unavailable · Today's first sessions can take several hours to arrive.",
+  );
   expect(liveStatusLine("orders", { state: "unavailable", reason: "stale" })).toBe(
     "Unavailable · Live numbers are delayed. They resume with the next hourly update.",
   );

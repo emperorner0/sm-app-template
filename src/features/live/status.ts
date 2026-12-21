@@ -8,6 +8,11 @@ export const liveSourceNeeds: Record<Family, string> = {
   ads: "Needs Meta Ads, Google Ads or TikTok Ads connected in SourceMedium.",
 };
 
+/** Where one family's reason resolves on another schedule: GA4 without its export settles an hour hours later. */
+const familyGuidance: Partial<Record<Family, Record<string, string>>> = {
+  sessions: { not_yet_captured: "Today's first sessions can take several hours to arrive." },
+};
+
 /** What a viewer can expect, for the reasons that resolve on their own. */
 const reasonGuidance: Record<string, string> = {
   not_yet_captured: "Today's first numbers arrive within the hour.",
@@ -26,7 +31,7 @@ export function liveNeedsSource(row: StatusRow): boolean {
 export function liveStatusLine(family: Family, row: StatusRow): string {
   const reason = liveNeedsSource(row)
     ? liveSourceNeeds[family]
-    : row.reason && (reasonGuidance[row.reason] ?? formatLabel(row.reason));
+    : row.reason && (familyGuidance[family]?.[row.reason] ?? reasonGuidance[row.reason] ?? formatLabel(row.reason));
   return reason ? `${formatLabel(row.state)} · ${reason}` : formatLabel(row.state);
 }
 
