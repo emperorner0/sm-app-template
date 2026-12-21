@@ -111,6 +111,12 @@ it("returns an ad's assets to Multi-touch attribution's breakdown, and anything 
     href: "/multi-touch-attribution?store=a&from=2026-11-01&to=2026-11-30&dimension=campaign&min=2#mta-ads",
     label: "Back to multi-touch attribution",
   });
+  const filtered = backLink({ ...params, back: "mta", subscription: "recurring", direct: "exclude", survey: "A & B" });
+  const url = new URL(filtered.href, "https://example.test");
+  expect(url.searchParams.get("renewals")).toBe("include");
+  expect(url.searchParams.get("direct")).toBe("exclude");
+  expect(url.searchParams.get("survey")).toBe("A & B");
+  expect(url.hash).toBe("#mta-ads");
   // A breakdown that is not a choice's shape is dropped; that report falls back to its default.
   expect(backLink({ ...params, back: "mta", dimension: "a b", min: "99" }).href).toBe(
     "/multi-touch-attribution?store=a&from=2026-11-01&to=2026-11-30#mta-ads",

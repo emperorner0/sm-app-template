@@ -205,9 +205,9 @@ export function ModelView({
         mobileSort={false}
       />
       <Disclosure summary="About the models" variant="note">
-        <p>First touch gives a purchase to its first tracked touch.</p>
-        <p>Last touch gives it to its last.</p>
-        <p>Linear splits it evenly across every touch.</p>
+        <p>First touch gives a purchase to its first eligible touch for this breakdown.</p>
+        <p>Last touch gives it to the last eligible touch. Channel eligibility can differ from the order source.</p>
+        <p>Linear splits it evenly across eligible touches.</p>
         <p>
           Touches count toward a purchase for up to {MTA_LOOKBACK_DAYS} days before it, SourceMedium&apos;s default.
         </p>
@@ -314,7 +314,10 @@ export function AdsView({
   }));
   return (
     <div className="flex flex-col gap-4">
-      <SectionHeader title={heading} description="Revenue each model credits to non-brand ads, beside spend." />
+      <SectionHeader
+        title={heading}
+        description="Non-brand ads by touch date. Order filters and minimum touches do not apply to this section."
+      />
       {maturing && (
         <p className="text-sm text-muted-foreground">
           These dates end within the last {MTA_LOOKBACK_DAYS} days, so purchases still to come can credit these

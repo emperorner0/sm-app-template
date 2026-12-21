@@ -9,9 +9,10 @@ test("Multi-touch attribution shows each section and follows the model dimension
   // Credit leads; the coverage behind it has its own report.
   const headings = ["Credit by model: marketing channel", "Days to conversion", "Ad creatives"];
   await expect(page.locator("#report h2")).toHaveText(headings);
-  // The page has no report-wide filters: its two controls sit on the section they change.
+  // Order filters and breakdowns are visible on the report.
   await expect(page.getByRole("button", { name: /^Filters/ })).toHaveCount(0);
-  await expect(page.getByLabel("Break down by")).toHaveValue("marketing_channel");
+  const breakdown = page.getByRole("navigation", { name: "Break down by" });
+  await expect(breakdown.getByRole("link", { name: "Marketing channel" })).toHaveAttribute("aria-current", "true");
   await expect(page.getByText("Creditable purchases", { exact: true })).toBeVisible();
   // The jump row is labeled and repeats each section title; the Related row says what each report answers.
   const jump = page.getByRole("navigation", { name: "Multi-touch attribution report sections" });
@@ -32,7 +33,7 @@ test("Multi-touch attribution shows each section and follows the model dimension
   await expect(depth.getByRole("cell", { name: "1 landing page", exact: true })).toHaveCount(0);
 
   // The control sits on the section and applies as it changes; the shortcuts jump to a section.
-  await page.getByLabel("Break down by").selectOption("campaign");
+  await breakdown.getByRole("link", { name: "Campaign", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Credit by model: campaign", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Ad creatives", exact: true }).click();
   await expect(page).toHaveURL(/#mta-ads$/);
@@ -133,6 +134,10 @@ test("Attribution health leads with compared shares, then explains what attribut
     page.getByText(/spend is on ads, ad groups, campaigns or channels that received credit\.$/),
   ).toBeVisible();
   await expectNoSeriousA11yViolations(page);
+  await reasons.getByRole("link", { name: "Tagged, but no channel rule matches" }).click();
+  const examples = page.getByRole("table", { name: "Orders behind this reason" });
+  await expect(examples.getByRole("columnheader", { name: /Visit example/ })).toBeVisible();
+  await expect(examples.getByRole("columnheader", { name: /Order source \/ medium/ })).toBeVisible();
   // The three attribution reports share a sidebar group.
   const sidebar = page.locator('[data-slot="sidebar-content"]');
   for (const name of ["Multi-touch attribution", "Order journeys", "Attribution health"])
@@ -140,5 +145,67 @@ test("Attribution health leads with compared shares, then explains what attribut
   const coverage = page.getByRole("table", { name: "Creditable orders by breakdown" });
   await coverage.getByRole("link", { name: "Landing page", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Credit by model: landing page", exact: true })).toBeVisible();
-  await expect(page).toHaveURL((url) => url.searchParams.get("from") === "2026-09-01");
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("from") === "2026-09-01" && url.searchParams.get("renewals") === "include",
+  );
+});
+
+test("keeps the selected orders between models, Compare and Health, including on a phone", async ({ page }) => {
+  await page.goto(PAGE);
+  await page.getByLabel("Purchase", { exact: true }).selectOption("repeat");
+  await expect(page).toHaveURL(/purchase=repeat/);
+  await page.getByLabel("Subscription", { exact: true }).selectOption("first");
+  await expect(page).toHaveURL(/subscription=first/);
+  await page.getByRole("button", { name: "Exclude all three" }).click();
+  await expect(page.getByRole("button", { name: "Restore all three" })).toBeVisible();
+  await page.getByRole("link", { name: "Compare order sources" }).click();
+  await expect(page.getByRole("heading", { name: "Order source vs. journey last touch" })).toBeVisible();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/multi-touch-attribution") requests.push(request.url());
+  });
+  await page.getByRole("link", { name: /No journey credit/ }).click();
+  await expect(page).toHaveURL(/group=uncredited/);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Different channel" })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "No journey credit" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Orders by comparison" })).toBeVisible();
+  expect(requests).toEqual([]);
+  await expect(page.getByRole("link", { name: "Include renewals" })).toHaveAttribute("href", /group=uncredited/);
+  await expectNoSeriousA11yViolations(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .getByRole("navigation", { name: "Related reports" })
+    .getByRole("link", { name: "Attribution health", exact: true })
+    .click();
+  await expect(page.getByRole("heading", { name: "Attribution health", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Purchase", { exact: true })).toHaveValue("repeat");
+  await expect(page.getByLabel("Subscription", { exact: true })).toHaveValue("first");
+  await page.getByRole("button", { name: "Restore all three" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/attribution-health" && !url.searchParams.has("direct"));
+  await expect(page.getByLabel("(direct) / (none)", { exact: true })).toHaveValue("all");
+  await page.getByRole("link", { name: "Email or SMS, no creditable channel" }).click();
+  await expect(page.getByText(/Review Email & SMS credit first/)).toBeVisible();
+  await expect(page.getByRole("table", { name: "Orders behind this reason" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("lets a customer recover from an empty order search", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(PAGE);
+  await page.getByRole("button", { name: /More filters · Cart/ }).click();
+  await page.getByText(/^Zero-party attribution, referral/).click();
+  await page.getByRole("searchbox", { name: "Referral domain" }).fill("NoMatches.example");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page).toHaveURL(/referrer=NoMatches.example/);
+  const context = page.locator("main [data-agent-page]");
+  await expect(context).toHaveAttribute("data-agent-page", /Referral domain search/);
+  await expect(context).not.toHaveAttribute("data-agent-page", /NoMatches/);
+  await page.getByRole("link", { name: "Compare order sources" }).click();
+  await expect(page.getByText(/No orders in this selection/)).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Referral domain" })).toHaveValue("NoMatches.example");
+  await page.getByRole("button", { name: "Reset order filters" }).click();
+  await expect(page.getByRole("table", { name: "Orders by comparison" })).toBeVisible();
+  await expect(page).not.toHaveURL(/referrer=/);
 });

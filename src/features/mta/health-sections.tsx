@@ -10,9 +10,9 @@ import { decimalToNumber } from "@/lib/data/decimal";
 import { slotColumn } from "@/lib/data/period-sql";
 import type { DateRange } from "@/lib/filters";
 import { formatCount, formatDay, formatLabel, formatPoints, formatShare } from "@/lib/format";
-import Link from "next/link";
 import type { ReactNode } from "react";
-import type { Health, RenewalChoice, Spend, Tag } from "./health-rows";
+import type { RenewalChoice } from "@/lib/attribution-scope";
+import type { Health, Spend, Tag } from "./health-rows";
 import {
   coverageRows,
   shareOf,
@@ -92,68 +92,31 @@ export function shareDelta(current: number | null, baseline: number | null, bett
   return { ...delta, short: `${delta.direction === "up" ? "+" : ""}${formatPoints(delta.difference)}` };
 }
 
-/** The Exclude / Include renewals choice, as links that keep everything else on the page. */
-function RenewalScope({ renewals, href }: { renewals: RenewalChoice; href: (choice: RenewalChoice) => string }) {
-  const options = [
-    ["exclude", "Exclude renewals"],
-    ["include", "Include renewals"],
-  ] as const;
-  return (
-    <nav aria-label="Subscription renewals" className="inline-flex rounded-md border p-0.5 text-sm">
-      {options.map(([value, label]) => (
-        <Link
-          key={value}
-          prefetch={false}
-          href={href(value)}
-          aria-current={renewals === value ? "true" : undefined}
-          className={
-            "rounded px-2.5 py-1 " +
-            (renewals === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")
-          }
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
 /**
  * One sentence that ties the cards together on one population: orders, tracked, creditable, and what is left,
  * with the reasons a link away. Renewals left out are counted, with the way to add them back.
  */
-export function HealthSummary({
-  total,
-  renewals,
-  renewalsHref,
-}: {
-  total: Health;
-  renewals: RenewalChoice;
-  renewalsHref: (choice: RenewalChoice) => string;
-}) {
+export function HealthSummary({ total, renewals }: { total: Health; renewals: RenewalChoice }) {
   const uncredited = uncreditedOrders(total);
   const left = total.renewal_orders ?? 0n;
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-      <p className="text-sm" data-metric-definition="Orders in Attribution health">
-        Of {formatCount(total.orders)} orders, {formatCount(total.tracked_orders)} have a tracked journey and{" "}
-        {formatCount(total.creditable)} can be credited to a channel.{" "}
-        {uncredited > 0n && (
-          <>
-            {formatCount(uncredited)} cannot
-            {total.not_tracked > 0n && <>, {formatCount(total.not_tracked)} of them with no tracked journey</>}:{" "}
-            <a className="underline" href="#reasons">
-              see why
-            </a>
-            .{" "}
-          </>
-        )}
-        {renewals === "exclude"
-          ? left > 0n && <>{formatCount(left)} subscription renewals are left out.</>
-          : left > 0n && <>Includes {formatCount(left)} subscription renewals.</>}
-      </p>
-      <RenewalScope renewals={renewals} href={renewalsHref} />
-    </div>
+    <p className="text-sm" data-metric-definition="Orders in Attribution health">
+      Of {formatCount(total.orders)} orders, {formatCount(total.tracked_orders)} have a tracked journey and{" "}
+      {formatCount(total.creditable)} can be credited to a channel.{" "}
+      {uncredited > 0n && (
+        <>
+          {formatCount(uncredited)} cannot
+          {total.not_tracked > 0n && <>, {formatCount(total.not_tracked)} of them with no tracked journey</>}:{" "}
+          <a className="underline" href="#reasons">
+            see why
+          </a>
+          .{" "}
+        </>
+      )}
+      {renewals === "exclude"
+        ? left > 0n && <>{formatCount(left)} subscription renewals are left out.</>
+        : left > 0n && <>Includes {formatCount(left)} subscription renewals.</>}
+    </p>
   );
 }
 
@@ -282,11 +245,11 @@ export function HealthCoverage({
         rows={rows}
         {...table}
       />
-      <Disclosure summary="Why Multi-touch attribution shows other counts" variant="note">
+      <Disclosure summary="How these orders carry over to Multi-touch attribution" variant="note">
         <p data-metric-definition="Creditable orders">
-          Here every count is of valid Online DTC orders, without subscription renewals unless you include them.
-          Multi-touch attribution counts every published purchase journey, renewals and other sales channels included,
-          so its counts are higher.
+          Each link keeps your order filters and starts with any number of eligible touches. A higher minimum on the
+          model page narrows the results. Health shows net revenue. Models use published purchase revenue, which can
+          differ for negative or missing amounts.
         </p>
       </Disclosure>
     </div>
@@ -343,11 +306,21 @@ function TagTables({ tags, money }: { tags: Tag[]; money: Money }) {
 }
 
 /** `children` is the tags region, loaded on its own beneath the reasons. */
-export function HealthReasons({ total, money, children }: { total: Health; money: Money; children?: ReactNode }) {
+export function HealthReasons({
+  total,
+  money,
+  children,
+  reasonHref,
+}: {
+  reasonHref?: (reason: string) => string;
+  total: Health;
+  money: Money;
+  children?: ReactNode;
+}) {
   const rows: DataTableRow[] = uncreditedRows(total).map((row) => ({
     id: row.value,
     cells: {
-      reason: cell(row.label, row.label),
+      reason: { ...cell(row.label, row.label), href: row.orders > 0n ? reasonHref?.(row.value) : undefined },
       orders: cell(formatCount(row.orders), row.orders),
       revenue: cell(money(row.revenue), decimalToNumber(row.revenue)),
       share: shareCell(shareOf(row.orders, total.orders)),
@@ -357,7 +330,7 @@ export function HealthReasons({ total, money, children }: { total: Health; money
     <div id="reasons" className="flex scroll-mt-20 flex-col gap-3">
       <SectionHeader
         title="Why orders cannot be credited to a channel"
-        description={`${formatCount(uncreditedOrders(total))} orders, each by the first reason that applies.`}
+        description={`${formatCount(uncreditedOrders(total))} orders, each by the first reason that applies. Select a reason to inspect orders.`}
       />
       <DataTable
         caption="Orders not creditable to a channel by reason"
@@ -383,11 +356,11 @@ export function HealthReasons({ total, money, children }: { total: Health; money
           A touch carries a UTM source or medium, or a referrer, that no marketing channel rule matched. It may need a
           channel mapping, or it may be intended.
         </p>
-        <p data-metric-definition="A channel the models never credit">
-          A touch has a channel the models never credit, such as brand search.
+        <p data-metric-definition="Ineligible visit or channel">
+          The visit was ineligible because of its event, page or channel. Brand search is one example.
         </p>
         <p data-metric-definition="Only untagged visits">
-          Its touches have no UTM tags and no referrer, or only (not set).
+          No visit matched a prior reason. Check for empty tags, direct visits and (not set).
         </p>
         <p>
           An order that fits several reasons counts under the first in this list, so its later tags are not listed. An

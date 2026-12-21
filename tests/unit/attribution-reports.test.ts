@@ -20,7 +20,7 @@ it("lists the group's other two reports, each with what it answers", () => {
   }
 });
 
-it("carries the breakdown between Multi-touch attribution and Attribution health and nothing else of the report's own", () => {
+it("carries the breakdown between models and Health without model depth or journey cohorts", () => {
   const shared = "store=s1&from=2026-09-01&to=2026-09-28";
   const [health, journeys] = relatedAttributionReports("/multi-touch-attribution", params, "campaign");
   expect(health?.href).toBe(`/attribution-health?${shared}&dimension=campaign`);
@@ -33,4 +33,33 @@ it("carries the breakdown between Multi-touch attribution and Attribution health
     `/multi-touch-attribution?${shared}`,
     `/attribution-health?${shared}`,
   ]);
+});
+
+it("only carries applied order filters between models and Health", () => {
+  const scoped = {
+    ...params,
+    direct: "only",
+    subscription: "recurring",
+    survey: "A & B",
+    reason: "untagged",
+    view: "compare",
+  };
+  const [health, journeys] = relatedAttributionReports("/multi-touch-attribution", scoped, "campaign");
+  const [models] = relatedAttributionReports("/attribution-health", scoped, "campaign");
+  for (const report of [health, models]) {
+    const url = new URL(report?.href ?? "", "https://example.test");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      store: params.store,
+      from: params.from,
+      to: params.to,
+      dimension: "campaign",
+      direct: "only",
+      subscription: "recurring",
+      renewals: "include",
+      survey: "A & B",
+    });
+  }
+  for (const report of [journeys, ...relatedAttributionReports("/attribution", scoped)]) {
+    expect(report?.href.split("?")[1]).toBe("store=s1&from=2026-09-01&to=2026-09-28");
+  }
 });

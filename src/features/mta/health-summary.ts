@@ -77,7 +77,14 @@ export function tagGroups(rows: readonly Tag[]) {
  */
 export function supportRequest(
   rows: readonly Tag[],
-  context: { store: string; from: string; to: string; renewals: "exclude" | "include" },
+  context: {
+    extra?: string;
+    money?: (value: string | null) => string;
+    store: string;
+    from: string;
+    to: string;
+    renewals: "exclude" | "include";
+  },
 ) {
   const read = rows.filter((row) => row.reason === "unmatched_tags").slice(0, MAX_TAGS_PER_REASON);
   const tags = read.filter((row) => row.utm_source !== null || row.utm_medium !== null);
@@ -91,8 +98,12 @@ export function supportRequest(
       : [];
   return [
     `Attribution health for store ${context.store}, ${context.from} to ${context.to}, valid Online DTC orders ${scope} subscription renewals.`,
+    ...(context.extra ? [`Order filters: ${context.extra}`] : []),
     "These UTM tags reached orders, but no marketing channel rule matched them, so those orders get no channel credit. Please review whether they need a channel mapping:",
-    ...tags.map((tag) => `- ${tagLabel(tag)}: ${tag.orders} ${tag.orders === 1n ? "order" : "orders"}`),
+    ...tags.map(
+      (tag) =>
+        `- ${tagLabel(tag)}: ${tag.orders} ${tag.orders === 1n ? "order" : "orders"}${context.money ? " · " + context.money(tag.revenue) : ""}`,
+    ),
     ...partial,
   ].join("\n");
 }

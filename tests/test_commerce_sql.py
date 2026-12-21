@@ -91,9 +91,11 @@ TABLES = {
     "sm_transformed_v2.obt_order_lines": """sm_store_id VARCHAR, sm_product_variant_key VARCHAR,
         source_system VARCHAR, order_line_quantity DECIMAL(18,2), is_order_sm_valid BOOLEAN,
         order_processed_at_local_datetime TIMESTAMP""",
-    "sm_transformed_v2.obt_orders": """sm_store_id VARCHAR, sm_order_key VARCHAR,
+    "sm_transformed_v2.obt_orders": """sm_store_id VARCHAR, sm_order_key VARCHAR, order_name VARCHAR,
         order_processed_at_local_datetime TIMESTAMP, is_order_sm_valid BOOLEAN, sm_valid_order_index BIGINT,
-        sm_channel VARCHAR, is_recurring_subscription_order BOOLEAN""",
+        sm_channel VARCHAR, is_recurring_subscription_order BOOLEAN, is_first_subscription_order BOOLEAN,
+        sm_order_type VARCHAR, order_net_revenue DECIMAL(18,2), sm_zero_party_attribution_source VARCHAR,
+        sm_order_referrer_domain VARCHAR, sm_order_landing_page VARCHAR, sm_utm_source_medium VARCHAR, sm_utm_campaign VARCHAR""",
     "sm_transformed_v2.fct_order_attribution_signals": """sm_store_id VARCHAR, sm_order_key VARCHAR,
         order_processed_at TIMESTAMPTZ, sm_utm_final_source_priority BIGINT, sm_marketing_channel VARCHAR, evidence_type VARCHAR,evidence_source VARCHAR, attribution_signal_parsed VARCHAR""",
     # Delivery publishes the purchase-journey models in the experimental dataset, not the transformed one.
@@ -101,12 +103,22 @@ TABLES = {
         purchase_sm_order_key VARCHAR, sm_event_name VARCHAR, days_to_conversion STRUCT(marketing_channel BIGINT),
         linear_conversion_impact STRUCT(marketing_channel DOUBLE), purchase_local_datetime TIMESTAMP, dimension_value STRUCT(marketing_channel VARCHAR),
         first_touch_conversion_impact STRUCT(marketing_channel BIGINT),
-        last_touch_conversion_impact STRUCT(marketing_channel BIGINT)""",
+        last_touch_conversion_impact STRUCT(marketing_channel BIGINT), source_system VARCHAR,
+        sm_is_purchase_attributable_by STRUCT(marketing_channels BOOLEAN, ads BOOLEAN, campaigns BOOLEAN, ad_groups BOOLEAN, landing_pages BOOLEAN, email_sms BOOLEAN),
+        is_valid_touch STRUCT(marketing_channel_all BOOLEAN),
+        attribution_metadata STRUCT(event_utm_source VARCHAR, event_utm_medium VARCHAR, event_referrer_domain VARCHAR),
+        purchase_order_revenue DECIMAL(18,2), unique_dimension_value_count STRUCT(marketing_channels BIGINT),
+        first_touch_revenue_impact STRUCT(marketing_channel DOUBLE), linear_revenue_impact STRUCT(marketing_channel DOUBLE),
+        last_touch_revenue_impact STRUCT(marketing_channel DOUBLE)""",
 }
 SECONDS = {"SECOND": 1, "MINUTE": 60, "HOUR": 3600}
 # Values for the worklist filters a filtered statement binds, unless a test names its own.
 FILTER_DEFAULTS = dict(status="none", age_from=0, age_below=0, search="none", priority="none", team="none",
-                       channel="none", location="none", sku="none")
+                       channel="none", location="none", sku="none", min_values=1, include_renewals=False,
+                       compare=False, compare_b=False, start_date=PERIOD["from"], end_date=PERIOD["to"],
+                       baseline_from=PERIOD["from"], baseline_to=PERIOD["to"], second_from=PERIOD["from"], second_to=PERIOD["to"],
+                       subscription="all", purchase="all", cart="all", response="all", survey="", referrer="", landing="",
+                       none="all", direct="all", unset="all", reason="unmatched_tags")
 
 
 def duckdb_sql(key, params):
@@ -120,6 +132,8 @@ def duckdb_sql(key, params):
             return node
         if isinstance(node, exp.Parameter):
             value = params[node.name]
+            if isinstance(value, bool):
+                return exp.Boolean(this=value)
             if isinstance(value, date):
                 return exp.cast(exp.Literal.string(value.isoformat()), "DATE")
             return exp.Literal.number(value) if isinstance(value, int) else exp.Literal.string(value)
@@ -178,10 +192,96 @@ class CommerceSql(unittest.TestCase):
         result = self.db.execute(duckdb_sql(key, values))
         return [dict(zip([column[0] for column in result.description], row)) for row in result.fetchall()]
 
+    def test_mta_preserves_one_order_scope_and_separates_missing_credit(self):
+        when = "2026-11-04 07:00:00"
+        for key in ["same", "changed", "conflict", "renewal", "offline", "untagged", "no-journey"]:
+            self.insert("obt_orders", [dict(sm_order_key=key, order_processed_at_local_datetime=when,
+                is_order_sm_valid=True, sm_channel="retail" if key == "offline" else "online_dtc",
+                sm_valid_order_index=2, is_recurring_subscription_order=key == "renewal",
+                is_first_subscription_order=key == "same", order_net_revenue=110,
+                sm_utm_source_medium="(direct) / (none)" if key == "same" else "meta / paid",
+                sm_utm_campaign="(not set)" if key == "same" else "summer")])
+            if key == "no-journey":
+                continue
+            for event in ["purchase", "visit"]:
+                self.insert("obt_purchase_journeys_with_mta_models", [dict(purchase_sm_order_key=key,
+                    purchase_local_datetime=when, sm_event_name=event, purchase_order_revenue=110,
+                    dimension_value={"marketing_channel": "(other)" if key == "untagged" else "meta"},
+                    attribution_metadata={"event_utm_source": "(not set)"},
+                    unique_dimension_value_count={"marketing_channels": 1},
+                    sm_is_purchase_attributable_by={"marketing_channels": key != "untagged"},
+                    last_touch_conversion_impact={"marketing_channel": int(event == "visit" and key != "untagged")})])
+            for channel in (["sms", "meta"] if key == "conflict" else ["sms" if key == "changed" else "meta"]):
+                self.insert("fct_order_attribution_signals", [dict(sm_order_key=key, order_processed_at=when,
+                    sm_utm_final_source_priority=1, sm_marketing_channel=channel)])
+        totals = {r["bucket"]: r["orders"] for r in self.query("mta_compare")}
+        self.assertEqual(totals, {"same": 1, "different": 1, "missing": 1, "uncredited": 2})
+        for filters, orders, credited in [({}, 5, 3), ({"include_renewals": True}, 6, 4),
+                                           ({"direct": "exclude", "unset": "exclude"}, 4, 2)]:
+            total = next(r for r in self.query("mta_health", **filters) if r["kind"] == "total")
+            self.assertEqual((total["orders"], total["creditable"]), (orders, credited))
+            self.assertEqual(self.query("mta_depth", **filters)[0]["purchases"], credited)
+            groups = {r["bucket"]: r["orders"] for r in self.query("mta_compare", **filters)}
+            self.assertEqual(sum(groups.values()), orders)
+            self.assertEqual(groups["uncredited"], orders - credited)
+        self.assertEqual(self.query("mta_depth", purchase="repeat", subscription="first")[0]["purchases"], 1)
+        self.assertEqual(self.query("mta_examples", reason="untagged")[0]["order_key"], "untagged")
+        self.assertEqual(self.query("mta_examples", reason="not_tracked")[0]["order_key"], "no-journey")
+        self.db.execute("""
+            UPDATE sm_experimental.obt_purchase_journeys_with_mta_models
+            SET attribution_metadata = struct_pack(event_utm_source := ' Partner ', event_utm_medium := 'Social', event_referrer_domain := NULL)
+            WHERE purchase_sm_order_key = 'untagged' AND sm_event_name = 'visit'
+        """)
+        example = self.query("mta_examples", reason="unmatched_tags")[0]
+        self.assertEqual((example["visit"], example["pair"]), ("partner / social", "meta / paid"))
+
+    def test_mta_bounds_examples_after_counting_all_filtered_orders(self):
+        self.insert("obt_orders", [dict(sm_order_key=str(i), order_processed_at_local_datetime="2026-11-04 07:00:00",
+            is_order_sm_valid=True, sm_channel="online_dtc", order_net_revenue=10, sm_valid_order_index=2,
+            sm_order_type="Subscription & One-time", is_recurring_subscription_order=True,
+            sm_utm_source_medium=" (Direct) / (NONE) ", sm_utm_campaign=" (Not Set) ",
+            sm_zero_party_attribution_source="Podcast", sm_order_referrer_domain="example.org",
+            sm_order_landing_page="/Shop") for i in range(30)])
+        filters = dict(include_renewals=True, purchase="repeat", subscription="recurring", cart="mixed",
+                       response="present", survey="pod", referrer="EXAMPLE", landing="shop", direct="only", unset="only")
+        rows = self.query("mta_compare", **filters)
+        self.assertEqual(len(rows), 25)
+        self.assertEqual({(r["orders"], r["amount"]) for r in rows}, {(30, 300)})
+        self.assertEqual(len(self.query("mta_examples", reason="not_tracked", **filters)), 25)
+        for key, value in [("response", "missing"), ("subscription", "once"), ("none", "only"),
+                           ("survey", "unknown"), ("referrer", "google"), ("landing", "home")]:
+            self.assertEqual(self.query("mta_compare", **{**filters, key: value}), [], key)
+
+    def test_mta_compare_does_not_choose_an_arbitrary_last_touch_or_count_other_stores(self):
+        when = "2026-11-04 07:00:00"
+        self.insert("obt_orders", [dict(sm_order_key="a1", order_processed_at_local_datetime=when,
+            is_order_sm_valid=True, sm_channel="online_dtc", order_net_revenue=110)])
+        def touch(channel, store="a"):
+            return dict(purchase_sm_order_key="a1", sm_store_id=store, purchase_local_datetime=when,
+                        sm_event_name="visit" if channel else "purchase",
+                        dimension_value={"marketing_channel": channel},
+                        sm_is_purchase_attributable_by={"marketing_channels": True},
+                        last_touch_conversion_impact={"marketing_channel": int(bool(channel))})
+        self.insert("obt_purchase_journeys_with_mta_models", [touch(None), touch("meta"), touch("search", "b")])
+        self.insert("fct_order_attribution_signals", [dict(sm_store_id=s, sm_order_key="a1", order_processed_at=when,
+            sm_utm_final_source_priority=1, sm_marketing_channel=c) for s, c in [("a", "meta"), ("b", "search")]])
+        self.assertEqual(self.query("mta_compare")[0]["bucket"], "same")
+        self.insert("obt_purchase_journeys_with_mta_models", [touch("search")])
+        row, = self.query("mta_compare")
+        self.assertEqual((row["bucket"], row["last_channel"], row["orders"]), ("uncredited", None, 1))
+
     def test_every_section_executes(self):
         for key in STATEMENTS:
             with self.subTest(key):
-                self.assertEqual(self.query(key), [])
+                rows = self.query(key)
+                if key == "mta_health":
+                    # GROUPING SETS includes the grand total even with no orders.
+                    total, = rows
+                    self.assertEqual(total["kind"], "total")
+                    self.assertFalse(total["orders"])
+                    self.assertIsNone(total["revenue"])
+                else:
+                    self.assertEqual(rows, [])
 
     def test_subscription_list_uses_the_same_reporting_day_as_signup_cohorts(self):
         # The first two timestamps are Nov 1 in New York. The subscription calendar is Pacific.

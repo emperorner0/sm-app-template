@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { assert, beforeEach, expect, it, vi } from "vitest";
+import { RenewalScope } from "./scope-controls";
 import { ChartCard } from "@/components/charts/chart-card";
 import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
 import { splitHealth, supportRequest } from "./health-summary";
@@ -56,8 +57,12 @@ it("shows a share's change in percentage points, at a glance and in the details"
 
 it("ties the cards together in one sentence that links to the reasons and counts renewals left out", () => {
   const { total } = parts();
-  const href = (choice: string) => `/attribution-health?renewals=${choice}`;
-  render(<HealthSummary total={total} renewals="exclude" renewalsHref={href} />);
+  render(
+    <>
+      <RenewalScope pathname="/attribution-health" params={{}} scope={{ renewals: "exclude" }} />
+      <HealthSummary total={total} renewals="exclude" />
+    </>,
+  );
   const sentence = screen.getByText(/^Of [\d,]+ orders, [\d,]+ have a tracked journey and [\d,]+ can be credited/);
   expect(sentence.textContent).toContain(`${formatCount((total.orders ?? 0n) - (total.creditable ?? 0n))} cannot`);
   expect(sentence.textContent).toContain(`${formatCount(total.renewal_orders)} subscription renewals are left out.`);
@@ -80,7 +85,7 @@ it("lists reasons largest first, with revenue, that add up with the creditable o
       "Only the purchase was recorded",
       "Email or SMS, no creditable channel",
       "Tagged, but no channel rule matches",
-      "A channel the models never credit",
+      "Ineligible visit or channel",
       "Only untagged visits",
     ]),
   );
@@ -102,7 +107,7 @@ it("shows each tagged reason's tags and a request to copy about unmatched UTM ta
   const unmatched = screen.getByRole("table", { name: "Tags behind Tagged, but no channel rule matches" });
   expect(within(unmatched).getByText("Shopify / Web")).toBeTruthy();
   expect(within(unmatched).getByText("Referrer loopreturns, no UTM")).toBeTruthy();
-  expect(screen.getByRole("table", { name: "Tags behind A channel the models never credit" })).toBeTruthy();
+  expect(screen.getByRole("table", { name: "Tags behind Ineligible visit or channel" })).toBeTruthy();
   expect(
     (screen.getByRole("textbox", { name: "Ask SourceMedium to review these tags" }) as HTMLTextAreaElement).value,
   ).toBe(request);

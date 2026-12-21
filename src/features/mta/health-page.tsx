@@ -9,10 +9,14 @@ import { SectionHeader } from "@/components/patterns/section-header";
 import { planRanges, slotChanges, type ComparisonPlan } from "@/lib/comparison";
 import { relatedAttributionReports } from "@/lib/attribution-reports";
 import { parseChoice, reportLink, withParams, type SearchParams } from "@/lib/filters";
-import { formatMoneyIn } from "@/lib/format";
-import { getHealth, getHealthTags, getSpend, type HealthFilters } from "./queries";
+import { formatCount, formatMoneyIn } from "@/lib/format";
+import { orderScope, scopeParams, shareableScope } from "@/lib/attribution-scope";
+import { ScopeControls } from "./scope-controls";
+import { NEXT_STEP } from "./evidence";
+import { EvidenceTable } from "./evidence-view";
+import { getExamples, getHealth, getHealthTags, getSpend, type HealthFilters } from "./queries";
 import { AD_ATTRIBUTION_RELATION, JOURNEYS_RELATION, MTA_DIMENSIONS } from "./rows";
-import { DEFAULT_RENEWALS, ORDERS_RELATION, RENEWAL_CHOICES, type Health, type RenewalChoice } from "./health-rows";
+import { UNCREDITED_REASONS, ORDERS_RELATION, type Health } from "./health-rows";
 import {
   HealthCoverage,
   HealthHeadline,
@@ -38,20 +42,26 @@ const HEADINGS = {
 
 type Money = ReturnType<typeof formatMoneyIn>;
 type Context = {
+  params: SearchParams;
   filters: HealthFilters;
   plan: ComparisonPlan | undefined;
   money: Money;
   creditHref: (dimension: string) => string;
   /** The breakdown Multi-touch attribution was showing when the viewer came from it. */
   selected: string | undefined;
-  /** This page with renewals excluded or included, everything else kept. */
-  renewalsHref: (choice: RenewalChoice) => string;
 };
 
 /** The tags behind the tagged reasons and the support request; its own boundary keeps the reasons up if it fails. */
 async function ReasonTagsRegion({ filters, money }: { filters: HealthFilters; money: Money }) {
   const tags = await getHealthTags(filters);
+  const context = shareableScope(filters);
   const request = supportRequest(tags, {
+    extra: Object.entries(context.filters)
+      .filter(([k]) => k !== "renewals")
+      .map(([k, v]) => k + " = " + v)
+      .concat(context.omissions)
+      .join(", "),
+    money,
     store: filters.storeId,
     from: filters.range.from,
     to: filters.range.to,
@@ -62,21 +72,23 @@ async function ReasonTagsRegion({ filters, money }: { filters: HealthFilters; mo
 
 /** Every journeys section, each in its own boundary so one failure stays in its section. */
 function JourneySections({
+  timeZone,
   rows,
+  params,
   filters,
   plan,
   money,
   creditHref,
   selected,
-  renewalsHref,
-}: Context & { rows: Health[] }) {
+}: Context & { rows: Health[]; timeZone: string }) {
   const parts = splitHealth(rows);
   if (!parts) return null;
   const changes = plan ? slotChanges(plan, parts.total) : null;
+  const reason = UNCREDITED_REASONS.find((item) => item.value === params.reason);
   const tagged = parts.total.unmatched_tags + parts.total.excluded_channel > 0n;
   return (
     <>
-      <HealthSummary total={parts.total} renewals={filters.renewals} renewalsHref={renewalsHref} />
+      <HealthSummary total={parts.total} renewals={filters.renewals} />
       <HealthHeadline total={parts.total} plan={plan} changes={changes} money={money} />
       <SectionBoundary heading={HEADINGS.trend}>
         <HealthTrend parts={parts} range={filters.range} />
@@ -85,7 +97,33 @@ function JourneySections({
         <HealthCoverage total={parts.total} money={money} creditHref={creditHref} selected={selected} />
       </SectionBoundary>
       <SectionBoundary heading={HEADINGS.reasons}>
-        <HealthReasons total={parts.total} money={money}>
+        <HealthReasons
+          total={parts.total}
+          money={money}
+          reasonHref={(key) => withParams(PATHNAME, params, { reason: key }) + "#reason-detail"}
+        >
+          {reason && (
+            <div id="reason-detail" className="flex scroll-mt-20 flex-col gap-2">
+              <h3 className="font-medium">
+                {reason.label} · {formatCount(parts.total[reason.value])}{" "}
+                {parts.total[reason.value] === 1n ? "order" : "orders"}
+              </h3>
+              <p className="text-sm">{NEXT_STEP[reason.value]}</p>
+              <SectionBoundary key={reason.value} heading="Affected orders">
+                <Suspense fallback={<LoadingState variant="table" label="Loading affected orders" />}>
+                  <DataRegion
+                    timestamp={timeZone}
+                    showSampleTimestamp={false}
+                    load={() => getExamples(filters, reason.value)}
+                    isEmpty={(rows) => rows.length === 0}
+                    emptyMessage="No matching orders under these filters."
+                  >
+                    {(rows) => <EvidenceTable params={params} rows={rows} money={money} />}
+                  </DataRegion>
+                </Suspense>
+              </SectionBoundary>
+            </div>
+          )}
           {tagged && (
             <SectionBoundary heading="Tags behind these reasons">
               <Suspense fallback={<LoadingState variant="table" label="Loading tags" />}>
@@ -114,8 +152,8 @@ type Region = Context & {
 function HealthRegion({ filters, plan, timeZone, missing, empty, ...rest }: Region) {
   const emptyMessage =
     filters.renewals === "exclude"
-      ? "No valid Online DTC orders other than subscription renewals in these dates."
-      : "No valid Online DTC orders in these dates.";
+      ? "No valid Online DTC orders match these filters with renewals excluded."
+      : "No valid Online DTC orders match these dates and filters.";
   return (
     <section id="health" className="flex flex-col gap-6">
       <SectionBoundary key={JSON.stringify([filters, plan?.slots[0].mode, plan?.slots[1].mode])}>
@@ -134,7 +172,7 @@ function HealthRegion({ filters, plan, timeZone, missing, empty, ...rest }: Regi
               splitHealth(rows) === null ? (
                 <EmptyState message={emptyMessage} action={empty(rows)} />
               ) : (
-                <JourneySections rows={rows} filters={filters} plan={plan} {...rest} />
+                <JourneySections timeZone={timeZone} rows={rows} filters={filters} plan={plan} {...rest} />
               )
             }
           </DataRegion>
@@ -171,7 +209,9 @@ function SpendRegion({ filters, money, timeZone, missing, wider }: Region) {
 export default async function AttributionHealthPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   // Only a link from Multi-touch attribution names a breakdown; the page itself has no such control.
-  const renewals = parseChoice<RenewalChoice>(params, "renewals", RENEWAL_CHOICES, DEFAULT_RENEWALS);
+  const scope = orderScope(params);
+  const { renewals } = scope;
+  const context = shareableScope(scope);
   const selected =
     parseChoice<string>(
       params,
@@ -198,26 +238,31 @@ export default async function AttributionHealthPage({ searchParams }: { searchPa
       description="How much of what you track attribution can credit."
       pathname={PATHNAME}
       params={params}
-      agentFilters={selected ? { dimension: selected, renewals } : { renewals }}
+      agentFilters={{ ...context.filters, renewals, dimension: selected ?? null }}
+      agentOmissions={context.omissions}
     >
       {({ filters: report, plan, params: applied, timeZone, currency, missingSection }) => {
-        const filters: HealthFilters = { ...report, renewals };
+        const filters: HealthFilters = { ...report, ...scope };
         const region = {
+          params: applied,
           filters,
           plan,
           timeZone,
           money: formatMoneyIn(currency),
-          creditHref: (dimension: string) => reportLink("/multi-touch-attribution", applied, { dimension }),
+          creditHref: (dimension: string) =>
+            reportLink("/multi-touch-attribution", applied, { ...scopeParams(scope), dimension }),
           selected,
           wider: widerDates(PATHNAME, applied),
           empty: (rows: readonly Health[]) => emptyAction(PATHNAME, applied, renewals, rows),
-          renewalsHref: (choice: RenewalChoice) =>
-            withParams(PATHNAME, applied, { renewals: choice === DEFAULT_RENEWALS ? null : choice }),
         };
         return (
           <>
             <RelatedReports reports={relatedAttributionReports(PATHNAME, applied, selected)} />
+            <ScopeControls scope={scope} pathname={PATHNAME} params={applied} />
             <HealthRegion {...region} missing={missingSection?.("health", "Attribution health")} />
+            <p className="text-sm text-muted-foreground">
+              Ad spend covers all Online DTC activity for these dates. Order filters do not apply.
+            </p>
             <SpendRegion {...region} missing={missingSection?.("health-spend", HEADINGS.spend)} />
           </>
         );

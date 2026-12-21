@@ -2,17 +2,29 @@ import "server-only";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { parseChoice, type ReportFilters, type SearchParams } from "@/lib/filters";
 import type { BaselineRanges } from "@/lib/comparison";
-import { queryAds, queryCredit, queryDays, queryDepth, queryHealth, queryHealthTags, querySpend } from "./bigquery";
+import type { UncreditedReason } from "./health-rows";
+import {
+  queryExamples,
+  queryComparison,
+  queryAds,
+  queryCredit,
+  queryDays,
+  queryDepth,
+  queryHealth,
+  queryHealthTags,
+  querySpend,
+} from "./bigquery";
 import { MIN_VALUE_CHOICES, MTA_DIMENSIONS, type MtaDimension } from "./rows";
 import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
-import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
-import type { RenewalChoice } from "./health-rows";
+import { sampleExamples, sampleComparison, sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
+import { orderScope, type OrderScope } from "@/lib/attribution-scope";
 
 /** The model sections' filters: which dimension, and the fewest distinct values a journey touched. */
-export type ModelFilters = ReportFilters & { dimension: MtaDimension; minValues: number };
+export type ModelFilters = HealthFilters & { dimension: MtaDimension; minValues: number };
 
 export function mtaOptions(params: SearchParams) {
   return {
+    ...orderScope(params),
     dimension: parseChoice(
       params,
       "dimension",
@@ -23,8 +35,8 @@ export function mtaOptions(params: SearchParams) {
   };
 }
 
-/** Attribution health's filters: the report's, and whether subscription renewals are in the orders. */
-export type HealthFilters = ReportFilters & { renewals: RenewalChoice };
+/** Shared order selection for Health, model results and Compare. */
+export type HealthFilters = ReportFilters & OrderScope;
 
 /** Attribution health for the selected dates and each comparison period the plan names. */
 export async function getHealth(filters: HealthFilters, baselines: BaselineRanges) {
@@ -61,4 +73,13 @@ export async function getDays(filters: ModelFilters) {
 export async function getAds(filters: ReportFilters) {
   const access = await requireViewer({ storeId: filters.storeId });
   return access.mode === "live" ? queryAds(filters) : sampleAds(filters);
+}
+
+export async function getExamples(filters: HealthFilters, reason: UncreditedReason) {
+  const access = await requireViewer({ storeId: filters.storeId });
+  return access.mode === "live" ? queryExamples(filters, reason) : sampleExamples(filters, reason);
+}
+export async function getComparison(filters: HealthFilters) {
+  const access = await requireViewer({ storeId: filters.storeId });
+  return access.mode === "live" ? queryComparison(filters) : sampleComparison(filters);
 }

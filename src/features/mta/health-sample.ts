@@ -3,6 +3,7 @@
  * missed, aggregated as healthSql, tagsSql and spendSql aggregate the warehouse, so the sample's sections
  * agree with each other and with Multi-touch attribution's.
  */
+import { EXAMPLES, type Group, type Compared } from "./evidence";
 import type { BaselineRanges } from "@/lib/comparison";
 import { datesInRange, type DateRange, type ReportFilters } from "@/lib/filters";
 import { samplePaidSource } from "@/lib/sample/ad-delivery";
@@ -18,6 +19,8 @@ import {
   type TaggedReason,
   type UncreditedReason,
 } from "./health-rows";
+import { tagLabel } from "./health-summary";
+import { profile, matches } from "./sample-scope";
 import type { HealthFilters } from "./queries";
 import { MTA_DIMENSIONS } from "./rows";
 import { money, sampleJourneys, type Journey } from "./sample";
@@ -26,8 +29,6 @@ import { money, sampleJourneys, type Journey } from "./sample";
 const MAX_UNTRACKED_ORDERS_PER_DAY = 14;
 const MIN_UNTRACKED_CENTS = 2_500;
 const MAX_UNTRACKED_CENTS = 18_000;
-/** Share of tracked sample orders that are subscription renewals. */
-const RENEWAL_SHARE = 0.3;
 /** Of the orders with touches but no channel credit and no email or SMS, the share whose tags no rule matched. */
 const UNMATCHED_SHARE = 0.45;
 /** Of the same orders, the share (after the unmatched ones) with only touches the models leave out. */
@@ -53,7 +54,7 @@ type Bucket = UncreditedReason | "creditable";
 type Order = {
   date: string;
   cents: bigint;
-  renewal: boolean;
+  details: ReturnType<typeof profile>;
   reason: Bucket;
   journey: Journey | null;
   tag: { utm_source: string | null; utm_medium: string | null; referrer: string | null } | null;
@@ -61,10 +62,10 @@ type Order = {
 
 function trackedOrder(journey: Journey): Order {
   const random = seededRandom(`mta-health|${journey.seed}`);
-  const renewal = random() < RENEWAL_SHARE;
+  random(); // Keep the tag split stable for the existing sample seeds.
   const split = random();
   const pick = random();
-  const base = { date: journey.date, cents: journey.cents, renewal, journey, tag: null };
+  const base = { date: journey.date, cents: journey.cents, details: profile(journey.seed), journey, tag: null };
   if (journey.touches.marketing_channel.length > 0) return { ...base, reason: "creditable" };
   if (journey.purchaseOnly || MTA_DIMENSIONS.every(({ value }) => journey.touches[value].length === 0))
     return { ...base, reason: "purchase_only" };
@@ -81,10 +82,10 @@ function untrackedOrders(storeId: string, range: DateRange): Order[] {
   return datesInRange(range).flatMap((date) => {
     const random = seededRandom(`mta-untracked|${storeId}|${date}`);
     const count = Math.round(random() * MAX_UNTRACKED_ORDERS_PER_DAY * scale);
-    return Array.from({ length: count }, () => ({
+    return Array.from({ length: count }, (_, i) => ({
       date,
       cents: BigInt(randomInt(random, MIN_UNTRACKED_CENTS, MAX_UNTRACKED_CENTS)),
-      renewal: false,
+      details: profile(`${storeId}|${date}|untracked|${i}`, false),
       reason: "not_tracked" as const,
       journey: null,
       tag: null,
@@ -93,12 +94,16 @@ function untrackedOrders(storeId: string, range: DateRange): Order[] {
 }
 
 /** A period's orders, renewals included; empty when the comparison is off. */
-function sampleOrders(storeId: string, range: DateRange | null): Order[] {
+export function sampleOrders(filters: HealthFilters, range: DateRange | null): Order[] {
+  const { storeId } = filters;
   if (!range) return [];
-  return [...sampleJourneys(storeId, range).map(trackedOrder), ...untrackedOrders(storeId, range)];
+  return [...sampleJourneys(storeId, range).map(trackedOrder), ...untrackedOrders(storeId, range)].filter((o) =>
+    matches(filters, o.details),
+  );
 }
 
-const inScope = (filters: HealthFilters) => (order: Order) => filters.renewals === "include" || !order.renewal;
+export const inScope = (filters: HealthFilters) => (order: Order) =>
+  filters.renewals === "include" || !order.details.renewal;
 const countOf = (orders: readonly Order[], keep: (order: Order) => boolean = () => true) =>
   BigInt(orders.filter(keep).length);
 const centsOf = (orders: readonly Order[]) => orders.reduce((total, order) => total + order.cents, 0n);
@@ -114,7 +119,7 @@ function periodMeasures(all: readonly Order[], filters: HealthFilters, prefix: "
     [`${prefix}tracked_orders`]: countOf(tracked),
     [`${prefix}creditable`]: countOf(orders, (order) => order.reason === "creditable"),
     [`${prefix}multi_touch`]: countOf(orders, multiTouch),
-    [`${prefix}renewal_orders`]: countOf(all, (order) => order.renewal),
+    [`${prefix}renewal_orders`]: countOf(all, (order) => order.details.renewal),
     [`${prefix}revenue`]: revenueOf(orders),
     [`${prefix}latest_date`]:
       all
@@ -177,12 +182,12 @@ function groupRow(
 }
 
 export function sampleHealth(filters: HealthFilters, [baseline, second]: BaselineRanges): Health[] {
-  const orders = sampleOrders(filters.storeId, filters.range);
+  const orders = sampleOrders(filters, filters.range);
   if (orders.length === 0) return [];
   const total = {
     ...groupRow("total", null, null, orders, filters),
-    ...(baseline ? periodMeasures(sampleOrders(filters.storeId, baseline), filters, "previous_") : {}),
-    ...(second ? periodMeasures(sampleOrders(filters.storeId, second), filters, "second_") : {}),
+    ...(baseline ? periodMeasures(sampleOrders(filters, baseline), filters, "previous_") : {}),
+    ...(second ? periodMeasures(sampleOrders(filters, second), filters, "second_") : {}),
   } as Health;
   // Source and day rows cover tracked, in-scope orders only, as in healthSql.
   const tracked = orders.filter((order) => order.journey !== null && inScope(filters)(order));
@@ -198,7 +203,7 @@ export function sampleHealth(filters: HealthFilters, [baseline, second]: Baselin
 
 /** The sample's tags per tagged reason, each reason's largest first plus one, as tagsSql returns them. */
 export function sampleHealthTags(filters: HealthFilters): Tag[] {
-  const orders = sampleOrders(filters.storeId, filters.range).filter(inScope(filters));
+  const orders = sampleOrders(filters, filters.range).filter(inScope(filters));
   const reasons: TaggedReason[] = ["excluded_channel", "unmatched_tags"];
   return reasons.flatMap((reason) => {
     const mine = orders.filter((order) => order.reason === reason && order.tag);
@@ -251,4 +256,63 @@ export function sampleSpend(filters: ReportFilters): Spend[] {
       spend: money(spend),
       credited_spend: credited > 0n ? money(credited) : null,
     }));
+}
+
+function evidence(order: Order) {
+  const { pair, campaign, referrer, landing } = order.details;
+  return {
+    sample: true,
+    visit: order.reason === "excluded_channel" ? "Brand search" : order.tag ? tagLabel(order.tag) : null,
+    order_key: order.details.id,
+    order_name: order.details.id,
+    processed: order.date + "T12:00:00",
+    revenue: money(order.cents),
+    source_system: order.journey?.source ?? null,
+    pair,
+    campaign,
+    landing,
+    referrer,
+  };
+}
+function selectedOrders(filters: HealthFilters) {
+  return sampleOrders(filters, filters.range)
+    .filter(inScope(filters))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.details.id.localeCompare(b.details.id));
+}
+export function sampleExamples(filters: HealthFilters, reason: UncreditedReason) {
+  return selectedOrders(filters)
+    .filter((order) => order.reason === reason)
+    .slice(0, EXAMPLES)
+    .map(evidence);
+}
+export function sampleComparison(filters: HealthFilters): Compared[] {
+  const rows = selectedOrders(filters).map((order) => {
+    const channel = order.journey?.touches.marketing_channel ?? [];
+    const last_channel = channel.at(-1) ?? null;
+    const winner =
+      order.details.signal < 0.09
+        ? null
+        : order.details.signal < 0.32
+          ? order.details.source
+          : (last_channel ?? "email");
+    const bucket: Group = !last_channel
+      ? "uncredited"
+      : !winner
+        ? "missing"
+        : last_channel === winner
+          ? "same"
+          : "different";
+    return {
+      ...evidence(order),
+      first_channel: channel[0] ?? null,
+      last_channel,
+      winner,
+      bucket,
+      cents: order.cents,
+    };
+  });
+  return [...Map.groupBy(rows, (r) => r.bucket).values()].flatMap((group) => {
+    const amount = money(group.reduce((sum, r) => sum + r.cents, 0n));
+    return group.slice(0, EXAMPLES).map((row) => ({ ...row, orders: BigInt(group.length), amount }));
+  });
 }

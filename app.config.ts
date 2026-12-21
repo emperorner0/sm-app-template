@@ -83,6 +83,33 @@ const inventorySource = {
   emptyReason: "This store has no inventory snapshots yet. Stock levels will appear after the first snapshot arrives.",
 };
 
+const mtaOrders = {
+  relation: "obt_orders",
+  fields: [
+    "sm_order_key",
+    "order_processed_at_local_datetime",
+    "sm_channel",
+    "is_order_sm_valid",
+    "sm_valid_order_index",
+    "is_recurring_subscription_order",
+    "is_first_subscription_order",
+    "sm_order_type",
+    "sm_zero_party_attribution_source",
+    "sm_order_referrer_domain",
+    "sm_order_landing_page",
+    "sm_utm_source_medium",
+    "sm_utm_campaign",
+  ],
+} as const;
+const healthOrders = { ...mtaOrders, fields: [...mtaOrders.fields, "order_net_revenue", "order_name"] } as const;
+const journeyFields = [
+  "sm_store_id",
+  "purchase_local_datetime",
+  "purchase_sm_order_key",
+  "sm_event_name",
+  "sm_is_purchase_attributable_by",
+  "dimension_value",
+] as const;
 export const appConfig = {
   name: "Store Insights",
   /**
@@ -218,6 +245,21 @@ export const appConfig = {
       label: "Multi-touch attribution",
       icon: Waypoints,
       sections: {
+        "mta-compare": {
+          relation: "obt_purchase_journeys_with_mta_models",
+          dataset: "experimental",
+          fields: [...journeyFields, "first_touch_conversion_impact", "last_touch_conversion_impact"],
+          mayBeEmpty: true,
+          alsoRequires: [
+            healthOrders,
+            {
+              relation: "fct_order_attribution_signals",
+              fields: ["sm_order_key", "order_processed_at", "sm_utm_final_source_priority", "sm_marketing_channel"],
+              mayBeEmpty: true,
+            },
+          ],
+          emptyReason: "Compare needs published orders, attribution signals and purchase journeys.",
+        },
         "mta-model": {
           relation: "obt_purchase_journeys_with_mta_models",
           dataset: "experimental",
@@ -238,6 +280,7 @@ export const appConfig = {
             "linear_revenue_impact",
             "last_touch_revenue_impact",
           ],
+          alsoRequires: [mtaOrders],
           emptyReason: "This section needs published purchase-journey model credits for this store.",
         },
         "mta-days": {
@@ -260,6 +303,7 @@ export const appConfig = {
             "linear_revenue_impact",
             "last_touch_revenue_impact",
           ],
+          alsoRequires: [mtaOrders],
           emptyReason: "This section needs published purchase-journey model credits for this store.",
         },
         "mta-ads": {
@@ -705,32 +749,9 @@ export const appConfig = {
         health: {
           relation: "obt_purchase_journeys_with_mta_models",
           dataset: "experimental",
-          fields: [
-            "sm_store_id",
-            "purchase_local_datetime",
-            "purchase_sm_order_key",
-            "sm_event_name",
-            "source_system",
-            "sm_is_purchase_attributable_by",
-            "is_valid_touch",
-            "dimension_value",
-            "attribution_metadata",
-          ],
+          fields: [...journeyFields, "source_system", "is_valid_touch", "attribution_metadata"],
           emptyReason: "This report needs published purchase journeys for this store.",
-          alsoRequires: [
-            {
-              relation: "obt_orders",
-              fields: [
-                "sm_order_key",
-                "order_processed_at_local_datetime",
-                "sm_channel",
-                "is_order_sm_valid",
-                "order_net_revenue",
-                "sm_valid_order_index",
-                "is_recurring_subscription_order",
-              ],
-            },
-          ],
+          alsoRequires: [healthOrders],
         },
         "health-spend": {
           relation: "rpt_ad_attribution_performance_daily",

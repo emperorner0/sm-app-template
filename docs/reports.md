@@ -326,9 +326,12 @@ the current breakdown (`dimension`), and Attribution health marks that row in
 **What attribution can credit**. Neither link carries the minimum, and Order
 journeys has no such breakdown.
 
-`/multi-touch-attribution` reads the experimental purchase-journey and ad
-attribution models. Its dates are purchase dates, except **Ad creatives**, which
-dates credit by the touch.
+`/multi-touch-attribution` and `/attribution-health` start with valid Online DTC
+orders processed in the selected period. Both use purchases in the same date
+range from `obt_purchase_journeys_with_mta_models`. Model revenue comes from the
+purchase journey. Health and Compare show net revenue from `obt_orders`, including
+orders with no journey. Ad spend and **Ad creatives** use touch dates and stay
+independent of order filters.
 
 `/attribution-health` (in `src/features/mta/health-page.tsx`) asks whether
 attribution can work with what was tracked. Every count is of one population:
@@ -343,11 +346,24 @@ of the coverage table.
 Subscription renewals (a repeat order that is a recurring subscription order,
 Order journeys' **Repeat recurring**; an order missing either field is not one)
 are left out by default, because on a subscription store they are most orders and
-usually record only the purchase. **Exclude renewals / Include renewals** beside
-the sentence over the cards switches them (`renewals=include` in the URL), and
-the sentence says how many were left out. Leaving the page resets the choice.
-Multi-touch attribution counts every published purchase journey, renewals and
-other sales channels included, so its counts are higher.
+usually record only the purchase. **Include renewals** adds them back
+(`renewals=include`). Selecting Recurring automatically includes renewals.
+The two reports carry the order filters between them. Purchase sequence,
+subscription type and mixed carts are independent. Search the survey answer,
+referral domain or order landing page by substring. Inspect or exclude
+`(none) / (none)`, `(direct) / (none)` and campaign `(not set)` on the order.
+A campaign can overlap either source / medium, so excluding all three removes
+an order once.
+
+**Compare order sources** compares the single priority-1 marketing channel in
+`fct_order_attribution_signals` with the channel that received last-touch credit.
+The first touch provides context. Orders without one clear last touch count
+separately first, including incomplete and conflicting journeys. The remaining orders have a missing or ambiguous winner, a match or a
+disagreement. Each group shows its full count and net revenue with up to 25
+recent examples. Selecting a Health reason also shows up to 25 orders with
+a next step. The visit example shows one unmatched tag or excluded channel
+alongside the order's own source and medium. Open a live order to see its
+attribution evidence.
 
 - **The sentence over the cards** ties them together: of the orders, how many
   have a tracked journey and how many can be credited to a channel; the rest,
@@ -368,8 +384,8 @@ other sales channels included, so its counts are higher.
   was recorded; email or SMS with no creditable channel touch (valid for the
   all-channels rule, `is_valid_touch.marketing_channel_all`, but not the
   non-brand rule); a touch is tagged (a UTM source or medium, or a referrer) but
-  no channel rule matched it (`(other)`); a touch has a channel the models never
-  credit, such as brand search; or its touches are untagged. An order that fits
+  no channel rule matched it (`(other)`), a visit was excluded by channel,
+  event or page, or its touches are untagged. An order that fits
   several reasons counts under the first, so its later tags are not listed. Tags compare
   trimmed and lower-cased, and an empty or `(not set)` value is no tag. The
   reasons and the creditable orders add up to the orders, and so does their
@@ -388,7 +404,7 @@ other sales channels included, so its counts are higher.
   last-touch conversions, summed per ad or lowest id over the dates, are above
   zero.
 
-**Break down by** and the count beside it (**Channels involved**, **Campaigns
+**Break down by** and the minimum below it (**Channels involved**, **Campaigns
 involved** and so on, named for the breakdown), on Credit by model, choose the
 creditable purchases: those the dimension can credit, with a single purchase
 event, that touched at least that many distinct values. **Credit by model**, its depth table and **Days

@@ -1,4 +1,5 @@
 import "server-only";
+import { orderDetails, selectedOrders, segmentParams } from "./order-scope";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { experimentalDataset } from "@/lib/data/catalog.server";
 import { decodeRows } from "@/lib/data/decode";
@@ -31,8 +32,10 @@ import {
   SpendRow,
   TagRow,
   type Health,
+  type UncreditedReason,
 } from "./health-rows";
-import { healthSql, spendSql, tagsSql } from "./health-sql";
+import { CompareRow, EvidenceRow, EXAMPLES, GROUPS } from "./evidence";
+import { examplesSql, healthSql, spendSql, tagsSql } from "./health-sql";
 
 type Warehouse = Parameters<typeof experimentalDataset>[0];
 
@@ -85,6 +88,10 @@ SELECT purchase_sm_order_key AS order_key, sm_event_name = 'purchase' AS is_purc
  sm_is_purchase_attributable_by.${plural} AS attributable, unique_dimension_value_count.${plural} AS distinct_values,
  days_to_conversion.${field} AS days, purchase_order_revenue
 FROM ${journeys} WHERE sm_store_id = @store_id AND ${PURCHASE_WINDOW}
+ AND purchase_sm_order_key IN (
+ SELECT sm_order_key FROM ${warehouse.table(ORDERS_RELATION)} o
+ WHERE o.sm_store_id = @store_id AND ${selectedOrders}
+ )
 ), journeys AS (
 SELECT order_key, COUNTIF(is_purchase) AS purchase_rows,
  LOGICAL_OR(is_purchase AND attributable) AS attributable,
@@ -174,15 +181,21 @@ function rangeParams(filters: ReportFilters) {
   ];
 }
 
-function modelParams(filters: ModelFilters) {
-  return [...rangeParams(filters), { name: "min_values", type: "INT64" as const, value: filters.minValues }];
+function healthParams(filters: HealthFilters, baselines: BaselineRanges = [null, null]) {
+  return [
+    { name: "store_id", type: "STRING" as const, value: filters.storeId },
+    ...periodParams(filters.range, ...baselines),
+    ...segmentParams(filters),
+  ];
 }
 
-const renewalParam = (filters: HealthFilters) => ({
-  name: "include_renewals",
-  type: "BOOL" as const,
-  value: filters.renewals === "include",
-});
+function modelParams(filters: ModelFilters) {
+  return [
+    ...rangeParams(filters),
+    ...segmentParams(filters),
+    { name: "min_values", type: "INT64" as const, value: filters.minValues },
+  ];
+}
 
 /** Attribution health for the selected dates and each comparison period the plan names. */
 export async function queryHealth(filters: HealthFilters, baselines: BaselineRanges): Promise<Health[]> {
@@ -193,11 +206,7 @@ export async function queryHealth(filters: HealthFilters, baselines: BaselineRan
     cache: CACHE_POLICY.aggregate,
     maxRows: MAX_HEALTH_ROWS,
     sql: healthSql(warehouse.table(JOURNEYS_RELATION, dataset), warehouse.table(ORDERS_RELATION)),
-    params: [
-      { name: "store_id", type: "STRING", value: filters.storeId },
-      ...periodParams(filters.range, ...baselines),
-      renewalParam(filters),
-    ],
+    params: healthParams(filters, baselines),
   });
   return decodeRows(HealthRow, result.rows, JOURNEYS_RELATION) as Health[];
 }
@@ -211,11 +220,7 @@ export async function queryHealthTags(filters: HealthFilters) {
     cache: CACHE_POLICY.aggregate,
     maxRows: MAX_TAG_ROWS,
     sql: tagsSql(warehouse.table(JOURNEYS_RELATION, dataset), warehouse.table(ORDERS_RELATION)),
-    params: [
-      { name: "store_id", type: "STRING", value: filters.storeId },
-      ...periodParams(filters.range, null),
-      renewalParam(filters),
-    ],
+    params: healthParams(filters),
   });
   return decodeRows(TagRow, result.rows, JOURNEYS_RELATION);
 }
@@ -286,4 +291,71 @@ export async function queryAds(filters: ReportFilters) {
   });
   const rows = decodeRows(AdRow, result.rows, AD_ATTRIBUTION_RELATION);
   return { rows: rows.slice(0, MAX_ADS), truncated: rows.length > MAX_ADS };
+}
+
+export async function queryExamples(filters: HealthFilters, reason: UncreditedReason) {
+  const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
+  const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
+  const result = await warehouse.query({
+    name: "mta_examples",
+    maxRows: EXAMPLES,
+    sql: examplesSql(warehouse.table(JOURNEYS_RELATION, dataset), warehouse.table(ORDERS_RELATION)),
+    params: [...healthParams(filters), { name: "reason", type: "STRING", value: reason }],
+  });
+  return decodeRows(EvidenceRow, result.rows, ORDERS_RELATION);
+}
+
+/** One endpoint per model. A missing or conflicting attribution cannot pick a channel by sort order. */
+function endpoint(model: "first" | "last") {
+  const credit = `sm_event_name != 'purchase' AND ${model}_touch_conversion_impact.marketing_channel = 1`;
+  return `IF(COUNTIF(${credit}) = 1,
+    MAX(IF(${credit}, NULLIF(TRIM(dimension_value.marketing_channel), ''), NULL)), NULL)`;
+}
+
+/** Keep signal and journey fan-out out of order totals. Count before limiting the examples. */
+function compareSql(journeys: string, orders: string, signals: string) {
+  return `WITH endpoints AS (
+ SELECT purchase_sm_order_key AS order_key,
+  ${endpoint("first")} AS first_channel, ${endpoint("last")} AS last_channel
+ FROM ${journeys}
+ WHERE sm_store_id = @store_id AND ${PURCHASE_WINDOW}
+ GROUP BY order_key
+ HAVING COUNTIF(sm_event_name = 'purchase') = 1
+    AND LOGICAL_OR(sm_event_name = 'purchase' AND sm_is_purchase_attributable_by.marketing_channels)
+), winners AS (
+ SELECT sm_order_key AS order_key, IF(COUNT(*) = 1, MAX(NULLIF(TRIM(sm_marketing_channel), '')), NULL) AS winner
+ FROM ${signals}
+ WHERE sm_store_id = @store_id AND sm_utm_final_source_priority = 1
+  AND order_processed_at >= TIMESTAMP_SUB(TIMESTAMP(@from), INTERVAL 1 DAY)
+  AND order_processed_at < TIMESTAMP_ADD(TIMESTAMP(@to), INTERVAL 2 DAY)
+ GROUP BY sm_order_key
+), selected AS (
+ SELECT ${orderDetails} FROM ${orders} o WHERE o.sm_store_id = @store_id AND ${selectedOrders}
+), compared AS (
+ SELECT selected.*, winner, first_channel, last_channel,
+  CASE WHEN last_channel IS NULL THEN 'uncredited'
+       WHEN winner IS NULL THEN 'missing'
+       WHEN winner = last_channel THEN 'same' ELSE 'different' END AS bucket
+ FROM selected LEFT JOIN endpoints USING (order_key) LEFT JOIN winners USING (order_key)
+)
+SELECT *, COUNT(*) OVER (PARTITION BY bucket) AS orders, SUM(revenue) OVER (PARTITION BY bucket) AS amount
+FROM compared
+QUALIFY ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY processed DESC, order_key) <= ${EXAMPLES}
+ORDER BY processed DESC, order_key`;
+}
+
+export async function queryComparison(filters: HealthFilters) {
+  const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
+  const dataset = await documentedDataset(warehouse, filters.storeId, JOURNEYS_RELATION);
+  const result = await warehouse.query({
+    name: "mta_compare",
+    maxRows: EXAMPLES * Object.keys(GROUPS).length,
+    sql: compareSql(
+      warehouse.table(JOURNEYS_RELATION, dataset),
+      warehouse.table(ORDERS_RELATION),
+      warehouse.table("fct_order_attribution_signals"),
+    ),
+    params: [...rangeParams(filters), ...segmentParams(filters)],
+  });
+  return decodeRows(CompareRow, result.rows, ORDERS_RELATION);
 }

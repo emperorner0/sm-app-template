@@ -7,6 +7,7 @@ import { datesInRange, type ReportFilters } from "@/lib/filters";
 import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import { randomInt, seededRandom } from "@/lib/sample/random";
 import { SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
+import { profile, matches } from "./sample-scope";
 import type { ModelFilters } from "./queries";
 import {
   DEPTH_CAP,
@@ -119,11 +120,15 @@ export const sumCents = (journeys: readonly Journey[]) =>
 const distinctValues = (touches: readonly string[]) => new Set(touches).size;
 
 function modeled(filters: ModelFilters): Journey[] {
-  return sampleJourneys(filters.storeId, filters.range).filter(
-    (journey) =>
+  return sampleJourneys(filters.storeId, filters.range).filter((journey) => {
+    const order = profile(journey.seed);
+    return (
+      (filters.renewals === "include" || !order.renewal) &&
+      matches(filters, order) &&
       journey.touches[filters.dimension].length > 0 &&
-      distinctValues(journey.touches[filters.dimension]) >= filters.minValues,
-  );
+      distinctValues(journey.touches[filters.dimension]) >= filters.minValues
+    );
+  });
 }
 
 export function sampleDepth(filters: ModelFilters): Depth[] {

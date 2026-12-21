@@ -2,7 +2,8 @@
  * Attribution health's statements. Table names come from warehouse.table(); the store, dates and
  * comparison periods are bound parameters (periodParams), never text.
  */
-import { ONLINE_DTC_ORDER_SQL } from "@/lib/data/channel-sql";
+import { EXAMPLES } from "./evidence";
+import { orderDetails, segmentSql, RENEWAL } from "./order-scope";
 import { periodSql } from "@/lib/data/period-sql";
 import { MAX_TAGS_PER_REASON, UNCREDITED_REASONS } from "./health-rows";
 import { MTA_DIMENSIONS } from "./rows";
@@ -28,8 +29,8 @@ function periodCounts(condition: string, name: string) {
 /**
  * One row per touch with what the reasons read: whether it is the purchase, its channel and whether that
  * channel is a valid touch, and its tags. A touch is `unmatched` when no channel rule matched it, (other),
- * though it carries a UTM source or medium or a referrer; `excluded` when it has a channel the models leave
- * out, such as brand search.
+ * though it carries a UTM source or medium or a referrer. A mapped visit may be ineligible
+ * because of its channel, event or page.
  */
 function touchesSql(journeys: string) {
   return `touches AS (
@@ -64,6 +65,10 @@ function purchasesSql() {
 SELECT order_key, MAX(IF(is_purchase, source_system, NULL)) AS source_system,
  MAX(IF(is_purchase, purchase_date, NULL)) AS purchase_date,
  ${attributable.join(",\n ")},
+ MIN(IF(NOT is_purchase AND unmatched,
+     IF(utm_source IS NULL AND utm_medium IS NULL, CONCAT('Referrer ', referrer),
+       CONCAT(IFNULL(utm_source, '(none)'), ' / ', IFNULL(utm_medium, '(none)'))), NULL)) AS unmatched_visit,
+   MIN(IF(NOT is_purchase AND excluded, channel, NULL)) AS excluded_visit,
  COUNTIF(NOT is_purchase) > 0 AS multi_touch,
  CASE WHEN IFNULL(LOGICAL_OR(is_purchase AND sm_is_purchase_attributable_by.marketing_channels), FALSE) THEN 'creditable'
   WHEN COUNTIF(NOT is_purchase) = 0 THEN 'purchase_only'
@@ -84,14 +89,14 @@ GROUP BY order_key HAVING COUNTIF(is_purchase) > 0
  */
 function ordersSql(orders: string) {
   return `scoped AS (
-SELECT DATE(o.order_processed_at_local_datetime) AS order_date, o.sm_order_key AS order_key, o.order_net_revenue AS revenue,
- IFNULL(o.sm_valid_order_index > 1 AND o.is_recurring_subscription_order, FALSE) AS renewal,
+SELECT DATE(o.order_processed_at_local_datetime) AS order_date, ${orderDetails},
+ ${RENEWAL} AS renewal, o.sm_order_landing_page AS landing, o.sm_order_referrer_domain AS referrer,
  p.order_key IS NOT NULL AS tracked, p.source_system, p.purchase_date,
  ${MTA_DIMENSIONS.map(({ value }) => `IFNULL(p.by_${value}, FALSE) AS by_${value}`).join(", ")},
+ CASE p.reason WHEN 'unmatched_tags' THEN p.unmatched_visit WHEN 'excluded_channel' THEN p.excluded_visit END AS visit,
  IFNULL(p.multi_touch, FALSE) AS multi_touch, IFNULL(p.reason, 'not_tracked') AS reason
 FROM ${orders} AS o LEFT JOIN purchases AS p ON p.order_key = o.sm_order_key
-WHERE o.sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("o.order_processed_at_local_datetime")}
- AND ${ONLINE_DTC_ORDER_SQL.replaceAll(/\b(sm_channel|is_order_sm_valid|sm_order_key)\b/g, "o.$1")}
+WHERE o.sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("o.order_processed_at_local_datetime")} AND ${segmentSql}
 ), orders AS (
 SELECT *, @include_renewals OR NOT renewal AS in_scope FROM scoped
 )`;
@@ -194,4 +199,10 @@ GROUP BY source_system, waterfall_level, ad_campaign_id, ad_group_id, ad_id
 )
 SELECT waterfall_level, SUM(spend) AS spend, SUM(IF(credited, spend, NULL)) AS credited_spend
 FROM placements GROUP BY waterfall_level ORDER BY spend DESC NULLS LAST, waterfall_level`;
+}
+
+export function examplesSql(journeys: string, orders: string) {
+  return `WITH ${healthOrdersSql(journeys, orders)}
+ SELECT order_key, order_name, processed, revenue, source_system, pair, campaign, landing, referrer, visit FROM orders
+ WHERE in_scope AND reason=@reason ORDER BY processed DESC,order_key LIMIT ${EXAMPLES}`;
 }

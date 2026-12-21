@@ -6,11 +6,6 @@ import { MAX_SOURCES, MTA_DIMENSIONS, type MtaDimension } from "./rows";
 
 export const ORDERS_RELATION = "obt_orders";
 
-/** Valid Online DTC orders that are subscription renewals; Attribution health leaves them out unless asked. */
-export const RENEWAL_CHOICES = ["exclude", "include"] as const;
-export type RenewalChoice = (typeof RENEWAL_CHOICES)[number];
-export const DEFAULT_RENEWALS: RenewalChoice = "exclude";
-
 /**
  * Why a valid Online DTC order cannot be credited to a marketing channel, in the order an order is
  * assigned one: each order not creditable falls in exactly the first that applies.
@@ -20,7 +15,7 @@ export const UNCREDITED_REASONS = [
   { value: "purchase_only", label: "Only the purchase was recorded" },
   { value: "email_sms_only", label: "Email or SMS, no creditable channel" },
   { value: "unmatched_tags", label: "Tagged, but no channel rule matches" },
-  { value: "excluded_channel", label: "A channel the models never credit" },
+  { value: "excluded_channel", label: "Ineligible visit or channel" },
   { value: "untagged", label: "Only untagged visits" },
 ] as const;
 export type UncreditedReason = (typeof UNCREDITED_REASONS)[number]["value"];

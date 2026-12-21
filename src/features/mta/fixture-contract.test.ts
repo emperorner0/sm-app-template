@@ -1,10 +1,12 @@
 import { assert, expect, it } from "vitest";
+import { orderScope, scopeParams, shareableScope, renewalPatch } from "@/lib/attribution-scope";
 import { sumDecimals } from "@/lib/data/decimal";
 import { samplePaidSource } from "@/lib/sample/ad-delivery";
 import type { ModelFilters } from "./queries";
 import { MAX_ADS, MTA_DIMENSIONS, stillMaturing } from "./rows";
 import { sampleAds, sampleCredit, sampleDays, sampleDepth } from "./sample";
-import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
+import { EXAMPLES } from "./evidence";
+import { sampleExamples, sampleComparison, sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
 import {
   emptyAction,
   leftOutRenewals,
@@ -20,31 +22,67 @@ const store = "sample-store-a";
 const excluded = { storeId: store, range, renewals: "exclude" as const };
 const included = { storeId: store, range, renewals: "include" as const };
 
-it("models exactly the orders each dimension can attribute, renewals included, and every section agrees", () => {
-  // Multi-touch attribution counts every journey; Health matches it only with renewals included.
-  const health = sampleHealth(included, [null, null]).filter((row) => row.kind === "total");
-  for (const { value } of MTA_DIMENSIONS) {
-    const filters: ModelFilters = { storeId: store, range, dimension: value, minValues: 1 };
-    const attributable = health.reduce((total, row) => total + row[`${value}_orders`], 0n);
-    const depth = sampleDepth(filters);
-    const credit = sampleCredit(filters);
-    const days = sampleDays(filters);
-    const modeled = depth.reduce((total, row) => total + row.purchases, 0n);
-    expect(modeled, value).toBe(attributable);
-    expect(sumDecimals(depth.map((row) => row.revenue))).toBe(
-      sumDecimals(health.map((row) => row[`${value}_revenue`])),
-    );
-    // One first-touch and one last-touch credit per modeled purchase; linear splits one across its touches.
-    expect(credit.reduce((total, row) => total + (row.first_conversions ?? 0n), 0n)).toBe(modeled);
-    expect(credit.reduce((total, row) => total + (row.last_conversions ?? 0n), 0n)).toBe(modeled);
-    expect(credit.reduce((total, row) => total + (row.linear_conversions ?? 0), 0)).toBeCloseTo(Number(modeled), 6);
-    expect(days.reduce((total, row) => total + row.purchases, 0n)).toBe(modeled);
-  }
+it("keeps free text in report links and out of agent and support context", () => {
+  const params = {
+    purchase: "repeat",
+    direct: "only",
+    survey: "Podcast",
+    referrer: "ref.example",
+    landing: "/private",
+  };
+  const scope = orderScope({ ...params, cart: "invalid", subscription: "invalid" });
+  expect(scopeParams(scope)).toEqual(params);
+  expect(shareableScope(scope)).toEqual({
+    filters: { purchase: "repeat", direct: "only" },
+    omissions: ["Zero-party attribution search", "Referral domain search", "Order landing page search"],
+  });
 });
 
+it("includes renewals for recurring orders and clears that filter when excluding them", () => {
+  const scope = orderScope({ subscription: "recurring", renewals: "exclude" });
+  expect(scope.renewals).toBe("include");
+  expect(renewalPatch(scope, "exclude")).toEqual({ subscription: null, renewals: null });
+  expect(renewalPatch(orderScope({ subscription: "first" }), "exclude")).toEqual({ renewals: null });
+});
+
+it.each([excluded, included, { ...excluded, purchase: "repeat" as const, none: "exclude" as const, survey: "pod" }])(
+  "reconciles each model and Compare with Health for %o",
+  (scope) => {
+    const health = sampleHealth(scope, [null, null]).filter((row) => row.kind === "total");
+    const [total] = health;
+    assert(total && total.orders);
+    const groups = Map.groupBy(sampleComparison(scope), (row) => row.bucket);
+    const counts = [...groups.values()].flatMap((rows) => rows.slice(0, 1));
+    expect(counts.reduce((sum, row) => sum + row.orders, 0n)).toBe(total.orders);
+    expect(sumDecimals(counts.map((row) => row.amount))).toBe(total.revenue);
+    expect(groups.get("uncredited")?.[0]?.orders ?? 0n).toBe(total.orders - (total.creditable ?? 0n));
+    for (const rows of groups.values()) expect(rows.length).toBeLessThanOrEqual(EXAMPLES);
+    const examples = sampleExamples(scope, "not_tracked");
+    expect(examples).toHaveLength(Math.min(Number(total.not_tracked), EXAMPLES));
+    expect(examples.every((row) => row.source_system === null)).toBe(true);
+    for (const { value } of MTA_DIMENSIONS) {
+      const filters: ModelFilters = { ...scope, dimension: value, minValues: 1 };
+      const attributable = health.reduce((total, row) => total + row[`${value}_orders`], 0n);
+      const depth = sampleDepth(filters);
+      const credit = sampleCredit(filters);
+      const days = sampleDays(filters);
+      const modeled = depth.reduce((total, row) => total + row.purchases, 0n);
+      expect(modeled, value).toBe(attributable);
+      expect(sumDecimals(depth.map((row) => row.revenue))).toBe(
+        sumDecimals(health.map((row) => row[`${value}_revenue`])),
+      );
+      // One first-touch and one last-touch credit per modeled purchase; linear splits one across its touches.
+      expect(credit.reduce((total, row) => total + (row.first_conversions ?? 0n), 0n)).toBe(modeled);
+      expect(credit.reduce((total, row) => total + (row.last_conversions ?? 0n), 0n)).toBe(modeled);
+      expect(credit.reduce((total, row) => total + (row.linear_conversions ?? 0), 0)).toBeCloseTo(Number(modeled), 6);
+      expect(days.reduce((total, row) => total + row.purchases, 0n)).toBe(modeled);
+    }
+  },
+);
+
 it("narrows to journeys with at least the minimum of distinct values", () => {
-  const all = sampleDepth({ storeId: store, range, dimension: "marketing_channel", minValues: 1 });
-  const deep = sampleDepth({ storeId: store, range, dimension: "marketing_channel", minValues: 2 });
+  const all = sampleDepth({ ...included, dimension: "marketing_channel", minValues: 1 });
+  const deep = sampleDepth({ ...included, dimension: "marketing_channel", minValues: 2 });
   expect(deep.every((row) => row.distinct_values >= 2n)).toBe(true);
   expect(deep).toEqual(all.filter((row) => row.distinct_values >= 2n));
 });

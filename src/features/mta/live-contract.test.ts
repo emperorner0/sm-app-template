@@ -1,4 +1,5 @@
 import { assert, expect, it, vi } from "vitest";
+import { setQueryCacheEnabled } from "@/lib/data/query-cache.server";
 import { appConfig, type NavItem } from "@/app.config";
 import { documentedIn, goLive, isExperimentalLookup, rowsResponse } from "../../../tests/helpers/live";
 import { AdRow, DEPTH_BUCKETS, MAX_ADS } from "./rows";
@@ -8,7 +9,7 @@ import { MAX_HEALTH_ROWS, MAX_TAG_ROWS, MAX_TAGS_PER_REASON } from "./health-row
 const EXPERIMENTAL = "journeys_lane_b";
 const filters = { storeId: "shop & branch", range: { from: "2026-11-01", to: "2026-11-30" } };
 const health = { ...filters, renewals: "exclude" as const };
-const model = { ...filters, dimension: "ad" as const, minValues: 2 };
+const model = { ...health, dimension: "ad" as const, minValues: 2 };
 const view = (href: string) => appConfig.nav.find((item) => item.href === href);
 const baselines = [{ from: "2026-10-02", to: "2026-10-31" }, null] as const;
 // Attribution health is its own report; its sections are checked beside the multi-touch ones.
@@ -20,7 +21,13 @@ const sections: NonNullable<NavItem["sections"]> = {
 async function load() {
   const queries = await import("./queries");
   return {
-    health: () => Promise.all([queries.getHealth(health, [...baselines]), queries.getHealthTags(health)]),
+    health: () =>
+      Promise.all([
+        queries.getHealth(health, [...baselines]),
+        queries.getHealthTags(health),
+        queries.getExamples(health, "unmatched_tags"),
+      ]),
+    "mta-compare": () => queries.getComparison(health),
     "health-spend": () => queries.getSpend(filters),
     "mta-model": () => Promise.all([queries.getDepth(model), queries.getCredit(model)]),
     "mta-days": () => queries.getDays(model),
@@ -52,7 +59,8 @@ it("reads each section's declared fields from the documented experimental datase
         new Set(tables.map((match) => (also.includes(match[2] ?? "") ? match[2] : `${match[1]}.${match[2]}`))),
         key,
       ).toEqual(new Set([`${EXPERIMENTAL}.${source.relation}`, ...also]));
-      expect(query.query).toContain("sm_store_id = @store_id");
+      // A fixed-store deployment needs the bound predicate on every source, including nested reads.
+      expect(query.query.match(/\bsm_store_id\s*=\s*@store_id\b/g), key).toHaveLength(tables.length);
       expect(query.queryParameters).toContainEqual({
         name: "store_id",
         parameterType: { type: "STRING" },
@@ -80,12 +88,29 @@ it("reads each section's declared fields from the documented experimental datase
   }
 });
 
+it("never caches individual orders returned for Compare and Health examples", async () => {
+  const fake = await goLive({
+    submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse([], [])),
+  });
+  setQueryCacheEnabled(true);
+  const { getComparison, getExamples } = await import("./queries");
+  for (let i = 0; i < 2; i++) {
+    await getComparison(health);
+    await getExamples(health, "untagged");
+  }
+  const calls = fake
+    .submitted()
+    .map((call) => call.labels.sm_query)
+    .filter((name) => name?.startsWith("mta_"));
+  expect(calls).toEqual(["mta_compare", "mta_examples", "mta_compare", "mta_examples"]);
+});
+
 it("reads the chosen dimension's struct fields, never one named by the browser", async () => {
   const fake = await goLive({
     submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse([], [])),
   });
   const { getCredit } = await import("./queries");
-  await getCredit({ ...filters, dimension: "landing_page", minValues: 1 });
+  await getCredit({ ...health, dimension: "landing_page", minValues: 1 });
   const query = fake.submitted().find((call) => call.labels.sm_query === "mta_credit")?.query ?? "";
   expect(query).toContain("dimension_value.landing_page AS touch_value");
   expect(query).toContain("sm_is_purchase_attributable_by.landing_pages AS attributable");

@@ -1,3 +1,4 @@
+import { orderScope, scopeParams } from "@/lib/attribution-scope";
 import { z } from "zod";
 import { bq } from "@/lib/data/decode";
 import { safeImageUrl } from "@/lib/image-url";
@@ -190,7 +191,7 @@ export function backLink(params: SearchParams) {
     return value && shape.test(value) ? [[name, value] as const] : [];
   });
   return {
-    href: `${reportLink("/multi-touch-attribution", params, Object.fromEntries(kept))}#mta-ads`,
+    href: `${reportLink("/multi-touch-attribution", params, { ...Object.fromEntries(kept), ...scopeParams(orderScope(params)) })}#mta-ads`,
     label: "Back to multi-touch attribution",
   };
 }
