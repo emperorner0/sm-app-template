@@ -147,7 +147,7 @@ export function CommercePage({ module, params }: { module: keyof typeof sections
             )
           : undefined
       }
-      clientPresentationParams={module === "attribution" ? ["cohort", "focus", "primary"] : undefined}
+      clientPresentationParams={module === "attribution" ? ["cohort", "focus", "primary", "paths"] : undefined}
       agentOmissions={applied.search ? ["Search text"] : undefined}
       dates={panels.some((key) => Boolean(modules[key].date))}
       sources={panels

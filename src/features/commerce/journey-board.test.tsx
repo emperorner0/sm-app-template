@@ -87,3 +87,31 @@ it("shows a selected channel's other channels only where it has some, and says n
   expect(panel.queryByRole("heading", { name: /finished elsewhere/ })).toBeNull();
   expect(panel.queryByText(/only in the middle/)).toBeNull();
 });
+
+it("narrows the paths to orders whose first and last channels differ, and back", () => {
+  // Two orders open on email and close on affiliate; one starts and ends on meta.
+  const rows = [
+    path("email", "affiliate", "email", true),
+    path("email", "affiliate", "affiliate", false),
+    path("email", "affiliate", "email", true),
+    path("email", "affiliate", "affiliate", false),
+    path("meta", "meta", "meta", true),
+  ];
+  render(<JourneyBoard views={journeyViews(rows, {})} params={{}} />);
+  const follow = (name: string) => {
+    const link = screen.getByRole("link", { name });
+    window.history.replaceState(null, "", (link as HTMLAnchorElement).href);
+    fireEvent.popState(window);
+  };
+  follow("Trace the 2 orders whose first and last channels differ");
+  expect(new URL(window.location.href).searchParams.get("paths")).toBe("changed");
+  const table = within(screen.getByRole("table", { name: "Paths whose first and last channels differ" }));
+  const data = table.getAllByRole("row").slice(1);
+  expect(data).toHaveLength(1);
+  expect(within(data[0] as HTMLElement).getByRole("cell", { name: "Email" })).toBeVisible();
+  expect(within(data[0] as HTMLElement).getByRole("cell", { name: "Affiliate" })).toBeVisible();
+  expect(table.queryByText("Meta")).toBeNull();
+  follow("Show every primary label");
+  expect(new URL(window.location.href).searchParams.get("paths")).toBeNull();
+  expect(screen.getByRole("table", { name: "Primary assignment and modeled discovery" })).toBeVisible();
+});

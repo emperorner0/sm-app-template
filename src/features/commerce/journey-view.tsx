@@ -183,6 +183,12 @@ function cohortView(cohort: string, scoped: Row[], params: SearchParams) {
         .sort(byOrders),
     }))
     .sort(byOrders);
+  // Orders whose first and last credited channels differ, by path: comparable journeys only, so orders with no
+  // channel credit stay apart. The same count as the "Different first and last" headline.
+  const changed = paths.filter((r) => r.first !== r.last);
+  const changedPaths = grouped(changed, (r) => JSON.stringify([r.coverage, r.first, r.last]))
+    .map(([id, group]) => evidenceRow(id, group, true))
+    .sort(byOrders);
   const summary: Headline[] = [
     ["Online orders", formatCount(n), undefined, ONLINE_ORDERS],
     [
@@ -191,7 +197,7 @@ function cohortView(cohort: string, scoped: Row[], params: SearchParams) {
       n ? share(credited, n) + " of online orders" : undefined,
       EVERY_MODEL,
     ],
-    ["Different first and last", formatCount(sum(paths.filter((r) => r.first !== r.last))), "Channel changed"],
+    ["Different first and last", formatCount(sum(changed)), "Channel changed"],
     ["Back to the first channel", formatCount(sum(paths, "returns")), "Another channel in between"],
     ...grouped(
       scoped.filter((r) => r.coverage !== "Comparable"),
@@ -214,5 +220,6 @@ function cohortView(cohort: string, scoped: Row[], params: SearchParams) {
     timed: formatCount(timed),
     labels,
     roles,
+    changed: { orders: formatCount(sum(changed)), count: sum(changed), paths: changedPaths },
   };
 }

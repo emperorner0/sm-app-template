@@ -303,6 +303,12 @@ It uses three populations, named the same on the cards and in About this data:
   touch. Channel roles, timing and paths count only these. Each model allocates
   the same order, so adding the columns triple counts it.
 
+**Trace the orders whose first and last channels differ**, under the cards,
+narrows the evidence table to those orders by path (first and last channel),
+the same count as **Different first and last**. Orders with no channel credit
+stay out of it. Each path keeps its **View evidence** link, and the choice is in
+the URL (`paths=changed`) without reloading data.
+
 Journeys come from an experimental model, and the section says so when yours does
 not publish it.
 

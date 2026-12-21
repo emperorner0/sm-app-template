@@ -23,6 +23,9 @@ const DEFINITIONS = [
   ["Example order", "An order from the label's most common first channel, where there is one."],
 ] as const;
 
+/** The `paths` value that narrows the detail table to orders whose first and last channels differ. */
+const CHANGED = "changed";
+
 function localLink(href: string) {
   return {
     href,
@@ -42,10 +45,12 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
     cohort: search.get("cohort") ?? undefined,
     focus: search.get("focus") ?? undefined,
     primary: search.get("primary") ?? undefined,
+    paths: search.get("paths") === CHANGED ? CHANGED : undefined,
   };
   const view = views.find((v) => v.cohort === params.cohort) ?? views[0];
   if (!view) return null;
-  const { cohort, roles, labels } = view;
+  const { cohort, roles, labels, changed } = view;
+  const changedOnly = params.paths === CHANGED && changed.count > 0;
   const selected = roles.find((r) => r.channel === params.focus) ?? roles[0];
   const focus = selected?.channel;
   const assignment = labels.find((r) => r.id === params.primary);
@@ -53,17 +58,25 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
   const link = (changes: Record<string, string | null>) =>
     withParams("/attribution", params, changes) + (changes.focus ? "#channel-roles" : "#journeys");
   const assignmentLink = (value: string | null) =>
-    withParams("/attribution", params, { primary: value }) + "#assignment-detail";
-  const evidence =
-    assignment?.paths ??
-    labels.map(({ id, cells }) => ({
-      id,
-      cells: { ...cells, label: { ...cells.label, ...localLink(assignmentLink(id)) } },
-    }));
+    withParams("/attribution", params, { primary: value, paths: null }) + "#assignment-detail";
+  const changedLink = (on: boolean) =>
+    withParams("/attribution", params, { paths: on ? CHANGED : null, primary: null }) + "#assignment-detail";
+  const evidence = changedOnly
+    ? changed.paths
+    : (assignment?.paths ??
+      labels.map(({ id, cells }) => ({
+        id,
+        cells: { ...cells, label: { ...cells.label, ...localLink(assignmentLink(id)) } },
+      })));
   return (
     <div
       className="space-y-5"
-      data-agent-filters={JSON.stringify({ cohort, focus: focus ?? null, primary: primary ?? null })}
+      data-agent-filters={JSON.stringify({
+        cohort,
+        focus: focus ?? null,
+        primary: primary ?? null,
+        paths: changedOnly ? CHANGED : null,
+      })}
     >
       <SectionHeader
         title={modules.journeys.heading}
@@ -79,7 +92,7 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
                 prefetch={false}
                 aria-current={cohort === k ? "true" : undefined}
                 className="rounded-md px-2.5 py-2 text-center text-sm font-medium text-muted-foreground hover:text-foreground aria-current:bg-segment aria-current:text-foreground aria-current:shadow-card aria-current:ring-1 aria-current:ring-border"
-                {...localLink(link({ cohort: k, focus: null, primary: null }))}
+                {...localLink(link({ cohort: k, focus: null, primary: null, paths: null }))}
               >
                 {k}
               </Link>
@@ -93,6 +106,19 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
         </p>
       )}
       {view.summary}
+      {changed.count > 0 && (
+        <p className="text-sm">
+          <Link
+            prefetch={false}
+            className="font-medium text-primary hover:underline"
+            {...localLink(changedLink(!changedOnly))}
+          >
+            {changedOnly
+              ? "Show every primary label"
+              : `Trace the ${changed.orders} orders whose first and last channels differ`}
+          </Link>
+        </p>
+      )}
       {selected && (
         <>
           <SectionHeader
@@ -177,9 +203,23 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
       )}
       <section id="assignment-detail" className="scroll-mt-24 space-y-4">
         <SectionHeader
-          title={assignment ? "Paths for " + assignment.cells.label.display : "Order evidence and discovery"}
+          title={
+            changedOnly
+              ? "Paths where the first and last channels differ"
+              : assignment
+                ? "Paths for " + assignment.cells.label.display
+                : "Order evidence and discovery"
+          }
           actions={
-            primary ? (
+            changedOnly ? (
+              <Link
+                className="text-sm font-medium text-primary hover:underline"
+                {...localLink(changedLink(false))}
+                prefetch={false}
+              >
+                All primary labels
+              </Link>
+            ) : primary ? (
               <Link
                 className="text-sm font-medium text-primary hover:underline"
                 {...localLink(assignmentLink(null))}
@@ -202,7 +242,9 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
             )
           }
           description={
-            primary ? (
+            changedOnly ? (
+              "Orders with credit under every model whose first channel is not their last, by path. Orders with no channel credit are left out. Each order counts once."
+            ) : primary ? (
               "First and last credited channels for this label. Each order counts once."
             ) : (
               <span className="text-foreground">Select a primary label to see first and last touches.</span>
@@ -212,13 +254,24 @@ export function JourneyBoard({ views, params: applied }: { views: JourneyView[];
         <DataTable
           stackOnMobile
           mobileSort={false}
-          key={JSON.stringify([primary, cohort])}
-          caption={primary ? "Endpoint pairs by primary label" : "Primary assignment and modeled discovery"}
+          key={JSON.stringify([primary, cohort, changedOnly])}
+          caption={
+            changedOnly
+              ? "Paths whose first and last channels differ"
+              : primary
+                ? "Endpoint pairs by primary label"
+                : "Primary assignment and modeled discovery"
+          }
           columns={[
-            { key: "label", header: primary ? "First touch or status" : "Primary label" },
+            {
+              key: "label",
+              header: changedOnly ? "First touch" : primary ? "First touch or status" : "Primary label",
+            },
             { key: "orders", header: "Orders", align: "right" },
-            ...(primary ? [] : [{ key: "matched", header: "Credit under every model", align: "right" as const }]),
-            { key: "opener", header: primary ? "Last touch" : "Most common first touch" },
+            ...(primary || changedOnly
+              ? []
+              : [{ key: "matched", header: "Credit under every model", align: "right" as const }]),
+            { key: "opener", header: primary || changedOnly ? "Last touch" : "Most common first touch" },
             { key: "survey", header: "Survey evidence", align: "right" },
             { key: "codes", header: "Discount code", align: "right" },
             { key: "example", header: "Example order" },
