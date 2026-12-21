@@ -12,7 +12,7 @@
  * server builds never carry the param, so following one resumes the live
  * measure rather than the one the page was loaded with.
  */
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronDownIcon } from "lucide-react";
 import {
@@ -37,7 +37,7 @@ export type MetricCardProps = Omit<ChartCardProps, MeasureFields | "title" | "he
   Pick<ChartCardProps, "description" | "definition">;
 
 export type MetricChartProps = MetricCardProps & {
-  /** The URL key for the choice, unique on its page. */
+  /** The URL key for the choice; wrap charts sharing a key in `MetricChartGroup`. */
   param: string;
   /** The first is the default. */
   metrics: ChartMetric[];
@@ -109,7 +109,47 @@ export function useChartMetric(param: string, keys: string[]) {
   return { selected, choose };
 }
 
+type SharedChoice = ReturnType<typeof useChartMetric> & { param: string };
+const SharedChartMetricContext = createContext<SharedChoice | null>(null);
+
+/**
+ * Shares one URL param, cookie entry and hidden filter-form input across
+ * multiple `MetricChart` instances on the same page. Each chart still resolves
+ * against its own offered measures, falling back locally without clobbering the
+ * shared choice when one chart lacks a measure.
+ */
+export function MetricChartGroup({
+  param,
+  keys,
+  children,
+}: {
+  param: string;
+  keys: string[];
+  children: React.ReactNode;
+}) {
+  const choice = useChartMetric(param, keys);
+  return (
+    <SharedChartMetricContext.Provider value={{ param, ...choice }}>
+      {keys.length > 1 && <input type="hidden" name={param} value={choice.selected} form={REPORT_FILTER_FORM_ID} />}
+      {children}
+    </SharedChartMetricContext.Provider>
+  );
+}
+
 export function MetricChart(props: MetricChartProps) {
+  const shared = useContext(SharedChartMetricContext);
+  if (shared && shared.param === props.param) {
+    const selected = resolveMetric(
+      shared.selected,
+      undefined,
+      props.metrics.map((metric) => metric.key),
+    );
+    return <MetricChartCard {...props} selected={selected} choose={shared.choose} omitFormInput />;
+  }
+  return <StandaloneMetricChart {...props} />;
+}
+
+function StandaloneMetricChart(props: MetricChartProps) {
   const choice = useChartMetric(
     props.param,
     props.metrics.map((metric) => metric.key),
@@ -124,8 +164,9 @@ export function MetricChartCard({
   titleSuffix,
   selected,
   choose,
+  omitFormInput = false,
   ...card
-}: MetricChartProps & ReturnType<typeof useChartMetric>) {
+}: MetricChartProps & ReturnType<typeof useChartMetric> & { omitFormInput?: boolean }) {
   const hydrated = useHydrated();
   const metric = metrics.find((item) => item.key === selected);
   if (!metric) return null;
@@ -134,7 +175,7 @@ export function MetricChartCard({
   return (
     <>
       {/* Filter submits keep this tab's displayed measure, including the default. */}
-      <input type="hidden" name={param} value={selected} form={REPORT_FILTER_FORM_ID} />
+      {!omitFormInput && <input type="hidden" name={param} value={selected} form={REPORT_FILTER_FORM_ID} />}
       <ChartCard
         {...shown}
         heading={

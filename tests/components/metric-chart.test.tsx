@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MetricChart, resolveMetric, type ChartMetric } from "@/components/charts/metric-chart";
+import { MetricChart, MetricChartGroup, resolveMetric, type ChartMetric } from "@/components/charts/metric-chart";
 import { ChartMemoryProvider } from "@/components/charts/chart-memory";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CHART_MEMORY_COOKIE, parseChartMemory } from "@/lib/chart-memory";
@@ -199,5 +199,56 @@ describe("MetricChart", () => {
     server.unmount();
     render(chart());
     expect(screen.getByRole("button", { name: "Measure: Net revenue" })).not.toHaveAttribute("inert");
+  });
+
+  it("shares one URL param, cookie and hidden input across heterogeneous grouped charts without clobbering", () => {
+    window.history.replaceState(null, "", "/overview?store=a&live_metric=spend");
+    const storeA = METRICS;
+    const storeB = METRICS.slice(0, 2); // No "spend" metric.
+    const grouped = (memory: Record<string, string> = {}) => (
+      <TooltipProvider>
+        <form id={REPORT_FILTER_FORM_ID} aria-label="Report filters" />
+        <ChartMemoryProvider initial={memory}>
+          <MetricChartGroup param="live_metric" keys={storeA.map((item) => item.key)}>
+            <MetricChart
+              param="live_metric"
+              titleSuffix="so far at Store A"
+              kind="line"
+              categoryHeader="Local hour"
+              description="Store A"
+              metrics={storeA}
+            />
+            <MetricChart
+              param="live_metric"
+              titleSuffix="so far at Store B"
+              kind="line"
+              categoryHeader="Local hour"
+              description="Store B"
+              metrics={storeB}
+            />
+          </MetricChartGroup>
+        </ChartMemoryProvider>
+      </TooltipProvider>
+    );
+
+    const view = render(grouped({ "/overview:live_metric": "orders" }));
+    expect(screen.getByRole("img", { name: "Ad spend so far at Store A chart" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Net revenue so far at Store B chart" })).toBeInTheDocument();
+    flush();
+    expect(window.location.search).toBe("?store=a&live_metric=spend");
+    expect(cookieMemory()).toEqual({ "/overview:live_metric": "spend" });
+    const form = screen.getByRole<HTMLFormElement>("form", { name: "Report filters" });
+    expect(new FormData(form).getAll("live_metric")).toEqual(["spend"]);
+
+    // Switching on the chart that lacked "spend" updates both charts and preserves the shared choice.
+    fireEvent.keyDown(screen.getByRole("button", { name: "Measure: Net revenue" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Summary orders" }));
+    view.rerender(grouped());
+    flush();
+    expect(window.location.search).toBe("?store=a&live_metric=orders");
+    expect(cookieMemory()).toEqual({ "/overview:live_metric": "orders" });
+    expect(new FormData(form).getAll("live_metric")).toEqual(["orders"]);
+    expect(screen.getByRole("img", { name: "Summary orders so far at Store A chart" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Summary orders so far at Store B chart" })).toBeInTheDocument();
   });
 });

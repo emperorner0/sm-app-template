@@ -193,7 +193,7 @@ export function classifyBigQueryError(status: number, body: unknown, job: Detail
     case "notFound": {
       // Only retain the qualified table identifier. A job or dataset can also be missing.
       const table =
-        /^Not found: Table ([A-Za-z0-9_-]+):([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) was not found(?: in location [A-Za-z0-9_-]+)?$/.exec(
+        /^Not found: Table ((?:[A-Za-z0-9.-]+:)?[A-Za-z0-9_-]+):([A-Za-z0-9_]+)\.([A-Za-z0-9_-]+) was not found(?: in location [A-Za-z0-9_-]+)?$/.exec(
           message,
         );
       return new WarehouseError("not_found", { ...base, relation: table?.slice(1).join(".") });
