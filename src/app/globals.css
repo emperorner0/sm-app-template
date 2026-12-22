@@ -140,8 +140,9 @@
   }
   .stacked-records :is(tbody, tfoot) :is(th, td):first-child {
     position: static;
+    height: auto;
     max-width: none;
-    padding-bottom: 0.375rem;
+    padding: 0.125rem 0 0.375rem;
   }
   .stacked-records td:not(:first-child)::before {
     content: attr(data-mobile-label) / "";
