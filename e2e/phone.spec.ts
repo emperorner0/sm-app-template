@@ -4,6 +4,7 @@ import {
   appearanceControl,
   watchConsole,
   expectNoSeriousA11yViolations,
+  expectTextContained,
   choose,
   openFilters,
   fullReport,
@@ -219,6 +220,28 @@ test("report fields have room for their values on the smallest phones", async ({
     expect((await control.boundingBox())?.width).toBeGreaterThanOrEqual(240);
   }
 });
+
+for (const path of ["/multi-touch-attribution", "/creatives", "/paid-marketing"]) {
+  test(`${path}: a total in the millions stays on one line in its card`, async ({ page }) => {
+    test.skip(!appConfig.nav.some((item) => item.href === path), `No ${path} view`);
+    await page.goto(path);
+    const values = page.locator('[data-slot="kpi-value"]');
+    await expect(values.first()).toBeVisible();
+    await values.evaluateAll((nodes) => nodes.forEach((node) => (node.textContent = "$1,220,088.05")));
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectTextContained(values);
+      const lines = await values.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+        }),
+      );
+      expect(Math.max(...lines), `${width}px`).toBe(1);
+    }
+  });
+}
 
 test("the retention month and its apply action fit a small phone", async ({ page }) => {
   test.skip(!appConfig.nav.some((item) => item.href === "/retention"), "Retention was removed");

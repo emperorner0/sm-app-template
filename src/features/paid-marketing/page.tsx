@@ -25,7 +25,7 @@ import { toChartNumber } from "@/lib/data/decode";
 import { decimalToNumber, fromUnits } from "@/lib/data/decimal";
 import { periodStart, periodRange, TIME_GRAINS, type TimeGrain } from "@/lib/time-grain";
 import { planRanges, slotChanges, type ComparisonPlan } from "@/lib/comparison";
-import { kpiStrip } from "@/components/patterns/kpi-card";
+import { kpiPhonePairs, kpiStrip } from "@/components/patterns/kpi-card";
 import { AdKpis } from "@/components/patterns/ad-kpis";
 import { ComparisonCaption } from "@/components/patterns/comparison-caption";
 import { datesInRange, withParams, type ReportDates, type SearchParams } from "@/lib/filters";
@@ -333,7 +333,7 @@ function PaidTotals({
   return (
     <div className="flex flex-col gap-4">
       {plan && <ComparisonCaption plan={plan} issues={changes?.map((change) => change.issue)} switchable={false} />}
-      <section aria-label="Paid marketing totals" className={kpiStrip + " grid-cols-2 xl:grid-cols-4"}>
+      <section aria-label="Paid marketing totals" className={`${kpiStrip} ${kpiPhonePairs} xl:grid-cols-4`}>
         <AdKpis totals={summary.totals} plan={plan} changes={changes} money={formatMoneyIn(currency)} />
       </section>
     </div>

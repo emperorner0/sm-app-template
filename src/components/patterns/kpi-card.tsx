@@ -15,11 +15,14 @@ export const kpiStrip =
   "grid gap-px overflow-clip rounded-xl border bg-border shadow-card [&>[data-slot=card]]:rounded-none [&>[data-slot=card]]:border-none [&>[data-slot=card]]:shadow-none";
 
 /**
- * With `kpiStrip`: two cards per row on a phone and as many as fit above it. A phone value stays on
- * one line at a size that fits half the screen, and an odd last card takes the whole row.
+ * With `kpiStrip`: two cards per row on a phone, for a strip that names its own columns above it. A phone
+ * value stays on one line at a size that fits half the screen, and an odd last card takes the whole row.
  */
-export const kpiPairs =
-  "grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&_[data-slot=card-content]]:px-3 max-sm:[&_[data-slot=kpi-value]]:text-xl max-sm:[&_[data-slot=kpi-value]]:whitespace-nowrap max-sm:[&>[data-slot=card]:last-child:nth-child(odd)]:col-span-2";
+export const kpiPhonePairs =
+  "grid-cols-2 max-sm:[&_[data-slot=card-content]]:px-3 max-sm:[&_[data-slot=kpi-value]]:text-xl max-sm:[&_[data-slot=kpi-value]]:whitespace-nowrap max-sm:[&>[data-slot=card]:last-child:nth-child(odd)]:col-span-2";
+
+/** `kpiPhonePairs`, with as many cards per row as fit above a phone. */
+export const kpiPairs = `${kpiPhonePairs} sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]`;
 
 export type KpiDelta = {
   /** The full change: amount and percentage, or why there is none. */

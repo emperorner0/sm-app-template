@@ -6,7 +6,7 @@
  */
 import "server-only";
 import Link from "next/link";
-import { kpiStrip, KpiCard } from "@/components/patterns/kpi-card";
+import { kpiPhonePairs, kpiStrip, KpiCard } from "@/components/patterns/kpi-card";
 import { AdKpis } from "@/components/patterns/ad-kpis";
 import { adRatios } from "@/lib/ad-totals";
 import { ComparisonCaption } from "@/components/patterns/comparison-caption";
@@ -97,7 +97,7 @@ export function CreativeSummaryView({
   return (
     <div className="flex flex-col gap-6">
       {/* Six cards go two across on a phone, so the totals fit about one screen. */}
-      <section aria-label="Creative totals" className={kpiStrip + " grid-cols-2 lg:grid-cols-3"}>
+      <section aria-label="Creative totals" className={`${kpiStrip} ${kpiPhonePairs} lg:grid-cols-3`}>
         <AdKpis spendLabel="Spend linked to creatives" totals={totals} plan={plan} changes={changes} money={money} />
         <KpiCard
           label="Creatives with spend"
