@@ -6,7 +6,7 @@ import {
   type DataTableRow,
 } from "@/components/patterns/data-table";
 import { PlatformMark } from "@/components/patterns/platform-mark";
-import { KpiCard, kpiPairs, kpiStrip } from "@/components/patterns/kpi-card";
+import { KpiCard, kpiPairs, kpiPhonePairs, kpiStrip } from "@/components/patterns/kpi-card";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { Disclosure } from "@/components/ui/disclosure";
 import { adPlatformLabel } from "@/lib/ad-platforms";
@@ -65,11 +65,11 @@ const shortLabel = (name: string) =>
   name.length <= AXIS_LABEL_CHARS
     ? name
     : `${name.slice(0, AXIS_HEAD_CHARS).trimEnd()}…${name.slice(-AXIS_TAIL_CHARS).trimStart()}`;
-/** Values that would still share a label are told apart by the end of their ID, or else by the whole name. */
+/** Values that would still share a label are told apart by the end of their ID, or else by the whole value, tag included. */
 const distinctLabel = (label: string) => {
   const id = ID_SUFFIX.exec(label)?.[1];
   const name = nameOf(label);
-  if (!id) return name;
+  if (!id) return label;
   const head = name.slice(0, AXIS_LABEL_CHARS - AXIS_ID_CHARS - 3).trimEnd();
   return `${head}${head.length < name.length ? "…" : ""} #${id.slice(-AXIS_ID_CHARS)}`;
 };
@@ -106,7 +106,7 @@ export function ModelView({
 }) {
   const purchases = depth.reduce((total, row) => total + row.purchases, 0n);
   const revenue = sumDecimals(depth.map((row) => row.revenue));
-  const several = depth.reduce((total, row) => total + (row.distinct_values > 1 ? row.purchases : 0n), 0n);
+  const canDiffer = depth.reduce((total, row) => total + row.can_differ, 0n);
   const name = dimension.label.toLowerCase();
   const valueLabel = (row: Credit) =>
     row.dimension_value === null ? rollupLabel(row.value_count) : valueText(dimension, row.dimension_value);
@@ -160,9 +160,9 @@ export function ModelView({
         />
         <KpiCard
           label="Models can differ"
-          value={formatShare(ratio(Number(several), Number(purchases)))}
-          period={`${formatCount(several)} of ${formatCount(purchases)} purchases`}
-          description={`Purchases with more than one ${dimension.one} involved. Every model credits the rest to the same ${dimension.one}.`}
+          value={formatShare(ratio(Number(canDiffer), Number(purchases)))}
+          period={`${formatCount(canDiffer)} of ${formatCount(purchases)} purchases`}
+          description={`Purchases with more than one ${dimension.one} involved, or whose last touch credits a different ${dimension.one} than the first. Every model credits the rest to the same ${dimension.one}.`}
         />
       </div>
       <ChartCard
@@ -220,6 +220,10 @@ export function ModelView({
         <p>First touch gives a purchase to its first eligible touch for this breakdown.</p>
         <p>Last touch gives it to the last eligible touch. Channel eligibility can differ from the order source.</p>
         <p>Linear splits it evenly across eligible touches.</p>
+        <p>
+          Last touch can also credit an ad, ad group or campaign through visits the other two models never credit, such
+          as brand search. Purchases with only those visits are left out of this breakdown.
+        </p>
         <p>
           Touches count toward a purchase for up to {MTA_LOOKBACK_DAYS} days before it, SourceMedium&apos;s default.
         </p>
@@ -351,7 +355,7 @@ export function AdsView({
           ROAS here, first touch most of all, may still grow.
         </p>
       )}
-      <div className={`${kpiStrip} grid-cols-2 lg:grid-cols-4`}>
+      <div className={`${kpiStrip} ${kpiPhonePairs} lg:grid-cols-4`}>
         <KpiCard
           label="Ad spend"
           value={money(total?.total_spend ?? null)}
@@ -398,11 +402,14 @@ export function AdsView({
           {formatCount(total?.ad_count ?? 0n)} and what is not matched to a specific ad.
         </p>
         <p data-metric-definition="Not matched to a specific ad">
-          Not matched to a specific ad is credit for visits matched only to a campaign, ad group or channel, and spend
-          the platform reports above the ad. It has no ROAS of its own, because most of the spend behind its credit is
-          on the ads listed.
+          Not matched to a specific ad is credit for visits matched only to a campaign or ad group, and spend the
+          platform reports above the ad. It has no ROAS of its own, because most of the spend behind its credit is on
+          the ads listed. Visits that match no campaign, ad group or ad are not in this section.
         </p>
-        <p>Credit is dated by the touch, so these totals differ from the credit above, which is dated by purchase.</p>
+        <p>
+          These totals differ from the credit above. Credit here is dated by the touch, not the purchase, and includes
+          subscription renewals and the last-touch purchases that breakdown leaves out.
+        </p>
         <p data-metric-definition="Platform revenue">
           Platform revenue is what the ad platform reports with its own attribution window, so it is not comparable one
           to one with the models&apos; credit.

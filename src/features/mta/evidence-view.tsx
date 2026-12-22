@@ -134,7 +134,8 @@ export function Comparison({ rows, params, money }: Props & { rows: Compared[] }
           The journey has no single credited last touch: it is missing, incomplete or conflicting.
         </p>
         <p data-metric-definition={GROUPS.missing}>
-          The journey has a last touch, and the order&apos;s own evidence names no channel or more than one.
+          The journey has a last touch, and the order&apos;s own evidence names more than one channel or none, as with a
+          direct visit.
         </p>
       </Disclosure>
     </section>

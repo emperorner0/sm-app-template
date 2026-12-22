@@ -11,7 +11,6 @@ import { SectionHeader } from "@/components/patterns/section-header";
 import { SelectFilter } from "@/components/patterns/select-filter";
 import { relatedAttributionReports } from "@/lib/attribution-reports";
 import { reportLink, withParams, type SearchParams } from "@/lib/filters";
-import { adPlatformKey } from "@/lib/ad-platforms";
 import { formatMoneyIn } from "@/lib/format";
 import Link from "next/link";
 import { shareableScope, scopeParams } from "@/lib/attribution-scope";
@@ -19,8 +18,8 @@ import { ScopeControls } from "./scope-controls";
 import { Comparison } from "./evidence-view";
 import { getComparison, getAds, getCredit, getDays, getDepth, mtaOptions } from "./queries";
 import {
-  AD_ATTRIBUTION_RELATION,
-  JOURNEYS_RELATION,
+  AD_ATTRIBUTION_SOURCE,
+  JOURNEYS_SOURCE,
   MIN_VALUE_CHOICES,
   MTA_DIMENSIONS,
   MTA_LOOKBACK_DAYS,
@@ -72,12 +71,12 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
             ]
           : [
               {
-                relation: AD_ATTRIBUTION_RELATION,
-                scope: "Ad-level, non-brand rows by the date of the credited touch.",
+                relation: AD_ATTRIBUTION_SOURCE,
+                scope: "Online DTC spend and credit outside brand campaigns, at every level, by touch date.",
               },
             ]),
         {
-          relation: JOURNEYS_RELATION,
+          relation: JOURNEYS_SOURCE,
           scope:
             "Tracked purchases and their touches by purchase date. Model sections keep journeys the selected dimension can attribute.",
         },
@@ -244,7 +243,7 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                           reportLink("/creatives", applied, {
                             view: "assets",
                             ad: adId,
-                            ...(platform ? { channel: adPlatformKey(platform) } : {}),
+                            ...(platform ? { channel: platform } : {}),
                             back: "mta",
                             ...scopeParams(scope),
                             dimension: options.dimension,

@@ -70,6 +70,7 @@ export const HealthRow = z.object({
     ]),
   ),
   ...periodCoverageFields,
+  ...periodFields(["tracked_latest_date"], bq.date().nullable()),
 });
 type PeriodName<N extends string> = N | `previous_${N}` | `second_${N}`;
 export type Health = {
@@ -79,7 +80,8 @@ export type Health = {
   latest_date: string | null;
   previous_latest_date: string | null;
   second_latest_date: string | null;
-} & Record<PeriodName<(typeof HEALTH_PERIOD_COUNTS)[number]>, bigint | null> &
+} & Record<PeriodName<"tracked_latest_date">, string | null> &
+  Record<PeriodName<(typeof HEALTH_PERIOD_COUNTS)[number]>, bigint | null> &
   Record<PeriodName<"revenue">, string | null> &
   Record<UncreditedReason, bigint> &
   Record<`${UncreditedReason}_revenue`, string | null> &

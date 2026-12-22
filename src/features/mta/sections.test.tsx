@@ -60,6 +60,20 @@ it("gives a long value a short axis label and keeps the full value for hover and
   expect(String(point?.axisLabel).length).toBeLessThanOrEqual(28);
 });
 
+it("tells same-named values without an ID apart by their platform tag", () => {
+  const values = ["[Meta Ads] Summer sale", "[Google Ads] Summer sale", "[Meta Ads] Winter sale"];
+  render(
+    <ModelView
+      dimension={dimension("campaign")}
+      depth={[]}
+      credit={values.map(credit)}
+      money={money}
+      currency={null}
+    />,
+  );
+  expect(chartData().map((point) => point.axisLabel)).toEqual([values[0], values[1], "Winter sale"]);
+});
+
 it("never gives two values the same axis label and drops only numeric IDs", () => {
   const twin = "[Meta Ads]Image_TOTE-infl-T-1001-V1-TOTE Glass Skin-Other Doctor Advertorial(90000000276208)";
   const values = [
@@ -209,8 +223,8 @@ it.each([
   ],
 ])("words the depth table for the %s breakdown and calls its purchases creditable", (value, heading, column, one) => {
   const depth = [
-    { distinct_values: 1n, purchases: 3n, revenue: "30.00" },
-    { distinct_values: 10n, purchases: 1n, revenue: "10.00" },
+    { distinct_values: 1n, purchases: 3n, can_differ: 0n, revenue: "30.00" },
+    { distinct_values: 10n, purchases: 1n, can_differ: 1n, revenue: "10.00" },
   ];
   render(<ModelView dimension={dimension(value)} depth={depth} credit={[]} money={money} currency={null} />);
   expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
@@ -238,14 +252,15 @@ it("warns that ROAS may still grow when the dates end inside the lookback window
 
 it("shows where the models can differ and how each value's credit moves from first to last touch", () => {
   const depth = [
-    { distinct_values: 1n, purchases: 3n, revenue: "30.00" },
-    { distinct_values: 2n, purchases: 1n, revenue: "10.00" },
+    // One of the three with a single campaign ends on another one, which only last touch credits.
+    { distinct_values: 1n, purchases: 3n, can_differ: 1n, revenue: "30.00" },
+    { distinct_values: 2n, purchases: 1n, can_differ: 1n, revenue: "10.00" },
   ];
   const moved: Credit = { ...credit("Meta"), first_revenue: "30.10", last_revenue: "20.05" };
   render(<ModelView dimension={dimension("campaign")} depth={depth} credit={[moved]} money={money} currency={null} />);
   const card = screen.getByText("Models can differ", { exact: true }).closest('[data-agent-component="KpiCard"]');
-  expect(card?.textContent).toContain("25%");
-  expect(card?.textContent).toContain("1 of 4 purchases");
+  expect(card?.textContent).toContain("50%");
+  expect(card?.textContent).toContain("2 of 4 purchases");
   render(<>{vi.mocked(ChartCard).mock.calls.at(-1)?.[0].tableView}</>);
   // Last touch minus first touch, exactly.
   expect(screen.getByRole("columnheader", { name: /First to last change/ })).toBeTruthy();

@@ -376,6 +376,7 @@ export function coverageIssue(
   alignment: Alignment,
   today: string,
   dataStart: DataStart | null = null,
+  rows = "rows",
 ): string | null {
   const length = rangeLength(range);
   const baselineLength = rangeLength(baseline);
@@ -388,7 +389,7 @@ export function coverageIssue(
   const missing = trailingDays(range, latest);
   const baselineMissing = trailingDays(baseline, baselineLatest);
   if (missing <= baselineMissing) return null;
-  return `Changes are hidden because the selected period has no rows for its last ${dayCount(missing)}, ${baselineMissing ? `and the comparison for only its last ${dayCount(baselineMissing)}` : "while the comparison has rows through its end"}. Days missing at the end are often ones that have not loaded yet, not zeros.`;
+  return `Changes are hidden because the selected period has no ${rows} for its last ${dayCount(missing)}, ${baselineMissing ? `and the comparison for only its last ${dayCount(baselineMissing)}` : `while the comparison has ${rows} through its end`}. Days missing at the end are often ones that have not loaded yet, not zeros.`;
 }
 
 /** Each period's latest date with rows, as period-sql's PERIOD_COVERAGE selects them. */
@@ -396,6 +397,8 @@ export type PeriodCoverage = {
   latest_date: string | null;
   previous_latest_date: string | null;
   second_latest_date?: string | null;
+  /** What the dates are of, for the reason changes are hidden, when a view reads more than one: "tracked orders". */
+  rows?: string;
 };
 
 export type PeriodChanges = { show: boolean; issue: string | null };
@@ -423,6 +426,7 @@ export function periodChanges(
     alignment,
     today,
     dataStart,
+    coverage.rows,
   );
   return { show: issue === null, issue };
 }
@@ -448,9 +452,7 @@ export function slotChanges(
     periodChanges(
       plan.range,
       b.range,
-      coverage
-        ? { latest_date: coverage.latest_date, previous_latest_date: coverage.second_latest_date ?? null }
-        : coverage,
+      coverage ? { ...coverage, previous_latest_date: coverage.second_latest_date ?? null } : coverage,
       b.alignment,
       plan.today,
       dataStart,

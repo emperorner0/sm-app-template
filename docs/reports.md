@@ -368,7 +368,8 @@ applies:
 
 - **No journey credit**: the journey has no single credited last touch; it is
   missing, incomplete or conflicting.
-- **No clear order source**: the winner is missing or ambiguous.
+- **No clear order source**: the winner is missing or ambiguous, or names no
+  channel: `(none)`, a direct visit, or `(other)`, a tag no channel rule matched.
 - **Same channel**: the two match.
 - **Order source the models don't credit**: they differ, and no journey in the
   selected dates, whatever the order filters, credits the order source with a
@@ -382,12 +383,14 @@ Selecting a Health reason also shows up to 25 orders with a next step. The visit
 example shows one unmatched tag or excluded channel alongside the order's own
 source and medium. Open a live order to read **Why attributed here?**.
 
-- **Orders tracked**, **With a visit before purchase** (a tracked journey with any
-  row besides the purchase) and **Creditable to a channel** are shares of the
-  orders. These three and order revenue compare
-  with the selected comparison periods; higher shares are better, revenue is
-  neutral. A share's change is in percentage points (40% to 50% is +10.00 pts),
-  on the card and in its details.
+- **Orders tracked**, **With a visit before purchase** (a tracked journey with
+  any row besides the purchase) and **Creditable to a channel** are shares of
+  the orders. These three and order revenue compare with the selected comparison
+  periods; higher shares are better, revenue is neutral. Order revenue compares
+  when the orders reach the end of both periods. The shares also need tracked
+  orders to reach it, so when tracking stopped they show no change and say how
+  many days have no tracked orders. A share's change is in percentage points
+  (40% to 50% is +10.00 pts), on the card and in its details.
 - **Tracked orders by day**: one line per tracking source (the top seven and
   the rest as one when there are more than eight). A source with none on a day
   others have is 0; a day with none at all is a gap. The journeys table keeps one
@@ -420,41 +423,45 @@ source and medium. Open a live order to read **Why attributed here?**.
 - **Ad spend attribution can see** (its own section, gated on the ad table; order
   filters do not apply): Online DTC spend from
   `rpt_ad_attribution_performance_daily` by `waterfall_level`, and the share on
-  rows whose first-touch, linear or last-touch conversions, summed per ad or
-  lowest id over the dates, are above zero.
+  rows whose first-touch, linear or last-touch conversions, summed per platform
+  and ad, ad group or campaign over the dates, are above zero. The table gives
+  brand campaigns and spend reported only by channel no credit, so both are in the
+  total and never in the share.
 
 **Break down by** and the minimum below it (**Channels involved**, **Campaigns
 involved** and so on, named for the breakdown), on Credit by model, choose the
 creditable purchases: those the dimension can credit, with a single purchase
-event, that touched at least that many distinct values. **Credit by model**, its depth table and **Days
-to conversion** all count that one population, so their purchases agree. A
-purchase that involved one value (one channel, say) gives it the same credit in
-every model, so **Models can differ** counts the purchases that involved two or
-more. **First to last
-change** is last-touch revenue less first-touch revenue: above zero, the row
-closes more than it opens. Campaign, ad group and ad credit a touch only when it
-matches an ID the ad platforms report. Each model divides the same revenue, so do
-not add the columns. Last-touch credit can
-reach purchases the dimension cannot otherwise credit; this view leaves those
-out, so its last-touch totals can be lower than the ad report's. Linear credit
-and platform revenue are FLOAT64. Lists show up to 100 values; above that, they
-show the first 99 and sum the rest into one row.
+event, that touched at least that many distinct values. **Credit by model**, its
+depth table and **Days to conversion** all count that one population, so their
+purchases agree. A purchase that involved one value (one channel, say) usually
+gives it the same credit in every model. **Models can differ** counts the
+purchases that involved two or more, and those whose last touch credits another
+value than the first: last touch also credits an ad, ad group or campaign
+through visits that the other two models and the distinct counts leave out, such
+as brand search. **First to last change** is last-touch revenue less first-touch
+revenue: above zero, the row closes more than it opens. Campaign, ad group and
+ad credit a touch only when it matches an ID the ad platforms report. Each model
+divides the same revenue, so do not add the columns. Purchases that only such a
+last touch reaches are left out here, so last-touch totals can be lower than
+**Ad creatives**, which keeps them. Linear credit and platform revenue are
+FLOAT64. Lists show up to 100 values; above that, they show the first 99 and sum
+the rest into one row.
 
-**Ad creatives** covers Online DTC ad spend outside brand campaigns and lists the
-200 ads with the most spend, each with its most recent campaign name so ads that
-share a name can be told apart. Its totals and ROAS cover every ad and **Not
-matched to a specific ad**, a row pinned under the list: credit for visits matched
-only to a campaign, ad group or channel, and spend the platform reports above the
-ad. That row has no ROAS of its own, because most of the spend behind its credit
-is on the ads listed. Platform revenue
-is what the ad platform reports with its own window, so it is shown beside the
-models, not compared with them.
-Its credit is dated by the touch, so a touch's credit keeps growing while later
-purchases arrive within the attribution window (120 days by default); when the
-dates end inside that window the section says ROAS may still grow. Each ad's name
-opens its current assets on Creatives (`view=assets&ad=<ad_id>&back=mta`), whose
-Back link returns to this report with its breakdown. Back is chosen from a fixed
-list, never a path from the URL.
+**Ad creatives** covers Online DTC ad spend outside brand campaigns and lists
+the 200 ads with the most spend, each with its most recent campaign name so ads
+that share a name can be told apart. Its totals and ROAS cover every ad and
+**Not matched to a specific ad**, a row pinned under the list: credit for visits
+matched only to a campaign or ad group, and spend the platform reports above the
+ad. The table holds no credit for a visit that matches none of the three. That
+row has no ROAS of its own, because most of the spend behind its credit is on
+the ads listed. Platform revenue is what the ad platform reports with its own
+window, so it is shown beside the models, not compared with them. Its credit
+includes subscription renewals and is dated by the touch, so a touch's credit
+keeps growing while later purchases arrive within the attribution window (120
+days by default); when the dates end inside that window the section says ROAS
+may still grow. Each ad's name opens its current assets on Creatives
+(`view=assets&ad=<ad_id>&back=mta`), whose Back link returns to this report with
+its breakdown. Back is chosen from a fixed list, never a path from the URL.
 
 ## Templates and Explore your data
 

@@ -5,6 +5,9 @@ import { addDays } from "@/lib/filters";
 
 export const JOURNEYS_RELATION = "obt_purchase_journeys_with_mta_models";
 export const AD_ATTRIBUTION_RELATION = "rpt_ad_attribution_performance_daily";
+/** The two as a report source names them, so the data dictionary finds the dataset they are published in. */
+export const JOURNEYS_SOURCE = `experimental.${JOURNEYS_RELATION}`;
+export const AD_ATTRIBUTION_SOURCE = `experimental.${AD_ATTRIBUTION_RELATION}`;
 
 /**
  * The six dimensions the journeys table models. `field` names the per-dimension struct field
@@ -91,8 +94,12 @@ const money = bq.numeric().nullable();
 /** Linear credit and platform revenue are FLOAT64 in the warehouse. */
 const approximate = bq.float64().nullable();
 
-/** Modeled journeys by how many distinct values of the dimension they touched. */
-export const DepthRow = z.object({ distinct_values: count, purchases: count, revenue: money });
+/**
+ * Modeled journeys by how many distinct values of the dimension they touched. `can_differ` counts those the
+ * models can credit differently: more than one value, or a last touch on another value than the first, because
+ * last touch also credits visits that count leaves out (brand search).
+ */
+export const DepthRow = z.object({ distinct_values: count, purchases: count, can_differ: count, revenue: money });
 export type Depth = z.output<typeof DepthRow>;
 
 /** Credit per dimension value; a null value is the "All other values" rollup. */
@@ -120,8 +127,8 @@ export type Days = z.output<typeof DaysRow>;
 
 /**
  * Online DTC, non-brand spend and credit per ad, and one row with a null ad_id for the rest: visits matched
- * only to a campaign, ad group or channel, and spend reported above the ad. Totals cover every row before the
- * ads are cut to MAX_ADS.
+ * only to a campaign or ad group, and spend reported above the ad. The table holds no credit for a visit that
+ * matches none of the three. Totals cover every row before the ads are cut to MAX_ADS.
  */
 export const AdRow = z.object({
   platform: bq.string().nullable(),

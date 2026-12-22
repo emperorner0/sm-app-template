@@ -134,9 +134,7 @@ test("Attribution health leads with compared shares, then explains what attribut
   await expect(left).toHaveCount(0);
   expect(await reasons.getByRole("row").count()).toBe(excluded);
   await expect(page.getByRole("table", { name: "Online DTC ad spend by reporting level" })).toBeVisible();
-  await expect(
-    page.getByText(/spend is on ads, ad groups, campaigns or channels that received credit\.$/),
-  ).toBeVisible();
+  await expect(page.getByText(/spend is on ads, ad groups or campaigns that received credit\.$/)).toBeVisible();
   await expectNoSeriousA11yViolations(page);
   await reasons.getByRole("link", { name: "Tagged, but no channel rule matches" }).click();
   const examples = page.getByRole("table", { name: "Orders behind this reason" });

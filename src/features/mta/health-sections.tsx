@@ -5,7 +5,7 @@ import { KpiCard, kpiStrip } from "@/components/patterns/kpi-card";
 import { kpiDelta, slotDeltas } from "@/components/patterns/kpi-delta";
 import { SectionHeader } from "@/components/patterns/section-header";
 import { Disclosure } from "@/components/ui/disclosure";
-import type { ComparisonPlan, PeriodChanges, Polarity } from "@/lib/comparison";
+import type { ComparisonPlan, Polarity } from "@/lib/comparison";
 import { decimalToNumber } from "@/lib/data/decimal";
 import { slotColumn } from "@/lib/data/period-sql";
 import type { DateRange } from "@/lib/filters";
@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import { REASON_GROUPS, type Health, type Spend, type Tag } from "./health-rows";
 import {
   coverageRows,
+  type healthChanges,
   shareOf,
   spendSummary,
   tagGroups,
@@ -113,12 +114,14 @@ export function HealthHeadline({
 }: {
   total: Health;
   plan: ComparisonPlan | undefined;
-  changes: readonly PeriodChanges[] | null;
+  changes: ReturnType<typeof healthChanges> | null;
   money: Money;
 }) {
   return (
     <div className="flex flex-col gap-3">
-      {plan && <ComparisonCaption plan={plan} issues={changes?.map((change) => change.issue)} switchable={false} />}
+      {plan && (
+        <ComparisonCaption plan={plan} issues={changes?.shares.map((change) => change.issue)} switchable={false} />
+      )}
       <section aria-label="Attribution health totals" className={`${kpiStrip} sm:grid-cols-2 lg:grid-cols-4`}>
         {SHARES.map((share) => (
           <KpiCard
@@ -127,7 +130,7 @@ export function HealthHeadline({
             value={formatShare(shareOf(total[share.part], total[share.whole]))}
             period={`${formatCount(total[share.part])} of ${formatCount(total[share.whole])} ${share.noun}`}
             description={share.description}
-            deltas={slotDeltas(plan, changes, (label, slot) =>
+            deltas={slotDeltas(plan, changes?.shares, (label, slot) =>
               shareDelta(
                 shareOf(total[share.part], total[share.whole]),
                 shareOf(total[slotColumn(slot, share.part)], total[slotColumn(slot, share.whole)]),
@@ -141,7 +144,7 @@ export function HealthHeadline({
           label="Order revenue"
           value={money(total.revenue)}
           description="Net revenue of the orders, tracked or not."
-          deltas={slotDeltas(plan, changes, (label, slot) =>
+          deltas={slotDeltas(plan, changes?.revenue, (label, slot) =>
             kpiDelta(total.revenue, total[slotColumn(slot, "revenue")], money, REVENUE_POLARITY, label),
           )}
         />
@@ -431,7 +434,7 @@ export function HealthSpend({ rows, money }: { rows: Spend[]; money: Money }) {
     <div className="flex flex-col gap-3">
       <p className="text-sm">
         <span className="font-medium">{formatShare(summary.creditedShare)}</span> of {money(summary.total)} spend is on
-        ads, ad groups, campaigns or channels that received credit.
+        ads, ad groups or campaigns that received credit.
       </p>
       <DataTable
         caption="Online DTC ad spend by reporting level"
@@ -441,8 +444,9 @@ export function HealthSpend({ rows, money }: { rows: Spend[]; money: Money }) {
       />
       <Disclosure summary="About these numbers" variant="note">
         <p data-metric-definition="Received credit">
-          Spend counts as receiving credit when its ad, ad group, campaign or channel has first-touch, linear or
-          last-touch purchases above zero across these dates. Spend reported above the ad cannot be credited to one ad.
+          Spend counts as receiving credit when its ad, ad group or campaign has first-touch, linear or last-touch
+          purchases above zero across these dates. Spend reported above the ad cannot be credited to one ad. Brand
+          campaigns and spend reported only by channel are in the total and never receive credit here.
         </p>
       </Disclosure>
     </div>

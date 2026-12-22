@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { assert, beforeEach, expect, it, vi } from "vitest";
 import { ChartCard } from "@/components/charts/chart-card";
 import { sampleHealth, sampleHealthTags, sampleSpend } from "./health-sample";
-import { splitHealth, supportRequest } from "./health-summary";
+import { healthChanges, splitHealth, supportRequest } from "./health-summary";
 import {
   HealthCoverage,
   HealthHeadline,
@@ -15,6 +15,7 @@ import {
   shareDelta,
 } from "./health-sections";
 import type { Health } from "./health-rows";
+import { parseComparisonPlan, planRanges } from "@/lib/comparison";
 import { formatCount } from "@/lib/format";
 
 // Inspect the series passed to the chart without relying on measured SVG layout.
@@ -41,6 +42,31 @@ it("leads with four cards, each share with the two counts behind it", () => {
   // One population: every share is of the same orders.
   const total = parts().total;
   expect(cards.getAllByText(new RegExp(` of ${formatCount(total.orders)} orders$`))).toHaveLength(3);
+});
+
+it("keeps order revenue's change when tracking stops, and says why the shares' changes are hidden", () => {
+  const plan = parseComparisonPlan({}, range, "2026-10-24");
+  const total = splitHealth(sampleHealth(filters, planRanges(plan)))?.total;
+  assert(total);
+  const card = (label: string) =>
+    screen.getByText(label, { exact: true }).closest('[data-agent-component="KpiCard"]')?.textContent;
+  const show = (over: Partial<Health>) => {
+    const row = { ...total, ...over };
+    return render(<HealthHeadline total={row} plan={plan} changes={healthChanges(plan, row)} money={money} />);
+  };
+  const full = show({});
+  expect(card("Orders tracked")).not.toContain("Changes hidden");
+  full.unmount();
+  const stopped = show({ tracked_latest_date: "2026-09-18" });
+  expect(card("Orders tracked")).toContain("Changes hidden");
+  expect(card("Order revenue")).not.toContain("Changes hidden");
+  expect(screen.getByText(/has no tracked orders for its last 10 days/)).toBeTruthy();
+  stopped.unmount();
+  // Orders that have not loaded hide both.
+  show({ latest_date: "2026-09-26", tracked_latest_date: "2026-09-26" });
+  expect(card("Orders tracked")).toContain("Changes hidden");
+  expect(card("Order revenue")).toContain("Changes hidden");
+  expect(screen.getByText(/has no rows for its last 2 days/)).toBeTruthy();
 });
 
 it("shows a share's change in percentage points, at a glance and in the details", () => {
@@ -189,7 +215,7 @@ it("leaves a day with no tracked orders at all as a gap", () => {
 
 it("states the share of spend on credited rows once, above spend by level", () => {
   render(<HealthSpend rows={sampleSpend(filters)} money={money} />);
-  expect(screen.getByText(/spend is on ads, ad groups, campaigns or channels that received credit\.$/)).toBeTruthy();
+  expect(screen.getByText(/spend is on ads, ad groups or campaigns that received credit\.$/)).toBeTruthy();
   const table = screen.getByRole("table", { name: "Online DTC ad spend by reporting level" });
   expect(within(table).getByRole("cell", { name: /^Ad$/ })).toBeTruthy();
 });

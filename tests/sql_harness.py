@@ -90,19 +90,21 @@ TABLES = {
         order_processed_at TIMESTAMPTZ, sm_utm_final_source_priority BIGINT, sm_marketing_channel VARCHAR, evidence_type VARCHAR,evidence_source VARCHAR, attribution_signal_parsed VARCHAR""",
     # Delivery publishes the purchase-journey models in the experimental dataset, not the transformed one.
     "sm_experimental.obt_purchase_journeys_with_mta_models": """sm_store_id VARCHAR,
-        purchase_sm_order_key VARCHAR, sm_event_name VARCHAR, days_to_conversion STRUCT(marketing_channel BIGINT),
-        linear_conversion_impact STRUCT(marketing_channel DOUBLE), purchase_local_datetime TIMESTAMP, dimension_value STRUCT(marketing_channel VARCHAR),
-        first_touch_conversion_impact STRUCT(marketing_channel BIGINT),
-        last_touch_conversion_impact STRUCT(marketing_channel BIGINT), source_system VARCHAR,
+        purchase_sm_order_key VARCHAR, sm_event_name VARCHAR, days_to_conversion STRUCT(marketing_channel BIGINT, ad BIGINT),
+        linear_conversion_impact STRUCT(marketing_channel DOUBLE, ad DOUBLE), purchase_local_datetime TIMESTAMP,
+        dimension_value STRUCT(marketing_channel VARCHAR, ad VARCHAR),
+        first_touch_conversion_impact STRUCT(marketing_channel BIGINT, ad BIGINT),
+        last_touch_conversion_impact STRUCT(marketing_channel BIGINT, ad BIGINT), source_system VARCHAR,
         sm_is_purchase_attributable_by STRUCT(marketing_channels BOOLEAN, ads BOOLEAN, campaigns BOOLEAN, ad_groups BOOLEAN, landing_pages BOOLEAN, email_sms BOOLEAN),
         is_valid_touch STRUCT(marketing_channel_all BOOLEAN),
         attribution_metadata STRUCT(event_utm_source VARCHAR, event_utm_medium VARCHAR, event_referrer_domain VARCHAR),
-        purchase_order_revenue DECIMAL(18,2), unique_dimension_value_count STRUCT(marketing_channels BIGINT),
-        first_touch_revenue_impact STRUCT(marketing_channel DOUBLE), linear_revenue_impact STRUCT(marketing_channel DOUBLE),
-        last_touch_revenue_impact STRUCT(marketing_channel DOUBLE)""",
+        purchase_order_revenue DECIMAL(18,2), unique_dimension_value_count STRUCT(marketing_channels BIGINT, ads BIGINT),
+        first_touch_revenue_impact STRUCT(marketing_channel DOUBLE, ad DOUBLE), linear_revenue_impact STRUCT(marketing_channel DOUBLE, ad DOUBLE),
+        last_touch_revenue_impact STRUCT(marketing_channel DOUBLE, ad DOUBLE)""",
     "sm_experimental.rpt_ad_attribution_performance_daily": """sm_store_id VARCHAR, date DATE, sm_channel VARCHAR,
-        source_system VARCHAR, waterfall_level VARCHAR, ad_id VARCHAR, ad_name VARCHAR, ad_campaign_name VARCHAR,
-        ad_campaign_tactic VARCHAR, ad_creative_image_url VARCHAR, ad_spend DECIMAL(18,2),
+        source_system VARCHAR, waterfall_level VARCHAR, ad_id VARCHAR, ad_name VARCHAR, ad_group_id VARCHAR,
+        ad_campaign_id VARCHAR, ad_campaign_name VARCHAR, sm_first_touch_conversions BIGINT, sm_linear_conversions DOUBLE,
+        sm_last_touch_conversions BIGINT, ad_campaign_tactic VARCHAR, ad_creative_image_url VARCHAR, ad_spend DECIMAL(18,2),
         sm_first_touch_revenue DECIMAL(18,2), sm_linear_revenue DOUBLE, sm_last_touch_revenue DECIMAL(18,2),
         ad_platform_reported_revenue DOUBLE""",
 }
@@ -152,6 +154,9 @@ def duckdb_sql(statement, params):
             buckets, offset = int(node.this.expression.name), int(node.expressions[0].name)
             return exp.Anonymous(this="quantile_disc", expressions=[
                 node.this.this.copy(), exp.Literal.number(offset / buckets)])
+        # APPROX_TOP_COUNT(x, 1)[SAFE_OFFSET(0)].value is the most frequent value.
+        if isinstance(node, exp.Dot) and isinstance(node.this, exp.Bracket) and isinstance(node.this.this, exp.ApproxTopK):
+            return exp.Anonymous(this="mode", expressions=[node.this.this.this.copy()])
         # ARRAY_AGG(x ORDER BY y LIMIT 1)[SAFE_OFFSET(0)]: DuckDB takes no LIMIT there, and only the first is read.
         if isinstance(node, exp.ArrayAgg) and isinstance(node.this, exp.Limit):
             node = node.copy()
@@ -208,6 +213,7 @@ BOUNDS = {
     "obt_order_lines": {"order_processed_at_local_datetime"},
     "obt_orders": {"order_processed_at_local_datetime"},
     "obt_purchase_journeys_with_mta_models": {"purchase_local_datetime"},
+    "rpt_ad_attribution_performance_daily": {"date"},
     "obt_subscription_charges": {"charge_created_at"},
     "obt_subscriptions": {"subscription_created_at"},
     "dim_subscriptions": {"subscription_created_at"},

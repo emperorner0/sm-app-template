@@ -4,12 +4,12 @@
  */
 import { EXAMPLES } from "./evidence";
 import { orderDetails, segmentSql, RENEWAL } from "./order-scope";
+import { AD_PLATFORM_SQL, NO_CHANNEL_SQL } from "@/lib/data/channel-sql";
 import { periodSql } from "@/lib/data/period-sql";
 import { MAX_TAGS_PER_REASON, UNCREDITED_REASONS } from "./health-rows";
 import { MTA_DIMENSIONS } from "./rows";
 
 const orderPeriods = periodSql("order_date");
-const purchasePeriods = periodSql("purchase_date");
 const PERIODS = [
   ["", "selected"],
   ["previous_", "compared"],
@@ -35,7 +35,7 @@ function periodCounts(condition: string, name: string) {
 function touchesSql(journeys: string) {
   return `touches AS (
 SELECT purchase_sm_order_key AS order_key, IFNULL(sm_event_name = 'purchase', FALSE) AS is_purchase,
- source_system, DATE(purchase_local_datetime) AS purchase_date, sm_is_purchase_attributable_by,
+ source_system, sm_is_purchase_attributable_by,
  IFNULL(is_valid_touch.marketing_channel_all, FALSE) AS channel_touch, dimension_value.marketing_channel AS channel,
  ${tagValue("attribution_metadata.event_utm_source")} AS utm_source,
  ${tagValue("attribution_metadata.event_utm_medium")} AS utm_medium,
@@ -43,16 +43,16 @@ SELECT purchase_sm_order_key AS order_key, IFNULL(sm_event_name = 'purchase', FA
  TRIM(attribution_metadata.event_utm_source) AS raw_source, TRIM(attribution_metadata.event_utm_medium) AS raw_medium,
  TRIM(attribution_metadata.event_referrer_domain) AS raw_referrer
 FROM ${journeys}
-WHERE sm_store_id = @store_id AND ${purchasePeriods.dateTimeRows("purchase_local_datetime")}
+WHERE sm_store_id = @store_id AND ${orderPeriods.dateTimeRows("purchase_local_datetime")}
 ), tagged_touches AS (
 SELECT *, IFNULL(channel = '(other)' AND COALESCE(utm_source, utm_medium, referrer) IS NOT NULL, FALSE) AS unmatched,
- IFNULL(channel NOT IN ('(none)', '(other)'), FALSE) AND NOT channel_touch AS excluded
+ IFNULL(channel NOT IN ${NO_CHANNEL_SQL}, FALSE) AND NOT channel_touch AS excluded
 FROM touches
 )`;
 }
 
 /**
- * One row per tracked purchase: its tracking source and date, what each dimension can attribute, whether it
+ * One row per tracked purchase: its tracking source, what each dimension can attribute, whether it
  * has a visit before the purchase, and why it cannot be credited to a channel when it cannot. The
  * reasons apply in UNCREDITED_REASONS order, so every purchase has one.
  */
@@ -63,7 +63,6 @@ function purchasesSql() {
   );
   return `purchases AS (
 SELECT order_key, MAX(IF(is_purchase, source_system, NULL)) AS source_system,
- MAX(IF(is_purchase, purchase_date, NULL)) AS purchase_date,
  ${attributable.join(",\n ")},
  MIN(IF(NOT is_purchase AND unmatched,
      IF(utm_source IS NULL AND utm_medium IS NULL, CONCAT('Referrer ', referrer),
@@ -91,7 +90,7 @@ function ordersSql(orders: string) {
   return `scoped AS (
 SELECT DATE(o.order_processed_at_local_datetime) AS order_date, ${orderDetails},
  ${RENEWAL} AS renewal, o.sm_order_landing_page AS landing, o.sm_order_referrer_domain AS referrer,
- p.order_key IS NOT NULL AS tracked, p.source_system, p.purchase_date,
+ p.order_key IS NOT NULL AS tracked, p.source_system,
  ${MTA_DIMENSIONS.map(({ value }) => `IFNULL(p.by_${value}, FALSE) AS by_${value}`).join(", ")},
  CASE p.reason WHEN 'unmatched_tags' THEN p.unmatched_visit WHEN 'excluded_channel' THEN p.excluded_visit END AS visit,
  IFNULL(p.visited, FALSE) AS visited, IFNULL(p.reason, 'not_tracked') AS reason
@@ -107,7 +106,10 @@ export function healthOrdersSql(journeys: string, orders: string) {
   return `${touchesSql(journeys)}, ${purchasesSql()}, ${ordersSql(orders)}`;
 }
 
-/** The per-group measures: compared headline counts, then the selected period's reasons and dimensions. */
+/**
+ * The per-group measures: compared headline counts, then the selected period's reasons and dimensions, then how
+ * far each period's orders and tracked orders reach (tracking that stopped must not hide order revenue's change).
+ */
 function measures() {
   const selected = `(${orderPeriods.selected}) AND in_scope`;
   const reasons = UNCREDITED_REASONS.flatMap(({ value }) => [
@@ -132,7 +134,11 @@ function measures() {
     ...revenue,
     ...reasons,
     ...dimensions,
-    purchasePeriods.latestDates,
+    orderPeriods.latestDates,
+    PERIODS.map(
+      ([prefix, window]) =>
+        `MAX(IF((${orderPeriods[window]}) AND tracked, order_date, NULL)) AS ${prefix}tracked_latest_date`,
+    ).join(",\n "),
   ].join(",\n ");
 }
 
@@ -163,7 +169,7 @@ ORDER BY kind, day, orders DESC, source_system`;
  */
 export function tagsSql(journeys: string, orders: string) {
   return `WITH ${healthOrdersSql(journeys, orders)}, order_tags AS (
-SELECT o.reason, o.order_key, ANY_VALUE(o.revenue) AS revenue, t.channel, t.utm_source AS key_source,
+SELECT o.reason, o.order_key, ANY_VALUE(o.revenue) AS order_revenue, t.channel, t.utm_source AS key_source,
  t.utm_medium AS key_medium, IF(COALESCE(t.utm_source, t.utm_medium) IS NULL, t.referrer, NULL) AS key_referrer,
  -- The spelling as recorded, for showing and copying; across orders the most frequent one is kept below.
  MIN(t.raw_source) AS raw_source, MIN(t.raw_medium) AS raw_medium, MIN(t.raw_referrer) AS raw_referrer
@@ -176,7 +182,7 @@ SELECT reason, channel,
  IF(key_source IS NULL, NULL, APPROX_TOP_COUNT(raw_source, 1)[SAFE_OFFSET(0)].value) AS utm_source,
  IF(key_medium IS NULL, NULL, APPROX_TOP_COUNT(raw_medium, 1)[SAFE_OFFSET(0)].value) AS utm_medium,
  IF(key_referrer IS NULL, NULL, APPROX_TOP_COUNT(raw_referrer, 1)[SAFE_OFFSET(0)].value) AS referrer,
- COUNT(*) AS orders, SUM(revenue) AS revenue, COUNT(*) OVER (PARTITION BY reason) AS tags
+ COUNT(*) AS orders, SUM(order_revenue) AS revenue, COUNT(*) OVER (PARTITION BY reason) AS tags
 FROM order_tags GROUP BY reason, channel, key_source, key_medium, key_referrer
 QUALIFY ROW_NUMBER() OVER (
  PARTITION BY reason ORDER BY orders DESC, revenue DESC, channel, key_source, key_medium, key_referrer
@@ -185,8 +191,9 @@ ORDER BY reason, orders DESC, revenue DESC, channel, utm_source, utm_medium, ref
 }
 
 /**
- * Online DTC ad spend by waterfall level. A row counts as credited when its first-touch, linear or
- * last-touch conversions, summed over the dates per ad or lowest id, are above zero.
+ * Online DTC ad spend by waterfall level. Spend counts as credited when the first-touch, linear or last-touch
+ * conversions of its ad, or of its ad group or campaign when reported above the ad, are above zero over the
+ * dates. Grouped by that one id: a day with credit and no spend carries no parent ids.
  */
 export function spendSql(ads: string) {
   return `WITH placements AS (
@@ -195,7 +202,7 @@ SELECT waterfall_level, SUM(ad_spend) AS spend,
   OR IFNULL(SUM(sm_last_touch_conversions), 0) > 0 AS credited
 FROM ${ads}
 WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to AND sm_channel = 'online_dtc'
-GROUP BY source_system, waterfall_level, ad_campaign_id, ad_group_id, ad_id
+GROUP BY ${AD_PLATFORM_SQL}, waterfall_level, COALESCE(ad_id, ad_group_id, ad_campaign_id)
 )
 SELECT waterfall_level, SUM(spend) AS spend, SUM(IF(credited, spend, NULL)) AS credited_spend
 FROM placements GROUP BY waterfall_level ORDER BY spend DESC NULLS LAST, waterfall_level`;

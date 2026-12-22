@@ -3,6 +3,7 @@ import { orderDetails, selectedOrders, segmentParams } from "./order-scope";
 import { requireViewer } from "@/lib/auth/require-viewer";
 import { experimentalDataset } from "@/lib/data/catalog.server";
 import { decodeRows } from "@/lib/data/decode";
+import { AD_PLATFORM_SQL, NO_CHANNEL_SQL } from "@/lib/data/channel-sql";
 import { CACHE_POLICY } from "@/lib/data/query-cache";
 import { dateTimeWindow, periodParams } from "@/lib/data/period-sql";
 import type { BaselineRanges } from "@/lib/comparison";
@@ -99,7 +100,8 @@ SELECT order_key, COUNTIF(is_purchase) AS purchase_rows,
  MAX(IF(is_purchase, distinct_values, NULL)) AS distinct_values,
  MAX(IF(is_purchase, days, NULL)) AS days,
  MAX(IF(is_purchase, purchase_order_revenue, NULL)) AS revenue,
- MAX(IF(NOT is_purchase AND first_conversions = 1, touch_value, NULL)) AS first_value
+ MAX(IF(NOT is_purchase AND first_conversions = 1, touch_value, NULL)) AS first_value,
+ MAX(IF(NOT is_purchase AND last_conversions = 1, touch_value, NULL)) AS last_value
 FROM touches GROUP BY order_key
 ), modeled AS (
 SELECT * FROM journeys WHERE purchase_rows = 1 AND attributable AND (distinct_values >= @min_values OR @min_values <= 1)
@@ -109,7 +111,8 @@ SELECT * FROM journeys WHERE purchase_rows = 1 AND attributable AND (distinct_va
 /** Modeled journeys by distinct values touched, capped at DEPTH_CAP. Their sum is every modeled journey. */
 function depthSql(warehouse: Warehouse, dataset: string, value: MtaDimension) {
   return `WITH ${modeledJourneys(warehouse, dataset, value)}
-SELECT LEAST(distinct_values, ${DEPTH_CAP}) AS distinct_values, COUNT(*) AS purchases, SUM(revenue) AS revenue
+SELECT LEAST(distinct_values, ${DEPTH_CAP}) AS distinct_values, COUNT(*) AS purchases,
+ COUNTIF(distinct_values > 1 OR first_value IS DISTINCT FROM last_value) AS can_differ, SUM(revenue) AS revenue
 FROM modeled GROUP BY 1 ORDER BY 1`;
 }
 
@@ -158,7 +161,7 @@ FROM ranked GROUP BY 1 ORDER BY MIN(value_rank)`;
 function adsSql(warehouse: Warehouse, dataset: string) {
   const ads = warehouse.table(AD_ATTRIBUTION_RELATION, dataset);
   return `WITH per_ad AS (
-SELECT IF(waterfall_level = 'ad_level' AND ad_id IS NOT NULL, source_system, NULL) AS platform,
+SELECT IF(waterfall_level = 'ad_level' AND ad_id IS NOT NULL, ${AD_PLATFORM_SQL}, NULL) AS platform,
  IF(waterfall_level = 'ad_level', ad_id, NULL) AS ad_id,
  ARRAY_AGG(ad_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS ad_name,
  ARRAY_AGG(ad_campaign_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS campaign_name,
@@ -320,7 +323,7 @@ function endpoint(model: "first" | "last") {
 /**
  * Keep signal and journey fan-out out of order totals. Count before limiting the examples. An order source
  * that no journey in the dates credits (brand search, email, a survey answer) could never match a last touch,
- * so its orders are `outside`, not a disagreement. That reads every journey, whatever the order filters.
+ * so its orders are `outside`, not a disagreement; one that names no channel (NO_CHANNEL_SQL) is no source. That reads every journey, whatever the order filters.
  */
 function compareSql(journeys: string, orders: string, signals: string) {
   return `WITH endpoints AS (
@@ -334,7 +337,8 @@ function compareSql(journeys: string, orders: string, signals: string) {
 ), credited AS (
  SELECT DISTINCT last_channel FROM endpoints WHERE last_channel IS NOT NULL
 ), winners AS (
- SELECT sm_order_key AS order_key, IF(COUNT(*) = 1, MAX(NULLIF(TRIM(sm_marketing_channel), '')), NULL) AS winner
+ SELECT sm_order_key AS order_key,
+  IF(COUNT(*) = 1, MAX(IF(TRIM(sm_marketing_channel) IN ${NO_CHANNEL_SQL}, NULL, NULLIF(TRIM(sm_marketing_channel), ''))), NULL) AS winner
  FROM ${signals}
  WHERE sm_store_id = @store_id AND sm_utm_final_source_priority = 1
   AND order_processed_at >= TIMESTAMP_SUB(TIMESTAMP(@from), INTERVAL 1 DAY)

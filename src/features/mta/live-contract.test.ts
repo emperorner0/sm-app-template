@@ -105,6 +105,27 @@ it("never caches individual orders returned for Compare and Health examples", as
   expect(calls).toEqual(["mta_compare", "mta_examples", "mta_compare", "mta_examples"]);
 });
 
+it("names each source by the dataset its section reads, so the data dictionary finds its published date", async () => {
+  const pages = [
+    [await import("./page"), "/multi-touch-attribution", {}],
+    [await import("./page"), "/multi-touch-attribution", { view: "compare" }],
+    [await import("./health-page"), "/attribution-health", {}],
+  ] as const;
+  for (const [page, href, params] of pages) {
+    const report = await page.default({ searchParams: Promise.resolve(params) });
+    const { sources } = report.props as { sources: { relation: string }[] };
+    const declared = new Set(
+      Object.values(view(href)?.sections ?? {}).flatMap((section) =>
+        [section, ...(section.alsoRequires ?? [])].map((part) =>
+          "dataset" in part && part.dataset ? `${part.dataset}.${part.relation}` : part.relation,
+        ),
+      ),
+    );
+    expect(sources.length).toBeGreaterThan(1);
+    for (const { relation } of sources) expect(declared, href).toContain(relation);
+  }
+});
+
 it("reads the chosen dimension's struct fields, never one named by the browser", async () => {
   const fake = await goLive({
     submit: (call) => (isExperimentalLookup(call) ? documentedIn(EXPERIMENTAL) : rowsResponse([], [])),
@@ -142,11 +163,13 @@ it("returns every depth bucket, from 0 to the cap", async () => {
   const fields = [
     { name: "distinct_values", type: "INTEGER" },
     { name: "purchases", type: "INTEGER" },
+    { name: "can_differ", type: "INTEGER" },
     { name: "revenue", type: "NUMERIC" },
   ];
   const rows = Array.from({ length: DEPTH_BUCKETS }, (_, index) => ({
     distinct_values: String(index),
     purchases: "1",
+    can_differ: "0",
     revenue: "1",
   }));
   await goLive({
@@ -258,7 +281,7 @@ it("splits Online DTC spend by level, crediting per ad or lowest id over the dat
   const query = fake.submitted().find((call) => call.labels.sm_query === "mta_health_spend");
   assert.isDefined(query);
   expect(query.query).toContain("sm_channel = 'online_dtc'");
-  expect(query.query).toContain("GROUP BY source_system, waterfall_level, ad_campaign_id, ad_group_id, ad_id");
+  expect(query.query).toContain("waterfall_level, COALESCE(ad_id, ad_group_id, ad_campaign_id)");
   expect(query.query).not.toMatch(/GROUP BY[^)]*\bdate\b/);
   expect(query.queryParameters.map((item) => item.name).toSorted()).toEqual(["from", "store_id", "to"]);
 });

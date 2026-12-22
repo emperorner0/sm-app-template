@@ -1,4 +1,5 @@
 /** Attribution health's rows arranged for its sections. Pure, so the sample's and the warehouse's read alike. */
+import { slotChanges, type ComparisonPlan } from "@/lib/comparison";
 import { decimalToNumber, ratio, sumDecimals } from "@/lib/data/decimal";
 import { narrowed, orderScope } from "@/lib/attribution-scope";
 import { datesInRange, single, withParams, type DateRange, type SearchParams } from "@/lib/filters";
@@ -153,6 +154,21 @@ export function trendRows(parts: HealthParts, range: DateRange) {
     return { date, values: Object.fromEntries(values) as Record<string, number | null> };
   });
   return { series, data };
+}
+
+/**
+ * Whether each comparison's changes can show: order revenue where the orders reach, and the tracking shares only
+ * where the tracked orders do too. Tracking that stopped, or has not loaded, hides the shares' changes and says so.
+ */
+export function healthChanges(plan: ComparisonPlan, total: Health) {
+  const revenue = slotChanges(plan, total);
+  const tracked = slotChanges(plan, {
+    latest_date: total.tracked_latest_date,
+    previous_latest_date: total.previous_tracked_latest_date,
+    second_latest_date: total.second_tracked_latest_date,
+    rows: "tracked orders",
+  });
+  return { revenue, shares: revenue.map((change, slot) => (change.show ? tracked[slot as 0 | 1] : change)) };
 }
 
 /** Spend by reporting level, largest first, with the part on rows that received credit. */

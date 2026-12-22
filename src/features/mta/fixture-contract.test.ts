@@ -212,9 +212,9 @@ it("fills each comparison period that is on, and only those", () => {
   const [total] = sampleHealth(excluded, [previous, null]);
   expect(total?.previous_orders).toBeGreaterThan(0n);
   expect(total?.previous_creditable).toBeGreaterThan(0n);
-  expect(total?.previous_latest_date).toBe(previous.to);
+  expect([total?.previous_latest_date, total?.previous_tracked_latest_date]).toEqual([previous.to, previous.to]);
   expect(total?.second_orders).toBe(0n);
-  expect(total?.second_latest_date).toBeNull();
+  expect([total?.second_latest_date, total?.second_tracked_latest_date]).toEqual([null, null]);
 });
 
 it("reports spend at several levels, with part of it credited", () => {

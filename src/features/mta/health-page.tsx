@@ -8,7 +8,7 @@ import { JumpLinks } from "@/components/patterns/jump-links";
 import { RelatedReports } from "@/components/patterns/related-reports";
 import { SectionBoundary } from "@/components/patterns/section-boundary";
 import { SectionHeader } from "@/components/patterns/section-header";
-import { planRanges, slotChanges, type ComparisonPlan } from "@/lib/comparison";
+import { planRanges, type ComparisonPlan } from "@/lib/comparison";
 import { relatedAttributionReports } from "@/lib/attribution-reports";
 import { parseChoice, reportLink, withParams, type SearchParams } from "@/lib/filters";
 import { formatCount, formatMoneyIn } from "@/lib/format";
@@ -17,7 +17,7 @@ import { ScopeControls } from "./scope-controls";
 import { NEXT_STEP } from "./evidence";
 import { EvidenceTable } from "./evidence-view";
 import { getExamples, getHealth, getHealthTags, getSpend, type HealthFilters } from "./queries";
-import { AD_ATTRIBUTION_RELATION, JOURNEYS_RELATION, MTA_DIMENSIONS } from "./rows";
+import { AD_ATTRIBUTION_SOURCE, JOURNEYS_SOURCE, MTA_DIMENSIONS } from "./rows";
 import { UNCREDITED_REASONS, ORDERS_RELATION, type Health } from "./health-rows";
 import {
   HealthCoverage,
@@ -29,7 +29,7 @@ import {
   HealthTrend,
   LeftOutRenewals,
 } from "./health-sections";
-import { emptyAction, leftOutRenewals, splitHealth, supportRequest, widerDates } from "./health-summary";
+import { emptyAction, healthChanges, leftOutRenewals, splitHealth, supportRequest, widerDates } from "./health-summary";
 
 export const metadata: Metadata = { title: "Attribution health" };
 
@@ -85,7 +85,7 @@ function JourneySections({
 }: Context & { rows: Health[]; timeZone: string }) {
   const parts = splitHealth(rows);
   if (!parts) return null;
-  const changes = plan ? slotChanges(plan, parts.total) : null;
+  const changes = plan ? healthChanges(plan, parts.total) : null;
   const reason = UNCREDITED_REASONS.find((item) => item.value === params.reason);
   const tagged = parts.total.unmatched_tags + parts.total.excluded_channel > 0n;
   return (
@@ -246,10 +246,10 @@ export default async function AttributionHealthPage({ searchParams }: { searchPa
             "Valid Online DTC orders by processed date, their net revenue, and which are subscription renewals (left out unless included).",
         },
         {
-          relation: JOURNEYS_RELATION,
+          relation: JOURNEYS_SOURCE,
           scope: "Each order's tracked purchase journey and its touches, the reasons and tags, by purchase date.",
         },
-        { relation: AD_ATTRIBUTION_RELATION, scope: "Online DTC ad spend and credit by date." },
+        { relation: AD_ATTRIBUTION_SOURCE, scope: "Online DTC ad spend and credit by date." },
       ]}
       title="Attribution health"
       description="How much of what you track attribution can credit."

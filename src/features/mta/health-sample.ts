@@ -103,6 +103,11 @@ const countOf = (orders: readonly Order[], keep: (order: Order) => boolean = () 
   BigInt(orders.filter(keep).length);
 const centsOf = (orders: readonly Order[]) => orders.reduce((total, order) => total + order.cents, 0n);
 const revenueOf = (orders: readonly Order[]) => (orders.length ? money(centsOf(orders)) : null);
+const latestOf = (orders: readonly Order[]) =>
+  orders
+    .map((order) => order.date)
+    .toSorted()
+    .at(-1) ?? null;
 const visited = (order: Order) => order.journey !== null && order.reason !== "purchase_only";
 
 /** One period's compared measures, under `prefix`, over that period's orders (renewals counted apart). */
@@ -116,12 +121,8 @@ function periodMeasures(all: readonly Order[], filters: HealthFilters, prefix: "
     [`${prefix}visited`]: countOf(orders, visited),
     [`${prefix}renewal_orders`]: countOf(all, (order) => order.details.renewal),
     [`${prefix}revenue`]: revenueOf(orders),
-    [`${prefix}latest_date`]:
-      all
-        .filter((order) => order.journey !== null)
-        .map((order) => order.date)
-        .toSorted()
-        .at(-1) ?? null,
+    [`${prefix}latest_date`]: latestOf(all),
+    [`${prefix}tracked_latest_date`]: latestOf(all.filter((order) => order.journey !== null)),
   };
 }
 
@@ -156,6 +157,7 @@ const EMPTY_PERIOD = (prefix: "previous_" | "second_") => ({
   [`${prefix}renewal_orders`]: 0n,
   [`${prefix}revenue`]: null,
   [`${prefix}latest_date`]: null,
+  [`${prefix}tracked_latest_date`]: null,
 });
 
 function groupRow(

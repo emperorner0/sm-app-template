@@ -11,8 +11,11 @@ export const SALES_CHANNEL_PREDICATE = `((@channel = '' OR IFNULL(sm_channel, '(
  */
 export const ONLINE_DTC_ORDER_SQL = "sm_channel='online_dtc' AND is_order_sm_valid AND sm_order_key IS NOT NULL";
 
+/** The marketing-channel labels that name no channel: a direct visit, or a tag no channel rule matched. */
+export const NO_CHANNEL_SQL = "('(none)', '(other)')";
+
 /**
- * The ad platform of an rpt_ad_performance_daily or rpt_ad_creative_assets row, labeled by `adPlatformLabel`
+ * The ad platform of an rpt_ad_performance_daily, rpt_ad_creative_assets or rpt_ad_attribution_performance_daily row, labeled by `adPlatformLabel`
  * (src/lib/ad-platforms.ts): its source_system, with an alias read as its platform's key (AD_PLATFORM_ALIASES).
  * The keys are code constants, never browser input. rpt_ad_performance_daily's sm_channel is the sales
  * channel, never the platform.

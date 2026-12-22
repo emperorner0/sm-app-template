@@ -140,7 +140,14 @@ export function sampleDepth(filters: ModelFilters): Depth[] {
     .sort((a, b) => a - b)
     .map((value) => {
       const mine = journeys.filter((journey) => depth(journey) === value);
-      return { distinct_values: BigInt(value), purchases: BigInt(mine.length), revenue: money(sumCents(mine)) };
+      const purchases = BigInt(mine.length);
+      // Every sample touch counts toward its value, so the models differ only on several values.
+      return {
+        distinct_values: BigInt(value),
+        purchases,
+        can_differ: value > 1 ? purchases : 0n,
+        revenue: money(sumCents(mine)),
+      };
     });
 }
 
