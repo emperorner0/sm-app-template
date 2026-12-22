@@ -16,6 +16,9 @@
  *   partial Access pair, bad Basic, or both guards -> error
  *   SM_HOSTING=managed-dev with the data API address -> managed development,
  *     loopback only, no Google key, guard or store restriction (docs/managed.md)
+ *   SM_HOSTING=local-gcloud with five warehouse coordinates, started by
+ *     `pnpm dev` only -> local preview as your own gcloud login, loopback
+ *     only, no key, guard or store restriction (docs/local-preview.md)
  *   SM_HOSTING=managed with the platform's app and deployment ids -> hosted by
  *     SourceMedium: the gateway's viewer, the data API through the outbound
  *     Worker, no developer token (set only by SourceMedium's deploy)
@@ -70,6 +73,15 @@ export type LiveConfig = {
   maxBytesBilled: bigint;
 };
 
+/**
+ * Local preview (SM_HOSTING=local-gcloud): the live coordinates, read with your
+ * own gcloud login instead of the app's key. Never a deployment's configuration.
+ */
+export type LocalGcloudConfig = Omit<LiveConfig, "key">;
+
+/** The warehouse coordinates the BigQuery client reads, with the app's key when it has one. */
+export type WarehouseConfig = LiveConfig | LocalGcloudConfig;
+
 export type ManagedApiConfig = {
   /** The data API root, ending in /api/app-data/v1. */
   dataApiUrl: string;
@@ -105,6 +117,7 @@ export type AppConfig =
   | { status: "ok"; mode: "sample"; guard: GuardConfig | null; storeId: string | null }
   | { status: "ok"; mode: "live"; guard: GuardConfig; live: LiveConfig; storeId: string | null }
   | { status: "ok"; mode: "managed-dev"; guard: null; managed: ManagedApiConfig; storeId: null }
+  | { status: "ok"; mode: "local-gcloud"; guard: null; live: LocalGcloudConfig; storeId: null }
   | { status: "ok"; mode: "managed"; guard: null; managed: ManagedApiConfig; hosted: HostedConfig; storeId: null }
   | { status: "error"; problems: ConfigProblem[] };
 
@@ -136,6 +149,7 @@ function read(env: Env, name: string): string | undefined {
 
 export function parseConfig(env: Env): AppConfig {
   const hosting = read(env, "SM_HOSTING");
+  if (hosting === LOCAL_GCLOUD) return parseLocalGcloud(env);
   if (hosting !== undefined) return parseManaged(env, hosting);
   const problems: ConfigProblem[] = [];
   for (const name of ["SM_DATA_API_URL", "SM_DEVELOPER_TOKEN"] as const) {
@@ -200,6 +214,85 @@ export function parseConfig(env: Env): AppConfig {
   return { status: "ok", mode: "live", guard, live, storeId };
 }
 
+const LOCAL_GCLOUD = "local-gcloud";
+/** Names a local preview in cache scopes and logs; never a provisioned app id. */
+export const LOCAL_GCLOUD_APPLICATION_ID = "local-gcloud";
+/** What a local preview reads: the live block's coordinates without its app id and key. */
+type LocalGcloudVariable = Exclude<(typeof LIVE_VARIABLES)[number], "SM_APPLICATION_ID" | "SM_APP_KEY">;
+/** A local preview has no app key, viewer guard, store restriction or managed settings. */
+const LOCAL_GCLOUD_REFUSED = [
+  "SM_CONNECTION",
+  "SM_APPLICATION_ID",
+  "SM_APP_KEY",
+  "APP_BASIC_AUTH",
+  "CF_ACCESS_TEAM_DOMAIN",
+  "CF_ACCESS_AUD",
+  "APP_STORE_ID",
+  "APP_REQUIRE_LIVE",
+  "SM_DATA_API_URL",
+  "SM_DEVELOPER_TOKEN",
+  "SM_APP_ID",
+  "SM_DEPLOYMENT_ID",
+] as const;
+
+/**
+ * Local preview as your own gcloud login (docs/local-preview.md). A build, a
+ * Worker or a test runner does not run as development, and
+ * scripts/managed-node.mjs sets SM_LOCAL_PREVIEW_STARTED only for a server
+ * bound to this computer, so anything else is refused rather than served
+ * unguarded. Requests are then limited to this computer, as in managed
+ * development.
+ */
+function parseLocalGcloud(env: Env): AppConfig {
+  const problems: ConfigProblem[] = [];
+  if (env.NODE_ENV !== "development" || read(env, "SM_LOCAL_PREVIEW_STARTED") !== "1") {
+    problems.push({
+      variable: "SM_HOSTING",
+      message:
+        "SM_HOSTING=local-gcloud runs only under `pnpm dev`, which serves this computer alone; a build, a deployment or a server started another way never takes it (docs/local-preview.md).",
+    });
+  }
+  for (const name of LOCAL_GCLOUD_REFUSED) {
+    if (read(env, name) !== undefined) {
+      problems.push({
+        variable: name,
+        message: `${name} does not belong to a local preview, which reads as your own gcloud login on this computer only. Remove it (docs/local-preview.md).`,
+      });
+    }
+  }
+  const value = (name: LocalGcloudVariable) => read(env, name) ?? "";
+  const check = (name: LocalGcloudVariable, pattern: RegExp, what: string) => {
+    if (!pattern.test(value(name))) {
+      problems.push({
+        variable: name,
+        message: `${name} must be ${what} for a local preview (docs/local-preview.md).`,
+      });
+    }
+  };
+  check("BIGQUERY_JOB_PROJECT_ID", PROJECT_ID, "a Google Cloud project id where your login can run query jobs");
+  check("BIGQUERY_LOCATION", LOCATION, "the warehouse's BigQuery location, such as US");
+  check("SM_DATA_PROJECT_ID", PROJECT_ID, "the warehouse's Google Cloud project id");
+  check("SM_TRANSFORMED_DATASET_ID", BIGQUERY_IDENTIFIER, "a BigQuery dataset id");
+  check("SM_METADATA_DATASET_ID", BIGQUERY_IDENTIFIER, "a BigQuery dataset id");
+  const maxBytesBilled = parseMaxBytesBilled(env, problems);
+  if (problems.length > 0) return { status: "error", problems };
+  return {
+    status: "ok",
+    mode: "local-gcloud",
+    guard: null,
+    live: {
+      applicationId: LOCAL_GCLOUD_APPLICATION_ID,
+      jobProjectId: value("BIGQUERY_JOB_PROJECT_ID"),
+      location: value("BIGQUERY_LOCATION"),
+      dataProjectId: value("SM_DATA_PROJECT_ID"),
+      transformedDatasetId: value("SM_TRANSFORMED_DATASET_ID"),
+      metadataDatasetId: value("SM_METADATA_DATASET_ID"),
+      maxBytesBilled,
+    },
+    storeId: null,
+  };
+}
+
 /**
  * Apps SourceMedium manages: development with a developer token, or hosting,
  * where the deploy sets the app and deployment ids and the gateway's outbound
@@ -213,7 +306,7 @@ function parseManaged(env: Env, hosting: string): AppConfig {
     problems.push({
       variable: "SM_HOSTING",
       message:
-        "SM_HOSTING must be managed-dev to develop against SourceMedium's data API, or removed for a self-hosted app (docs/managed.md).",
+        "SM_HOSTING must be managed-dev to develop against SourceMedium's data API, local-gcloud for a local preview as your own gcloud login (docs/local-preview.md), or removed for a self-hosted app (docs/managed.md).",
     });
   }
   for (const name of SELF_HOSTED_VARIABLES) {
@@ -547,6 +640,7 @@ export function describeConfig(config: AppConfig): string {
   if (config.status === "error") return "Configuration error";
   if (config.mode === "managed-dev")
     return "Live data through SourceMedium's data API, development on this computer only";
+  if (config.mode === "local-gcloud") return "Live data as your own gcloud login, local preview on this computer only";
   if (config.mode === "managed")
     return config.hosted.authMethod === "probe"
       ? "Live data, hosted by SourceMedium with shared staging probe access"
