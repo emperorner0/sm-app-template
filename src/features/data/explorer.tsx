@@ -8,7 +8,7 @@
  * through native history, so they never start a warehouse request. No metric
  * value is queried to decorate a row.
  */
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { BookOpen, Search, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -78,6 +78,9 @@ export function MetricExplorer({
   const query = (params.get("q") ?? "").slice(0, 120);
   const category = (params.get("category") ?? "").slice(0, 120);
   const [selectedName, setSelectedName] = useState<string | null>(null);
+  // A metric waiting for the drawer to finish closing before Vibe code opens with it. While the
+  // closing drawer is mounted it still claims Escape, so the two sheets never overlap.
+  const pendingAgentMetric = useRef<AgentMetric | null>(null);
   const categories = useMemo(() => [...new Set(metrics.map((metric) => metric.category))].sort(), [metrics]);
   const active = categories.includes(category) ? category : "";
   const shown = metrics.filter((metric) => (!active || metric.category === active) && matchesSearch(metric, query));
@@ -185,7 +188,22 @@ export function MetricExplorer({
         </ul>
       )}
       <Sheet open={selected !== null} onOpenChange={(open) => !open && setSelectedName(null)}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetContent
+          side="right"
+          className="w-full overflow-y-auto sm:max-w-lg"
+          onEscapeKeyDown={() => {
+            // Escape while the drawer is still closing cancels the hand-off.
+            pendingAgentMetric.current = null;
+          }}
+          onCloseAutoFocus={(event) => {
+            const detail = pendingAgentMetric.current;
+            if (!detail) return;
+            pendingAgentMetric.current = null;
+            // Vibe code takes focus itself, and returns it to its own button when it closes.
+            event.preventDefault();
+            window.dispatchEvent(new CustomEvent<AgentMetric>(USE_AGENT_METRIC, { detail }));
+          }}
+        >
           {selected && (
             <>
               <SheetHeader>
@@ -229,9 +247,8 @@ export function MetricExplorer({
                       variant="secondary"
                       size="sm"
                       onClick={() => {
-                        const detail = toAgentMetric(selected, reportsFor(selected), mode);
+                        pendingAgentMetric.current = toAgentMetric(selected, reportsFor(selected), mode);
                         setSelectedName(null);
-                        window.dispatchEvent(new CustomEvent<AgentMetric>(USE_AGENT_METRIC, { detail }));
                       }}
                     >
                       <Sparkles aria-hidden /> Use in Vibe code

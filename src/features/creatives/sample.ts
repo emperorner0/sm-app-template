@@ -10,7 +10,7 @@
  * any period reads the same day the same way. No external image host is
  * referenced.
  */
-import { ASSET_PAGE_SIZE, type AssetScope, type CreativeAsset } from "./assets";
+import { assetPage, type AssetScope, type CreativeAsset } from "./assets";
 import { decodeRows } from "@/lib/data/decode";
 import { fromUnits, toUnits } from "@/lib/data/decimal";
 import { addDays, type DateRange, type ReportFilters } from "@/lib/filters";
@@ -571,9 +571,14 @@ export function sampleCreativeAssets(filters: AssetScope, today: string) {
         continue;
       const add = (role: string, values: Partial<CreativeAsset>, variant = 0) => {
         const key = `${c.id}-${role}-${variant}`;
-        if ((filters.role && filters.role !== role) || key <= filters.cursor) return;
+        const group = `${c.source_system}|${c.id}`;
+        if ((filters.role && filters.role !== role) || group <= filters.cursor) return;
         rows.push({
           sm_ad_creative_asset_key: key,
+          creative_group: group,
+          ad_count: 0n,
+          campaign_count: 1n,
+          asset_count: 0n,
           source_system: c.source_system,
           ad_creative_id: c.id,
           ad_id: null,
@@ -605,6 +610,11 @@ export function sampleCreativeAssets(filters: AssetScope, today: string) {
       if (c.format === "carousel") add("image", { asset_image_url: carouselDetail }, 1);
     }
   }
-  rows.sort((a, b) => (a.sm_ad_creative_asset_key < b.sm_ad_creative_asset_key ? -1 : 1));
-  return { rows: rows.slice(0, ASSET_PAGE_SIZE), truncated: rows.length > ASSET_PAGE_SIZE };
+  const order = (asset: CreativeAsset) => `${asset.creative_group}|${asset.sm_ad_creative_asset_key}`;
+  const counts = Map.groupBy(rows, (asset) => asset.creative_group);
+  return assetPage(
+    rows
+      .map((asset) => ({ ...asset, asset_count: BigInt(counts.get(asset.creative_group)?.length ?? 0) }))
+      .toSorted((a, b) => (order(a) < order(b) ? -1 : 1)),
+  );
 }

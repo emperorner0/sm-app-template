@@ -58,6 +58,11 @@ export type NavItem = {
    * "View in report". Deleting the view's entry removes its links.
    */
   metrics?: readonly string[];
+  /**
+   * Views inside this report that a URL parameter selects. While one is open the sidebar lists
+   * them under the report and marks the open one, and the report's own link returns to its main view.
+   */
+  subpages?: readonly { label: string; param: string; value: string }[];
 };
 
 const agentReplySource = {
@@ -192,6 +197,7 @@ export const appConfig = {
       comparisons: true,
       label: "Creatives",
       icon: ImageIcon,
+      subpages: [{ label: "Creative assets", param: "view", value: "assets" }],
       metrics: [
         "total_ad_spend",
         "total_ad_clicks",

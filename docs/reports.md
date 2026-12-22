@@ -129,9 +129,14 @@ the browser.
   and shape only the list. Up to four creatives can be compared.
 - **Open ad** appears only for an HTTPS URL on a known platform host
   (`POST_HOSTS` in `creatives/rows.ts`); URLs are never built from IDs.
-- **Browse creative assets** lists current inventory, 24 per page, including
-  assets without delivery in the selected dates. Spend and ROAS come only from
-  the daily performance table.
+- **Browse creative assets** lists current inventory as one card per creative
+  (its media, copy and destinations), 12 creatives per page and up to 30 distinct
+  assets each in the platform's order, including creatives without delivery in the
+  selected dates. An asset repeated across the creative's ads shows once, and one
+  published without its text or media shows its ID. While that view is open the
+  sidebar lists **Creative assets** under Creatives (`subpages` in
+  `app.config.ts`), and **Creatives** returns to performance. Spend and ROAS come
+  only from the daily performance table.
 
 Platform models, attribution windows and conversion events are unknown unless you
 verify them.

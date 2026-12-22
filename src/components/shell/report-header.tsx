@@ -1,3 +1,6 @@
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import type { MetricBinding } from "@/lib/metric-binding";
 /**
  * The report's title row: About this data, refresh, and Share (a link that
@@ -30,6 +33,7 @@ export type ReportView = {
 export function ReportHeader({
   title,
   description,
+  back,
   pathname,
   params,
   dates,
@@ -48,6 +52,8 @@ export function ReportHeader({
 }: {
   title: string;
   description: string;
+  /** The way back to the report this view was opened from, above the title. */
+  back?: { href: string; label: string };
   pathname: string;
   params: SearchParams;
   dates: boolean;
@@ -105,6 +111,14 @@ export function ReportHeader({
   return (
     <header data-agent-page={JSON.stringify(agentContext)} className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-1">
+        {back && (
+          <Button asChild variant="outline" size="sm" className="mb-2 w-fit">
+            <Link prefetch={false} href={back.href}>
+              <ArrowLeft aria-hidden />
+              {back.label}
+            </Link>
+          </Button>
+        )}
         <h1 className="text-[1.625rem] leading-tight font-semibold tracking-[-0.035em] sm:text-3xl">{title}</h1>
         <p className="max-w-prose text-sm text-muted-foreground max-sm:sr-only">{description}</p>
         {/* It changes how every amount reads, so it stays here; a known currency sits in the footer. */}

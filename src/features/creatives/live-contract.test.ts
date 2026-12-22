@@ -587,9 +587,13 @@ it("applies fractional thresholds after aggregation before ranking, and fetches 
 });
 
 it("loads current assets independently of spend, scoped by store, platform and creative with stable pagination", async () => {
-  const { ASSET_PAGE_SIZE } = await import("./assets");
+  const { ASSET_CREATIVES_PER_PAGE } = await import("./assets");
   const row = {
     sm_ad_creative_asset_key: "001",
+    creative_group: "meta_ads|shared",
+    ad_count: "2",
+    campaign_count: "1",
+    asset_count: "40",
     source_system: "meta_ads",
     ad_creative_id: "shared",
     ad_id: null,
@@ -611,9 +615,11 @@ it("loads current assets independently of spend, scoped by store, platform and c
     submit: () =>
       rowsResponse(
         fields,
-        Array.from({ length: ASSET_PAGE_SIZE + 1 }, (_, index) => ({
+        // One creative more than a page holds, each with two assets.
+        Array.from({ length: (ASSET_CREATIVES_PER_PAGE + 1) * 2 }, (_, index) => ({
           ...row,
           sm_ad_creative_asset_key: String(index + 101),
+          creative_group: `meta_ads|${String(Math.floor(index / 2) + 101)}`,
         })),
       ),
   });
@@ -621,8 +627,10 @@ it("loads current assets independently of spend, scoped by store, platform and c
   const scope = { storeId: FILTERS.storeId, channel: "meta_ads", entity: "shared", role: "video", cursor: "100" };
   const page = await getCreativeAssets(scope, FILTERS.range.to);
   expect(page.truncated).toBe(true);
-  expect(page.rows).toHaveLength(ASSET_PAGE_SIZE);
-  expect(page.rows[0]).toMatchObject({
+  expect(page.creatives).toHaveLength(ASSET_CREATIVES_PER_PAGE);
+  expect(page.creatives[0]).toMatchObject({ key: "meta_ads|101", adCount: 2, adId: null, assetCount: 40 });
+  expect(page.creatives[0]?.assets).toHaveLength(2);
+  expect(page.creatives[0]?.assets[0]).toMatchObject({
     asset_image_url: null,
     asset_display_image_url: row.asset_display_image_url,
     asset_link_url: null,
@@ -648,5 +656,13 @@ it("loads current assets independently of spend, scoped by store, platform and c
   expect(query.query).toContain(`(@channel = '' OR ${PLATFORM} = @channel)`);
   expect(query.query).toContain("ad_creative_id = @entity");
   expect(query.query).toContain("asset_role = @role");
-  expect(query.query).toContain("sm_ad_creative_asset_key > @cursor");
+  expect(query.query).toContain("creative_group > @cursor");
+  // TikTok images carry an ID and no URL: without the ID, all of a creative's images would read as one.
+  expect(query.query).toContain("PARTITION BY creative_group, asset_role, asset_id,");
+  expect(query.query).toContain("ORDER BY creative_group, asset_position, sm_ad_creative_asset_key");
+  expect(query.queryParameters).toContainEqual({
+    name: "limit",
+    parameterType: { type: "INT64" },
+    parameterValue: { value: String(ASSET_CREATIVES_PER_PAGE + 1) },
+  });
 });

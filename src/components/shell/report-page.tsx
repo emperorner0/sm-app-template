@@ -82,6 +82,7 @@ export type ReportContext = {
 export async function ReportPage({
   title,
   description,
+  back,
   pathname,
   params,
   comparisonLabel,
@@ -104,6 +105,8 @@ export async function ReportPage({
 }: {
   title: string;
   description: string;
+  /** For a view opened from inside another report: the way back to it, shown above the title. */
+  back?: { href: string; label: string };
   pathname: string;
   params: SearchParams;
   /** Name the comparison scope when it affects only part of the report. */
@@ -160,6 +163,7 @@ export async function ReportPage({
   const header = {
     title,
     description,
+    back,
     pathname,
     dates,
     agentFilters,
