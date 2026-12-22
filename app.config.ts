@@ -315,6 +315,7 @@ export const appConfig = {
           fields: [
             "sm_store_id",
             "date",
+            "sm_channel",
             "source_system",
             "waterfall_level",
             "ad_id",

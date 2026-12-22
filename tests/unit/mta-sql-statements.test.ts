@@ -1,10 +1,10 @@
 import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { documentedIn, goLive, isExperimentalLookup, rowsResponse } from "../helpers/live";
-import { getComparison, getDepth, getExamples, getHealth } from "@/features/mta/queries";
+import { getAds, getComparison, getDepth, getExamples, getHealth } from "@/features/mta/queries";
 
 // tests/test_mta_sql.py sets SM_SQL_OUT and runs these statements on DuckDB fixtures.
-it("emits the order-scoped statements for the offline warehouse check", async () => {
+it("emits the statements for the offline warehouse check", async () => {
   const fake = await goLive({
     submit: (call) => (isExperimentalLookup(call) ? documentedIn("sm_experimental") : rowsResponse([], [])),
   });
@@ -13,6 +13,7 @@ it("emits the order-scoped statements for the offline warehouse check", async ()
   await getComparison(orders);
   await getHealth(orders, [null, null]);
   await getExamples(orders, "unmatched_tags");
+  await getAds(orders);
   const statements = Object.fromEntries(
     fake
       .submitted()
@@ -22,7 +23,7 @@ it("emits the order-scoped statements for the offline warehouse check", async ()
         { query: query.query, parameters: query.queryParameters.map((parameter) => parameter.name) },
       ]),
   );
-  expect(Object.keys(statements).sort()).toEqual(["mta_compare", "mta_depth", "mta_examples", "mta_health"]);
+  expect(Object.keys(statements).sort()).toEqual(["mta_ads", "mta_compare", "mta_depth", "mta_examples", "mta_health"]);
   const out = process.env.SM_SQL_OUT;
   if (out) writeFileSync(out, JSON.stringify(statements));
 });

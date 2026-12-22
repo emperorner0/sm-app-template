@@ -120,11 +120,11 @@ it("reads the chosen dimension's struct fields, never one named by the browser",
   expect(query).not.toContain("marketing_channel");
 });
 
-it("returns at most MAX_ADS ads and marks a longer list partial", async () => {
+it("marks the ad list partial past MAX_ADS and keeps what matched no ad apart from it", async () => {
   const fields = Object.keys(AdRow.shape).map((name) => ({ name, type: "STRING" }));
   const rows = Array.from({ length: MAX_ADS + 1 }, (_, index) => ({
-    platform: "meta_ads",
-    ad_id: String(index),
+    platform: index ? "meta_ads" : null,
+    ad_id: index ? String(index) : null,
     spend: "1",
     ad_count: String(MAX_ADS + 1),
   }));
@@ -134,6 +134,7 @@ it("returns at most MAX_ADS ads and marks a longer list partial", async () => {
   const { getAds } = await import("./queries");
   const ads = await getAds(filters);
   expect(ads.rows).toHaveLength(MAX_ADS);
+  expect(ads.unmatched).toMatchObject({ ad_id: null, spend: "1" });
   expect(ads.truncated).toBe(true);
 });
 

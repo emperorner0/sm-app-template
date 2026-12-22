@@ -23,7 +23,7 @@ import { tagLabel } from "./health-summary";
 import { profile, matches } from "./sample-scope";
 import type { HealthFilters } from "./queries";
 import { MTA_DIMENSIONS } from "./rows";
-import { money, sampleJourneys, type Journey } from "./sample";
+import { money, sampleJourneys, sampleLevels, type Journey } from "./sample";
 
 /** Valid Online DTC orders per day that tracking missed, per unit of store scale, at most. */
 const MAX_UNTRACKED_ORDERS_PER_DAY = 14;
@@ -41,11 +41,6 @@ const UNMATCHED_TAGS = [
   { utm_source: null, utm_medium: null, referrer: "loopreturns" },
 ] as const;
 const EXCLUDED_TAGS = [{ utm_source: "google", utm_medium: "cpc", referrer: null }] as const;
-/**
- * The level each sample campaign's spend is reported at, by its place among the campaigns: most at ad
- * level, and at least one at each other level, so every row of the section shows.
- */
-const CAMPAIGN_LEVELS = [0, 0, 1, 0, 2, 0, 3] as const;
 /** Share of sample placements at each level that received any credit, in SPEND_LEVELS order. */
 const CREDITED_SHARE = [0.85, 0.7, 0.6, 0] as const;
 
@@ -225,19 +220,13 @@ export function sampleHealthTags(filters: HealthFilters): Tag[] {
   });
 }
 
-/** The sample campaign's reporting level, fixed per campaign. */
-function levelOf(campaignId: string, campaigns: readonly string[]): (typeof SPEND_LEVELS)[number]["value"] {
-  const index = CAMPAIGN_LEVELS[campaigns.indexOf(campaignId) % CAMPAIGN_LEVELS.length] ?? 0;
-  return SPEND_LEVELS[index]?.value ?? "ad_level";
-}
-
 /** Online DTC spend by level from the sample's paid delivery; each placement is credited or not over the dates. */
 export function sampleSpend(filters: ReportFilters): Spend[] {
   const rows = samplePaidSource(filters.storeId, filters.range);
   const placements = Map.groupBy(rows, (row) => `${row.source_system}|${row.campaign.id}|${row.names.ad}`);
-  const campaigns = [...new Set(rows.map((row) => row.campaign.id))].toSorted();
+  const levelOf = sampleLevels(rows);
   const levels = [...placements.entries()].map(([key, mine]) => {
-    const level = levelOf(mine[0]?.campaign.id ?? key, campaigns);
+    const level = levelOf(mine[0]?.campaign.id ?? key);
     const index = SPEND_LEVELS.findIndex((item) => item.value === level);
     const credited = seededRandom(`mta-credited|${key}`)() < (CREDITED_SHARE[index] ?? 0);
     const cents = mine.reduce((total, row) => total + row.spendCents, 0n);

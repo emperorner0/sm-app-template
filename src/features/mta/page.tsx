@@ -231,8 +231,8 @@ export default async function MultiTouchAttributionPage({ searchParams }: { sear
                     heading={HEADINGS["mta-ads"]}
                     missing={missingSection?.("mta-ads", HEADINGS["mta-ads"])}
                     load={() => getAds(filters)}
-                    isEmpty={(data) => data.rows.length === 0}
-                    emptyMessage="No ad-level, non-brand ad activity for these dates."
+                    isEmpty={(data) => data.rows.length === 0 && !data.unmatched}
+                    emptyMessage="No Online DTC ad activity outside brand campaigns for these dates."
                     emptyAction={widerDates(PATHNAME, applied)}
                   >
                     {(data) => (

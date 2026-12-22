@@ -100,6 +100,11 @@ TABLES = {
         purchase_order_revenue DECIMAL(18,2), unique_dimension_value_count STRUCT(marketing_channels BIGINT),
         first_touch_revenue_impact STRUCT(marketing_channel DOUBLE), linear_revenue_impact STRUCT(marketing_channel DOUBLE),
         last_touch_revenue_impact STRUCT(marketing_channel DOUBLE)""",
+    "sm_experimental.rpt_ad_attribution_performance_daily": """sm_store_id VARCHAR, date DATE, sm_channel VARCHAR,
+        source_system VARCHAR, waterfall_level VARCHAR, ad_id VARCHAR, ad_name VARCHAR, ad_campaign_name VARCHAR,
+        ad_campaign_tactic VARCHAR, ad_creative_image_url VARCHAR, ad_spend DECIMAL(18,2),
+        sm_first_touch_revenue DECIMAL(18,2), sm_linear_revenue DOUBLE, sm_last_touch_revenue DECIMAL(18,2),
+        ad_platform_reported_revenue DOUBLE""",
 }
 SECONDS = {"SECOND": 1, "MINUTE": 60, "HOUR": 3600}
 # Values for the worklist filters a filtered statement binds, unless a test names its own.
@@ -147,6 +152,11 @@ def duckdb_sql(statement, params):
             buckets, offset = int(node.this.expression.name), int(node.expressions[0].name)
             return exp.Anonymous(this="quantile_disc", expressions=[
                 node.this.this.copy(), exp.Literal.number(offset / buckets)])
+        # ARRAY_AGG(x ORDER BY y LIMIT 1)[SAFE_OFFSET(0)]: DuckDB takes no LIMIT there, and only the first is read.
+        if isinstance(node, exp.ArrayAgg) and isinstance(node.this, exp.Limit):
+            node = node.copy()
+            node.set("this", node.this.this)
+            return node
         if isinstance(node, exp.WeekStart) and node.this.name == "MONDAY":
             return exp.var("WEEK")
         return node

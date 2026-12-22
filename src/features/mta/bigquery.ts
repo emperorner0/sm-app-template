@@ -21,6 +21,7 @@ import {
   MAX_ADS,
   MAX_NAMED_VALUES,
   MTA_DIMENSIONS,
+  splitAds,
   type MtaDimension,
 } from "./rows";
 import {
@@ -150,27 +151,32 @@ FROM ranked GROUP BY 1 ORDER BY MIN(value_rank)`;
 }
 
 /**
- * Ad-level, non-brand credit per ad, by the day of the touch. Totals are taken over every ad
- * before the list keeps the MAX_ADS with the most spend; one more is read to say it is partial.
+ * Online DTC, non-brand spend and credit per ad, by the day of the touch, and one row (no platform or ad_id)
+ * for all that names no ad. Totals are taken over every row before the list keeps the MAX_ADS ads with the
+ * most spend.
  */
 function adsSql(warehouse: Warehouse, dataset: string) {
   const ads = warehouse.table(AD_ATTRIBUTION_RELATION, dataset);
   return `WITH per_ad AS (
-SELECT source_system AS platform, ad_id,
+SELECT IF(waterfall_level = 'ad_level' AND ad_id IS NOT NULL, source_system, NULL) AS platform,
+ IF(waterfall_level = 'ad_level', ad_id, NULL) AS ad_id,
  ARRAY_AGG(ad_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS ad_name,
  ARRAY_AGG(ad_campaign_name IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS campaign_name,
  ARRAY_AGG(NULLIF(TRIM(ad_creative_image_url), '') IGNORE NULLS ORDER BY date DESC LIMIT 1)[SAFE_OFFSET(0)] AS image_url,
  SUM(ad_spend) AS spend, SUM(sm_first_touch_revenue) AS first_revenue, SUM(sm_linear_revenue) AS linear_revenue,
  SUM(sm_last_touch_revenue) AS last_revenue, SUM(ad_platform_reported_revenue) AS platform_revenue
 FROM ${ads}
-WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to AND waterfall_level = 'ad_level' AND ad_id IS NOT NULL
+WHERE sm_store_id = @store_id AND date BETWEEN @from AND @to AND sm_channel = 'online_dtc'
  AND LOWER(IFNULL(ad_campaign_tactic, '')) != 'brand'
-GROUP BY platform, ad_id
+GROUP BY 1, 2
 )
 SELECT *, SUM(spend) OVER () AS total_spend, SUM(first_revenue) OVER () AS total_first_revenue,
  SUM(linear_revenue) OVER () AS total_linear_revenue, SUM(last_revenue) OVER () AS total_last_revenue,
- SUM(platform_revenue) OVER () AS total_platform_revenue, COUNT(*) OVER () AS ad_count
-FROM per_ad ORDER BY spend DESC NULLS LAST, platform, ad_id LIMIT ${MAX_ADS + 1}`;
+ SUM(platform_revenue) OVER () AS total_platform_revenue, COUNTIF(ad_id IS NOT NULL) OVER () AS ad_count
+FROM per_ad
+QUALIFY ad_id IS NULL
+ OR ROW_NUMBER() OVER (PARTITION BY ad_id IS NULL ORDER BY spend DESC NULLS LAST, platform, ad_id) <= ${MAX_ADS}
+ORDER BY spend DESC NULLS LAST, platform, ad_id`;
 }
 
 function rangeParams(filters: ReportFilters) {
@@ -278,7 +284,7 @@ export async function queryDays(filters: ModelFilters) {
   return decodeRows(DaysRow, result.rows, JOURNEYS_RELATION);
 }
 
-/** The ads with the most spend; `truncated` says more ads had credit or spend. */
+/** The ads with the most spend, and what matched no ad. */
 export async function queryAds(filters: ReportFilters) {
   const { warehouse } = await requireViewer({ live: true, storeId: filters.storeId });
   const dataset = await documentedDataset(warehouse, filters.storeId, AD_ATTRIBUTION_RELATION);
@@ -289,8 +295,7 @@ export async function queryAds(filters: ReportFilters) {
     sql: adsSql(warehouse, dataset),
     params: rangeParams(filters),
   });
-  const rows = decodeRows(AdRow, result.rows, AD_ATTRIBUTION_RELATION);
-  return { rows: rows.slice(0, MAX_ADS), truncated: rows.length > MAX_ADS };
+  return splitAds(decodeRows(AdRow, result.rows, AD_ATTRIBUTION_RELATION));
 }
 
 export async function queryExamples(filters: HealthFilters, reason: UncreditedReason) {

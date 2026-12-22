@@ -107,8 +107,8 @@ it("narrows to journeys with at least the minimum of distinct values", () => {
   expect(deep).toEqual(all.filter((row) => row.distinct_values >= 2n));
 });
 
-it("gives brand campaigns no ad credit and totals every ad before the list is cut", () => {
-  const { rows, truncated } = sampleAds({ storeId: store, range });
+it("leaves brand campaigns out and totals the ads and what matched none", () => {
+  const { rows, unmatched, truncated } = sampleAds({ storeId: store, range });
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThanOrEqual(MAX_ADS);
   expect(truncated).toBe(false);
@@ -119,13 +119,15 @@ it("gives brand campaigns no ad credit and totals every ad before the list is cu
   );
   expect(brandAds.size).toBeGreaterThan(0);
   expect(rows.some((row) => brandAds.has(row.ad_id))).toBe(false);
-  expect(rows[0]?.total_spend).toBe(sumDecimals(rows.map((row) => row.spend)));
+  assert.isNotNull(unmatched);
+  for (const key of ["spend", "first_revenue", "last_revenue"] as const)
+    expect(unmatched[`total_${key}`], key).toBe(sumDecimals([...rows, unmatched].map((row) => row[key])));
   expect(rows[0]?.ad_count).toBe(BigInt(rows.length));
 });
 
 it("has no journeys for a store without published sample data", () => {
   expect(sampleHealth({ ...excluded, storeId: "sample-store-c" }, [null, null])).toEqual([]);
-  expect(sampleAds({ storeId: "sample-store-c", range }).rows).toEqual([]);
+  expect(sampleAds({ storeId: "sample-store-c", range })).toEqual({ rows: [], unmatched: null, truncated: false });
 });
 
 it("splits the orders no channel can be credited for into reasons that add up with the creditable ones", () => {

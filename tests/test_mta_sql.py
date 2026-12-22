@@ -114,6 +114,23 @@ class MtaSql(SqlCase):
         row, = self.query("mta_compare")
         self.assertEqual((row["bucket"], row["last_channel"], row["orders"]), ("uncredited", None, 1))
 
+    def test_ads_total_every_level_and_keep_what_names_no_ad_past_the_cap(self):
+        def spend(level, ad_id=None, **values):
+            return dict(date="2026-11-04", sm_channel="online_dtc", source_system="meta_ads", waterfall_level=level,
+                        ad_id=ad_id, ad_campaign_name="Summer", ad_spend=10, sm_last_touch_revenue=5, **values)
+        self.insert("rpt_ad_attribution_performance_daily", [
+            *[spend("ad_level", str(i)) for i in range(201)],
+            # Neither a lower level nor an ad row without an ID can be credited to one ad.
+            {**spend("campaign_level"), "ad_spend": 1, "sm_last_touch_revenue": 700},
+            {**spend("ad_level"), "ad_spend": None, "sm_last_touch_revenue": 30},
+            spend("ad_level", "brand", ad_campaign_tactic="Brand"),
+            {**spend("ad_group_level"), "sm_channel": "amazon"}, {**spend("ad_level", "b"), "sm_store_id": "b"}])
+        rows = self.query("mta_ads")
+        ads = [r for r in rows if r["ad_id"] is not None]
+        rest, = [r for r in rows if r["ad_id"] is None]
+        self.assertEqual((len(ads), rest["platform"], rest["spend"], rest["last_revenue"]), (200, None, 1, 730))
+        self.assertEqual({(r["ad_count"], r["total_spend"], r["total_last_revenue"]) for r in rows}, {(201, 2011, 1735)})
+
 
 if __name__ == "__main__":
     unittest.main()

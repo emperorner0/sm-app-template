@@ -22,7 +22,7 @@ import {
   moneyAxis,
 } from "@/lib/format";
 import { AdThumbnail } from "./ad-thumbnail";
-import { MAX_ADS, MTA_DIMENSIONS, MTA_LOOKBACK_DAYS, type Ad, type Credit, type Days, type Depth } from "./rows";
+import { MAX_ADS, MTA_DIMENSIONS, MTA_LOOKBACK_DAYS, type Ads, type Credit, type Days, type Depth } from "./rows";
 import { DEPTH_CAP } from "./rows";
 
 type Money = (value: string | number | null) => string;
@@ -282,15 +282,16 @@ export function AdsView({
   maturing,
 }: {
   heading: string;
-  data: { rows: Ad[]; truncated: boolean };
+  data: Ads;
   money: Money;
   /** One ad's creative assets on Creative performance. */
   assetsHref: (platform: string | null, adId: string) => string;
   /** The dates end within the lookback window, so purchases still to come can credit their touches. */
   maturing: boolean;
 }) {
-  const [first] = data.rows;
-  const spend = amount(first?.total_spend ?? null);
+  // Every row carries the totals.
+  const total = data.rows[0] ?? data.unmatched;
+  const spend = amount(total?.total_spend ?? null);
   const roas = (value: number | null, cost: number | null) => formatMultiple(ratio(value, cost));
   /** A model's revenue credit with its return on the ad's spend beneath, so the three models read alike. */
   const credited = (revenue: number | null, cost: number | null): DataTableCell => ({
@@ -324,37 +325,51 @@ export function AdsView({
       platform_revenue: cell(money(row.platform_revenue), row.platform_revenue),
     },
   }));
+  // No ROAS: most of the spend behind this credit is on the ads above it.
+  const unmatched = data.unmatched && {
+    id: "unmatched",
+    cells: {
+      ad: cell("Not matched to a specific ad", null),
+      campaign: cell(EMPTY_VALUE, null),
+      platform: cell(EMPTY_VALUE, null),
+      spend: cell(money(data.unmatched.spend), null),
+      first_revenue: cell(money(data.unmatched.first_revenue), null),
+      linear_revenue: cell(money(data.unmatched.linear_revenue), null),
+      last_revenue: cell(money(data.unmatched.last_revenue), null),
+      platform_revenue: cell(money(data.unmatched.platform_revenue), null),
+    },
+  };
   return (
     <div className="flex flex-col gap-4">
       <SectionHeader
         title={heading}
-        description="Non-brand ads by touch date. Order filters and minimum touches do not apply to this section."
+        description="Online DTC ads outside brand campaigns, by touch date. Order filters and minimum touches do not apply to this section."
       />
       {maturing && (
         <p className="text-sm text-muted-foreground">
-          These dates end within the last {MTA_LOOKBACK_DAYS} days, so purchases still to come can credit these
-          ads&apos; touches. ROAS here, first touch most of all, may still grow.
+          These dates end within the last {MTA_LOOKBACK_DAYS} days, so purchases still to come can credit their touches.
+          ROAS here, first touch most of all, may still grow.
         </p>
       )}
       <div className={`${kpiStrip} grid-cols-2 lg:grid-cols-4`}>
         <KpiCard
           label="Ad spend"
-          value={money(first?.total_spend ?? null)}
-          description="Spend on ad-level, non-brand rows."
+          value={money(total?.total_spend ?? null)}
+          description="Online DTC ad spend outside brand campaigns, at every level the platforms report."
         />
         <KpiCard
           label="First-touch ROAS"
-          value={roas(amount(first?.total_first_revenue ?? null), spend)}
+          value={roas(amount(total?.total_first_revenue ?? null), spend)}
           description="First-touch revenue credit, dated by the touch, divided by ad spend."
         />
         <KpiCard
           label="Linear ROAS"
-          value={roas(first?.total_linear_revenue ?? null, spend)}
+          value={roas(total?.total_linear_revenue ?? null, spend)}
           description="Linear revenue credit, dated by the touch, divided by ad spend."
         />
         <KpiCard
           label="Last-touch ROAS"
-          value={roas(amount(first?.total_last_revenue ?? null), spend)}
+          value={roas(amount(total?.total_last_revenue ?? null), spend)}
           description="Last-touch revenue credit, dated by the touch, divided by ad spend."
         />
       </div>
@@ -371,6 +386,7 @@ export function AdsView({
           right("platform_revenue", "Platform revenue"),
         ]}
         rows={table}
+        totals={unmatched ?? undefined}
         stackOnMobile
         mobilePairs
         truncated={data.truncated}
@@ -379,7 +395,12 @@ export function AdsView({
       <Disclosure summary="About these numbers" variant="note">
         <p>
           The table lists the {MAX_ADS} ads with the most spend. The totals cover all{" "}
-          {formatCount(first?.ad_count ?? 0n)}.
+          {formatCount(total?.ad_count ?? 0n)} and what is not matched to a specific ad.
+        </p>
+        <p data-metric-definition="Not matched to a specific ad">
+          Not matched to a specific ad is credit for visits matched only to a campaign, ad group or channel, and spend
+          the platform reports above the ad. It has no ROAS of its own, because most of the spend behind its credit is
+          on the ads listed.
         </p>
         <p>Credit is dated by the touch, so these totals differ from the credit above, which is dated by purchase.</p>
         <p data-metric-definition="Platform revenue">

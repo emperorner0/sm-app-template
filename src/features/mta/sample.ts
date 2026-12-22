@@ -4,17 +4,19 @@
  */
 import { fromUnits } from "@/lib/data/decimal";
 import { datesInRange, type ReportFilters } from "@/lib/filters";
-import { samplePaidSource } from "@/lib/sample/ad-delivery";
+import { samplePaidSource, type PaidSourceRow } from "@/lib/sample/ad-delivery";
 import { randomInt, seededRandom } from "@/lib/sample/random";
 import { SAMPLE_STORE_SCALE } from "@/lib/sample/stores";
 import { profile, matches } from "./sample-scope";
+import { SPEND_LEVELS } from "./health-rows";
 import type { ModelFilters } from "./queries";
 import {
   DEPTH_CAP,
   MAX_ADS,
   MAX_NAMED_VALUES,
   MTA_DIMENSIONS,
-  type Ad,
+  splitAds,
+  type Ads,
   type Credit,
   type Days,
   type Depth,
@@ -215,52 +217,68 @@ function rollUp<T, R>(ranked: [string, T][], build: (value: string | null, rows:
   ];
 }
 
-/** Ad-level credit from the sample's paid delivery: brand campaigns get none, as in the warehouse. */
-export function sampleAds(filters: ReportFilters): { rows: Ad[]; truncated: boolean } {
-  const rows = samplePaidSource(filters.storeId, filters.range).filter((row) => row.campaign.tactic !== "Brand");
-  const groups = Map.groupBy(rows, (row) => `${row.source_system}|${row.campaign.id}|${row.names.ad}`);
-  const ads = [...groups.entries()].map(([key, mine]) => {
-    const [first] = mine;
-    const spend = mine.reduce((total, row) => total + row.spendCents, 0n);
-    const platform = mine.reduce((total, row) => total + row.platformRevenue, 0);
+/**
+ * The level each sample campaign's spend is reported at, by its place among the campaigns: most at ad
+ * level, and at least one at each other level, so every row of Attribution health's spend shows.
+ */
+const CAMPAIGN_LEVELS = [0, 0, 1, 0, 2, 0, 3] as const;
+
+export function sampleLevels(rows: readonly PaidSourceRow[]) {
+  const campaigns: string[] = [...new Set(rows.map((row) => row.campaign.id))].toSorted();
+  return (campaignId: string) => {
+    const index = CAMPAIGN_LEVELS[campaigns.indexOf(campaignId) % CAMPAIGN_LEVELS.length] ?? 0;
+    return SPEND_LEVELS[index]?.value ?? "ad_level";
+  };
+}
+
+/** Spend and credit from the sample's paid delivery, as adsSql reads the warehouse's: brand campaigns are left out. */
+export function sampleAds(filters: ReportFilters): Ads {
+  const rows = samplePaidSource(filters.storeId, filters.range);
+  const levelOf = sampleLevels(rows);
+  const groups = Map.groupBy(
+    rows.filter((row) => row.campaign.tactic !== "Brand"),
+    (row) =>
+      levelOf(row.campaign.id) === "ad_level" ? `${row.source_system}|${row.campaign.id}|${row.names.ad}` : null,
+  );
+  const creditCents = (platform: number, share: number) => BigInt(Math.round(platform * share * CENTS));
+  const ads = [...groups.entries()].map(([ad_id, mine]) => {
+    const first = ad_id === null ? undefined : mine[0];
+    const platformRevenue = mine.reduce((total, row) => total + row.platformRevenue, 0);
     return {
-      source: first?.source_system ?? null,
-      ad_id: key,
+      platform: first?.source_system ?? null,
+      ad_id,
       ad_name: first?.names.ad ?? null,
       campaign_name: first?.campaign.name ?? null,
       image_url: null,
-      spendCents: spend,
-      platformRevenue: platform,
+      platform_revenue: platformRevenue,
+      cents: {
+        spend: mine.reduce((total, row) => total + row.spendCents, 0n),
+        first: creditCents(platformRevenue, MODEL_SHARE.first),
+        linear: creditCents(platformRevenue, MODEL_SHARE.linear),
+        last: creditCents(platformRevenue, MODEL_SHARE.last),
+      },
     };
   });
-  const sorted = ads.toSorted((a, b) => Number(b.spendCents - a.spendCents) || a.ad_id.localeCompare(b.ad_id));
-  const creditCents = (platform: number, share: number) => BigInt(Math.round(platform * share * CENTS));
-  const listed = sorted.map((ad) => ({
-    platform: ad.source,
-    ad_id: ad.ad_id,
-    ad_name: ad.ad_name,
-    campaign_name: ad.campaign_name,
-    image_url: ad.image_url,
-    spend: money(ad.spendCents),
-    first_revenue: money(creditCents(ad.platformRevenue, MODEL_SHARE.first)),
-    linear_revenue: Number(creditCents(ad.platformRevenue, MODEL_SHARE.linear)) / CENTS,
-    last_revenue: money(creditCents(ad.platformRevenue, MODEL_SHARE.last)),
-    platform_revenue: ad.platformRevenue,
-  }));
+  const total = (key: keyof (typeof ads)[number]["cents"]) => ads.reduce((sum, ad) => sum + ad.cents[key], 0n);
   const totals = {
-    total_spend: money(sorted.reduce((total, ad) => total + ad.spendCents, 0n)),
-    total_first_revenue: money(
-      sorted.reduce((total, ad) => total + creditCents(ad.platformRevenue, MODEL_SHARE.first), 0n),
-    ),
-    total_linear_revenue: listed.reduce((total, ad) => total + (ad.linear_revenue ?? 0), 0),
-    total_last_revenue: money(
-      sorted.reduce((total, ad) => total + creditCents(ad.platformRevenue, MODEL_SHARE.last), 0n),
-    ),
-    total_platform_revenue: listed.reduce((total, ad) => total + (ad.platform_revenue ?? 0), 0),
-    ad_count: BigInt(listed.length),
+    total_spend: money(total("spend")),
+    total_first_revenue: money(total("first")),
+    total_linear_revenue: Number(total("linear")) / CENTS,
+    total_last_revenue: money(total("last")),
+    total_platform_revenue: ads.reduce((sum, ad) => sum + ad.platform_revenue, 0),
+    ad_count: BigInt(ads.filter((ad) => ad.ad_id !== null).length),
   };
-  return {
-    rows: listed.slice(0, MAX_ADS).map((ad) => ({ ...ad, ...totals })),
-    truncated: listed.length > MAX_ADS,
-  };
+  const { rows: listed, ...rest } = splitAds(
+    ads
+      .toSorted((a, b) => Number(b.cents.spend - a.cents.spend) || (a.ad_id ?? "").localeCompare(b.ad_id ?? ""))
+      .map(({ cents, ...ad }) => ({
+        ...ad,
+        spend: money(cents.spend),
+        first_revenue: money(cents.first),
+        linear_revenue: Number(cents.linear) / CENTS,
+        last_revenue: money(cents.last),
+        ...totals,
+      })),
+  );
+  return { ...rest, rows: listed.slice(0, MAX_ADS) };
 }

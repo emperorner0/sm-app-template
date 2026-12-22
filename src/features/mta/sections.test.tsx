@@ -115,6 +115,7 @@ it("shows each ad in one compact row: its image only when it has one, a clamped 
           ad({ ad_id: "1" }),
           ad({ ad_id: "2", ad_name: null, campaign_name: null, image_url: "https://example.com/ad.png" }),
         ],
+        unmatched: null,
         truncated: false,
       }}
     />,
@@ -147,6 +148,30 @@ it("shows each ad in one compact row: its image only when it has one, a clamped 
   shown.forEach((header, index) => expect(header.textContent?.startsWith(headers[index] ?? "")).toBe(true));
 });
 
+it("counts credit that names no ad in the totals and pins it under the ads without a ROAS", () => {
+  const totals = { total_spend: "110.00", total_last_revenue: "55.00" };
+  render(
+    <AdsView
+      heading="Ad creatives"
+      money={money}
+      assetsHref={() => "/creatives"}
+      maturing={false}
+      data={{
+        rows: [ad({ ad_id: "1", ...totals })],
+        unmatched: { ...ad({ platform: null, spend: "10.00", last_revenue: "45.00", ...totals }), ad_id: null },
+        truncated: false,
+      }}
+    />,
+  );
+  const card = screen.getByText("Last-touch ROAS", { exact: true }).closest('[data-agent-component="KpiCard"]');
+  expect(card?.textContent).toContain("0.50x");
+  const row = within(screen.getByRole("table")).getByRole("rowheader", { name: "Not matched to a specific ad" });
+  expect(row.closest("tfoot")).not.toBeNull();
+  const cells = row.closest("tr")?.textContent ?? "";
+  expect(cells).toContain(money("45.00"));
+  expect(cells).not.toContain("ROAS");
+});
+
 it("drops an ad's image slot when its image fails to load, leaving no grey box", () => {
   render(
     <AdsView
@@ -154,7 +179,7 @@ it("drops an ad's image slot when its image fails to load, leaving no grey box",
       money={money}
       assetsHref={(platform, adId) => `/creatives?view=assets&channel=${platform ?? ""}&ad=${adId}`}
       maturing={false}
-      data={{ rows: [ad({ image_url: "https://example.com/missing.png" })], truncated: false }}
+      data={{ rows: [ad({ image_url: "https://example.com/missing.png" })], unmatched: null, truncated: false }}
     />,
   );
   const [, row] = within(screen.getByRole("table")).getAllByRole("row");
@@ -205,7 +230,7 @@ it("warns that ROAS may still grow when the dates end inside the lookback window
       money={money}
       assetsHref={() => "/creatives"}
       maturing
-      data={{ rows: [ad({ ad_id: "1" })], truncated: false }}
+      data={{ rows: [ad({ ad_id: "1" })], unmatched: null, truncated: false }}
     />,
   );
   expect(screen.getByText(/within the last 120 days/).textContent).toContain("may still grow");

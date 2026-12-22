@@ -440,9 +440,13 @@ out, so its last-touch totals can be lower than the ad report's. Linear credit
 and platform revenue are FLOAT64. Lists show up to 100 values; above that, they
 show the first 99 and sum the rest into one row.
 
-**Ad creatives** keeps ad-level rows outside brand campaigns and lists the 200
-ads with the most spend, each with its most recent campaign name so ads that
-share a name can be told apart; its totals and ROAS cover every ad. Platform revenue
+**Ad creatives** covers Online DTC ad spend outside brand campaigns and lists the
+200 ads with the most spend, each with its most recent campaign name so ads that
+share a name can be told apart. Its totals and ROAS cover every ad and **Not
+matched to a specific ad**, a row pinned under the list: credit for visits matched
+only to a campaign, ad group or channel, and spend the platform reports above the
+ad. That row has no ROAS of its own, because most of the spend behind its credit
+is on the ads listed. Platform revenue
 is what the ad platform reports with its own window, so it is shown beside the
 models, not compared with them.
 Its credit is dated by the touch, so a touch's credit keeps growing while later

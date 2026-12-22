@@ -118,10 +118,14 @@ export const DaysRow = z.object({
 });
 export type Days = z.output<typeof DaysRow>;
 
-/** Ad-level, non-brand credit per ad; totals cover every ad before the list is cut to MAX_ADS. */
+/**
+ * Online DTC, non-brand spend and credit per ad, and one row with a null ad_id for the rest: visits matched
+ * only to a campaign, ad group or channel, and spend reported above the ad. Totals cover every row before the
+ * ads are cut to MAX_ADS.
+ */
 export const AdRow = z.object({
   platform: bq.string().nullable(),
-  ad_id: bq.string(),
+  ad_id: bq.string().nullable(),
   ad_name: bq.string().nullable(),
   campaign_name: bq.string().nullable(),
   image_url: bq.string().nullable().transform(safeImageUrl),
@@ -137,4 +141,15 @@ export const AdRow = z.object({
   total_platform_revenue: approximate,
   ad_count: count,
 });
-export type Ad = z.output<typeof AdRow>;
+export type AdCredit = z.output<typeof AdRow>;
+export type Ad = AdCredit & { ad_id: string };
+export type Ads = { rows: Ad[]; unmatched: AdCredit | null; truncated: boolean };
+
+/** The listed ads apart from what matched no ad; `truncated` says more ads had credit or spend. */
+export function splitAds(rows: readonly AdCredit[]): Ads {
+  return {
+    rows: rows.filter((row): row is Ad => row.ad_id !== null),
+    unmatched: rows.find((row) => row.ad_id === null) ?? null,
+    truncated: (rows[0]?.ad_count ?? 0n) > BigInt(MAX_ADS),
+  };
+}
