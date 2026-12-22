@@ -227,8 +227,18 @@ for (const path of ["/multi-touch-attribution", "/creatives", "/paid-marketing"]
     await page.goto(path);
     const values = page.locator('[data-slot="kpi-value"]');
     await expect(values.first()).toBeVisible();
-    await values.evaluateAll((nodes) => nodes.forEach((node) => (node.textContent = "$1,220,088.05")));
-    for (const width of [360, 390]) {
+    // System fonts differ by device, so every machine checks a wide one.
+    await page.addStyleTag({
+      content: '[data-slot="kpi-value"] { font-family: Verdana, "DejaVu Sans", sans-serif !important; }',
+    });
+    await values.evaluateAll((nodes) => {
+      const total = "$12,220,088.05";
+      for (const node of nodes as HTMLElement[]) {
+        node.textContent = total;
+        node.style.setProperty("--kpi-chars", String(total.length));
+      }
+    });
+    for (const width of [320, 360, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expectTextContained(values);
       const lines = await values.evaluateAll((nodes) =>
