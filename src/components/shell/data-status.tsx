@@ -29,7 +29,11 @@ function headline(sources: readonly SourceEvidence[]): string {
     return "Sources disagree on their published dates";
   const dates = [...new Set(sources.map((source) => source.observedDate))];
   if (dates.length === 1 && dates[0]) return `Latest published date: ${formatDate(dates[0])}`;
-  return dates.some(Boolean) ? "Published dates vary by source" : "No published date for this store";
+  if (dates.some(Boolean)) return "Published dates vary by source";
+  // A lookup that ran out of time or was refused says nothing about what the store published.
+  return sources.every(({ metadata }) => metadata === "accessible" || metadata === "missing")
+    ? "No published date for this store"
+    : "Published dates could not be checked";
 }
 
 export async function DataStatus({

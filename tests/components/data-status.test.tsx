@@ -77,6 +77,14 @@ it("never picks a date when the sources differ, conflict or publish none", async
   expect(screen.getByText("No published date for this store")).toBeVisible();
 });
 
+it("does not say a store publishes no date when the lookup never answered", async () => {
+  const unanswered = { metadata: "unknown", consistency: "unknown", observedDate: null } as const;
+  load.mockResolvedValue(live([source("rpt_a", unanswered), source("rpt_b", unanswered)]));
+  await status();
+  expect(screen.getByText("Published dates could not be checked")).toBeVisible();
+  expect(screen.queryByText("No published date for this store")).toBeNull();
+});
+
 it("flags a partial metadata list", async () => {
   load.mockResolvedValue(live([source("rpt_a")], { truncated: true }));
   await status();
