@@ -11,6 +11,7 @@
  */
 import "server-only";
 import type { ServiceAccountKey } from "@/lib/config/env.server";
+import { untilAborted } from "./until-aborted";
 import { WarehouseError } from "./warehouse-error";
 
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -53,25 +54,6 @@ export function createTokenProvider(key: ServiceAccountKey, options: ProviderOpt
     cached = await untilAborted(inFlight, signal);
     return cached.token;
   };
-}
-
-/** Waits for a shared promise, giving up (without cancelling it) when this caller's signal aborts. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
 }
 
 async function exchange(

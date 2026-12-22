@@ -14,6 +14,7 @@ export default async function ConnectionPage() {
   const info = instanceInfo();
   const config = readConfig();
   const auth = config.status === "ok" ? config.guard?.kind : null;
+  const localPreview = config.status === "ok" && config.mode === "local-gcloud";
   const managed = config.status === "ok" && (config.mode === "managed-dev" || config.mode === "managed");
   const hosted = config.status === "ok" && config.mode === "managed";
   const probe = hosted && config.hosted.authMethod === "probe";
@@ -52,8 +53,8 @@ export default async function ConnectionPage() {
                 : probe
                   ? "Shared staging probe access; not individual sign-in"
                   : "SourceMedium sign-in, for your workspace's members"
-              : managed
-                ? "This computer only (managed development)"
+              : managed || localPreview
+                ? `This computer only (${managed ? "managed development" : "your own gcloud login"})`
                 : auth === "access"
                   ? "Individual email via Cloudflare Access"
                   : auth === "basic"

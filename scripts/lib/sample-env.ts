@@ -23,5 +23,6 @@ export const sampleEnvironment = Object.fromEntries(
     "SM_DEPLOYMENT_ID",
     "SM_GATEWAY_AUTH",
     "SM_APP_SOURCE",
+    "SM_LOCAL_PREVIEW_STARTED",
   ].map((name) => [name, ""]),
 );
