@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { DataTable } from "@/components/patterns/data-table";
 
 const rows = [
@@ -27,6 +28,39 @@ describe("DataTable", () => {
     expect(screen.getByText("+5%")).toHaveClass("text-success");
     expect(screen.getByText("+3%")).toHaveClass("text-destructive");
     expect(screen.getByRole("cell", { name: "+1%" }).querySelector("span")).toBeNull();
+  });
+
+  it("needs no key on a cell's image or second line while they stream from the server", () => {
+    // What a Server Component's element is on the client until its chunk arrives: React resolves it at
+    // render, too late for the check that passes an element written beside its siblings.
+    const streaming = (element: ReactNode) =>
+      ({
+        $$typeof: Symbol.for("react.lazy"),
+        _payload: { status: "pending" },
+        _init: () => element,
+        _store: { validated: 0 },
+      }) as unknown as ReactNode;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const cell = (clamp: boolean, leading: boolean) => ({
+      display: "Tote",
+      clamp,
+      leading: leading ? streaming(<i>image</i>) : undefined,
+      secondary: streaming(<b>ID 1</b>),
+    });
+    render(
+      <DataTable
+        caption="Ads"
+        columns={[{ key: "ad", header: "Ad" }]}
+        rows={[
+          { id: "a", cells: { ad: cell(true, true) } },
+          { id: "b", cells: { ad: cell(false, true) } },
+          { id: "c", cells: { ad: cell(false, false) } },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText("ID 1").length).toBeGreaterThan(0);
+    expect(errors.mock.calls.map(([message]) => String(message))).toEqual([]);
+    errors.mockRestore();
   });
 
   it("shows the visible range as the reader moves between pages", () => {

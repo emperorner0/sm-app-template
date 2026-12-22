@@ -8,7 +8,7 @@
  * never silently shorter than the data.
  */
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -75,14 +75,16 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
   const cell = row.original.cells[column.id];
   if (!cell) return null;
   const besideLeading = Boolean(cell.clamp && cell.leading && cell.secondary);
+  // `leading` and `secondary` come from the server and can still be streaming here, when React warns that
+  // an element beside a sibling has no key. Alone in a Fragment, each needs none.
   // A leading image belongs to the row's link: the picture opens the same detail as its name.
   const content = cell.leading ? (
     <div className="flex min-w-0 items-center gap-3">
-      {cell.leading}
+      <Fragment>{cell.leading}</Fragment>
       {besideLeading ? (
         <span className="flex min-w-0 flex-col gap-1">
           <CellName cell={cell} />
-          {cell.secondary}
+          <Fragment>{cell.secondary}</Fragment>
         </span>
       ) : (
         <span className="min-w-0">
@@ -123,7 +125,7 @@ function DataCell({ row, column }: CellContext<DataTableRow, unknown>) {
     // Under a right-aligned value in the wide table, the line beneath it aligns right too.
     <div className="flex flex-col items-start gap-1 sm:[.text-right>&]:items-end">
       {primary}
-      {cell.secondary}
+      <Fragment>{cell.secondary}</Fragment>
     </div>
   ) : (
     primary

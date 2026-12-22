@@ -139,16 +139,7 @@ it("shows each ad in one compact row: its image only when it has one, a clamped 
   expect(within(second).getByText("—")).toBeTruthy();
   expect(within(table).queryByText("About this number")).toBeNull();
   // Each header repeats its label for the sort control, so compare the leading label.
-  const headers = [
-    "Ad",
-    "Campaign",
-    "Platform",
-    "Spend",
-    "First-touch revenue",
-    "Linear revenue",
-    "Last-touch revenue",
-    "Platform revenue",
-  ];
+  const headers = ["Ad", "Campaign", "Platform", "Spend", "First touch", "Linear", "Last touch", "Platform revenue"];
   // Each model's return sits under its revenue, so the three read alike: 10 credited on 100 spent.
   expect(within(first).getAllByText("0.10x ROAS")).toHaveLength(3);
   const shown = within(table).getAllByRole("columnheader");

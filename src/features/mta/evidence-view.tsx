@@ -39,7 +39,7 @@ export function EvidenceTable({
       },
       revenue: { display: money(row.revenue), sort: decimalToNumber(row.revenue) },
       pair: { display: row.pair || "(none)" },
-      campaign: { display: row.campaign || "(none)" },
+      campaign: { display: row.campaign || "(none)", clamp: true },
     };
     if ("winner" in row) {
       cells.source = { display: formatLabel(row.winner) };
@@ -47,7 +47,7 @@ export function EvidenceTable({
       cells.last = { display: formatLabel(row.last_channel) };
     } else {
       cells.visit = { display: row.visit || "(none)" };
-      cells.landing = { display: row.landing || "(none)" };
+      cells.landing = { display: row.landing || "(none)", clamp: true };
       cells.referrer = { display: row.referrer || "(none)" };
     }
     return { id: row.order_key, cells };
@@ -77,7 +77,7 @@ export function EvidenceTable({
               ]
             : []),
           ...(hasVisit ? [{ key: "visit", header: "Visit example" }] : []),
-          { key: "pair", header: "Order source / medium" },
+          { key: "pair", header: compare ? "Source / medium" : "Order source / medium" },
           { key: "campaign", header: "Campaign" },
           ...(!compare
             ? [

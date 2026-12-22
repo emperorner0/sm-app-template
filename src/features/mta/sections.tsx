@@ -365,9 +365,9 @@ export function AdsView({
           { key: "campaign", header: "Campaign" },
           { key: "platform", header: "Platform", nowrap: true },
           right("spend", "Spend"),
-          right("first_revenue", "First-touch revenue"),
-          right("linear_revenue", "Linear revenue"),
-          right("last_revenue", "Last-touch revenue"),
+          right("first_revenue", "First touch"),
+          right("linear_revenue", "Linear"),
+          right("last_revenue", "Last touch"),
           right("platform_revenue", "Platform revenue"),
         ]}
         rows={table}
